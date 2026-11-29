@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.55.9 (beta)
+
+- **Fixed: stations unloading into storage got no trains.** Since 0.55.0 a consumer station whose belts lead only to
+  storage, a sink or nothing a machine uses had no known rate, so no train was shared out to it ("rate not known").
+  Its rate is now what its own belts or pipes carry out of its platforms, as that is what storage and sinks take.
+  A station whose machines have no recipe yet still waits until they do. Rename or set up the station again, or wait
+  for the next factory scan (5 minutes), for it to get trains.
+
 ## 0.55.8 (beta)
 
 - The station menu fix of 0.55.7 confirmed in game; the logging builds' extra logging and the earlier attempts that

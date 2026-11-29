@@ -47,7 +47,9 @@ gets follows how much it needs compared with the rest of your network. You don't
   itself. The Mods menu setting **Wait for full cars** (off by default) makes it wait at suppliers until its cars are
   full and at the consumer until they are empty.
 - **How many trains each consumer gets:** what its factory uses at most, its theoretical rate from the belts and
-  machines behind it (the same scan that names stations), in car loads per minute, times how long its loop takes.
+  machines behind it (the same scan that names stations), in car loads per minute, times how long its loop takes. A
+  station unloading into storage or a sink counts what its own belts or pipes carry; one whose machines have no
+  recipe yet waits until they do.
   Every managed train is shared out over the consumers in that proportion: a consumer using twice as much, or twice as
   far from its suppliers, gets twice the trains. Because the rate is the factory's most, not what it happens to use
   right now, a factory starting up doesn't send trains back and forth.

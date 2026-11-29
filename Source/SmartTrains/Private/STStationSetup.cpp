@@ -979,16 +979,23 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 	if (!Factory.bManufactured)
 	{
 		// Unloading into machines that make nothing: power plants use what they burn at their most, within this station's
-		// own belts or pipes. Anything else (storage, sinks, machines without a recipe yet) has no known use, so no rate:
-		// its belts' capacity would claim a full belt (Docs/Architecture.md, "Station set-up"). Loading what no machine it
+		// own belts or pipes. A machine reached without a recipe has no known use until one is set, so the station has no
+		// rate until then (a full belt would be claimed for a factory built in steps). Storage, sinks and belts take what
+		// the station's own belts or pipes bring (Docs/Architecture.md, "Station set-up"). Loading what no machine it
 		// reaches makes: unknown.
 		if (!bAnyDemand)
 		{
 			Factory.Limit = TEXT("no machine reached");
 			return Factory;
 		}
+		bool bRecipeMissing = false;
+		for (const AActor* Machine : Down.Machines)
+		{
+			const AFGBuildableManufacturer* Manufacturer = Cast<AFGBuildableManufacturer>(Machine);
+			bRecipeMissing |= Manufacturer && !Manufacturer->GetCurrentRecipe();
+		}
 		Factory.Rate = 0.0;
-		Factory.Limit = TEXT("no machine with a known use reached (storage, or machines without a recipe?)");
+		Factory.Limit = bRecipeMissing ? TEXT("a machine it reaches has no recipe yet") : TEXT("nothing it reaches uses it");
 		if (Factory.InputItem)
 		{
 			Factory.InputRate = 0.0;
@@ -1007,6 +1014,24 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 			const double Use = Burned.FindRef(Item);
 			if (Use <= 0.0)
 			{
+				// Storage, sinks or belts: what this station's own belts or pipes bring.
+				FString Own;
+				const double Belts = bRecipeMissing ? 0.0 : OwnThroughput(Item, true, Own);
+				if (Belts <= 0.0)
+				{
+					continue;
+				}
+				Factory.InputRates.Add(Item, Belts);
+				if (Item == Product)
+				{
+					Factory.Rate = Belts;
+					Factory.Limit = Own;
+				}
+				if (Item == Factory.InputItem.Get())
+				{
+					Factory.InputRate = Belts;
+					Factory.InputLimit = Own;
+				}
 				continue;
 			}
 			FString Own;
