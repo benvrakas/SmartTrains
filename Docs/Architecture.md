@@ -97,12 +97,18 @@ holds the pattern. `UpdateTrainJob` leaves a loop alone while its stops, cars an
 A train given another consumer first gets rid of cargo its new loop doesn't carry in that car (`HoldsOtherCargo`). It
 loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started.
 - **Deliver** (`ESTJobKind::Deliver`, `MakeUnloadJob`), one stop each, unloading once: its old consumer (its loop's
-  `AnchorStation`) first, then the nearest other consumer whose platforms take some of it, never the one it just tried
-  while another takes it, else that one again (it keeps feeding a factory that uses its cargo slowly).
+  `AnchorStation`) first, then the nearest other consumer whose platforms take some of it. Each consumer gets one try
+  per clearing (`FSTTrainState::ClearTried`): whether one has room shows only once there, and before 0.56.0 trains
+  went back to the station they had just left full, round and round. A delivery or Sink trip under way runs to its end
+  (`UpdateTrainJob` returns for it on the periodic check; `FinishJob` picks what comes next): re-picked every check
+  (2.5 s), the nearest consumer changed as the train moved and its timetable with it, 124,067 jobs in 23 h on the IB
+  server (2026-12-02), and switching trains turned off onto switches they were then left standing on.
 - **Sink:** once **Send leftovers to a Sink after** (`SinkAfterMinutes`, 10 by default) has passed since it started,
-  or when no consumer takes its cargo, the nearest station with a Sink platform beside a car holding cargo that no
-  other train is heading to or docked at (`FindSinkStation`): one train per Sink at a time. With every Sink taken it
-  goes on delivering, or, with no consumer either, waits where it stands and tries again next check. No train queues
+  or when no consumer it hasn't tried takes its cargo, the nearest station with a Sink platform beside a car holding
+  cargo that no other train is heading to or docked at (`FindSinkStation`): one train per Sink at a time, for as long
+  as the Sink delay. A train whose Sink trip began longer ago than that (held up on the way) no longer keeps the
+  others from it: on the IB server one Sink train stood behind a jam for 61 h and no other train could use the only
+  Sink. No train queues
   for a Sink. On 2026-11-25 ten trains switched at once and eight took their leftovers to the same Sink straight
   away; their queue on the main line joined a circle of waiting trains and stopped about 37 trains.
 - With every Sink taken and no consumer taking its cargo, it starts its loop with the cargo and tries a free Sink

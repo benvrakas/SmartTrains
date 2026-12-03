@@ -1052,10 +1052,13 @@ AFGTrainStationIdentifier* ASTSubsystem::FindSinkStation(const FSTTrainState& St
 		{
 			continue;
 		}
-		// One train per Sink at a time: another heading there or docked there takes it.
-		const bool bTaken = mTrains.ContainsByPredicate([&State, Station](const FSTTrainState& Other)
+		// One train per Sink at a time: another heading there or docked there takes it, for as long as the Sink delay; one
+		// that hasn't finished there by then (held up on the way) no longer keeps every other train from it.
+		const double Hold = 60.0 * mSettings.SinkAfterMinutes;
+		const bool bTaken = mTrains.ContainsByPredicate([this, &State, Station, Hold](const FSTTrainState& Other)
 		{
-			return &Other != &State && Other.bManaged && Other.bHasJob && Other.Job.Kind == ESTJobKind::Sink && Other.Job.AnchorStation.Get() == Station;
+			return &Other != &State && Other.bManaged && Other.bHasJob && Other.Job.Kind == ESTJobKind::Sink && Other.Job.AnchorStation.Get() == Station
+				&& Now() - Other.Job.StartedAt < Hold;
 		});
 		if (bTaken)
 		{
@@ -1107,6 +1110,13 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		State.IdleReason = Reason;
 		return;
 	}
+	// A delivery or Sink trip under way runs to its end, where FinishJob picks what comes next: re-picked on every check,
+	// the nearest consumer changed as the train moved and its timetable with it (Docs/Architecture.md, "Switching
+	// patterns").
+	if (After == ESTJobKind::Loop && State.bHasJob && (State.Job.Kind == ESTJobKind::Deliver || State.Job.Kind == ESTJobKind::Sink))
+	{
+		return;
+	}
 	// The same loop as it runs: nothing to do.
 	auto SameLegs = [](const FSTJob& A, const FSTJob& B)
 	{
@@ -1144,27 +1154,28 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		if (State.ClearingSince < 0.0)
 		{
 			State.ClearingSince = Now();
+			State.ClearTried.Reset();
 		}
 		AFGTrainStationIdentifier* Old = State.bHasJob && State.Job.Kind == ESTJobKind::Loop ? State.Job.AnchorStation.Get() : nullptr;
-		AFGTrainStationIdentifier* JustTried = After == ESTJobKind::Deliver ? State.Job.AnchorStation.Get() : nullptr;
+		if (After == ESTJobKind::Deliver && State.Job.AnchorStation.IsValid())
+		{
+			State.ClearTried.Add(State.Job.AnchorStation);
+		}
 		FSTJob Unload;
-		// A consumer that takes some of it: its old consumer, else the nearest other, else the one it just tried again.
-		if (!Old || !MakeUnloadJob(State, Old, ESTJobKind::Deliver, Unload))
+		// A consumer that takes some of it and that it hasn't tried yet: its old consumer, else the nearest other. Whether
+		// one has room shows only once there, so each gets one try; then the Sink.
+		if (!Old || State.ClearTried.Contains(Old) || !MakeUnloadJob(State, Old, ESTJobKind::Deliver, Unload))
 		{
 			float Best = TNumericLimits<float>::Max();
 			for (const FSTConsumer& Each : mConsumers)
 			{
 				FSTJob Job;
 				const float Travel = State.LastStation ? EstimateTravelSeconds(State.LastStation.Get(), Each.Station.Get(), IsPushPull(Train)) : 0.f;
-				if (Each.Station.Get() != JustTried && Travel >= 0.f && Travel < Best && MakeUnloadJob(State, Each.Station.Get(), ESTJobKind::Deliver, Job))
+				if (!State.ClearTried.Contains(Each.Station) && Travel >= 0.f && Travel < Best && MakeUnloadJob(State, Each.Station.Get(), ESTJobKind::Deliver, Job))
 				{
 					Best = Travel;
 					Unload = MoveTemp(Job);
 				}
-			}
-			if (Unload.Legs.Num() == 0 && JustTried)
-			{
-				MakeUnloadJob(State, JustTried, ESTJobKind::Deliver, Unload);
 			}
 		}
 		const double Clearing = Now() - State.ClearingSince;
@@ -1205,6 +1216,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	else
 	{
 		State.ClearingSince = -1.0;
+		State.ClearTried.Reset();
 	}
 	// Holding its loop's cargo (back from a depot signal full, or loaded when the loop was given): its consumer comes
 	// first.

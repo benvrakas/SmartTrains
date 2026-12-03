@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.56.0 (beta)
+
+- **Fixed: trains switching to another loop wandered the network for days.** A train changing loops first unloads
+  cargo its new loop doesn't carry. It was sent to a new station every few seconds (the nearest one changed as it
+  moved), and went back to stations it had just left because they had no room. Now a delivery runs to its end, each
+  station is tried once, and then the Sink.
+- **Fixed: one train held up on its way to the Sink kept every other train from it.** Only one train at a time heads
+  for a Sink, but now only for as long as the Sink delay (**Send leftovers to a Sink after**); after that others may
+  go too.
+
 ## 0.55.9 (beta)
 
 - **Fixed: stations unloading into storage got no trains.** Since 0.55.0 a consumer station whose belts lead only to

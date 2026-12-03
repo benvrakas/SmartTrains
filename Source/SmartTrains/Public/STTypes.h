@@ -361,6 +361,9 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	double ClearingSince = -1.0;
 
+	// Switching patterns: the consumers it delivered leftover cargo to since ClearingSince; it doesn't go back to them.
+	TSet<TWeakObjectPtr<AFGTrainStationIdentifier>> ClearTried;
+
 	// Timetable and autopilot the train had before it was managed, put back when management ends.
 	UPROPERTY(SaveGame)
 	TArray<FTimeTableStop> SavedStops;
