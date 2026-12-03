@@ -1157,9 +1157,9 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			State.ClearTried.Reset();
 		}
 		AFGTrainStationIdentifier* Old = State.bHasJob && State.Job.Kind == ESTJobKind::Loop ? State.Job.AnchorStation.Get() : nullptr;
-		if (After == ESTJobKind::Deliver && State.Job.AnchorStation.IsValid())
+		if (After == ESTJobKind::Deliver && State.Job.AnchorStation)
 		{
-			State.ClearTried.Add(State.Job.AnchorStation);
+			State.ClearTried.Add(State.Job.AnchorStation.Get());
 		}
 		FSTJob Unload;
 		// A consumer that takes some of it and that it hasn't tried yet: its old consumer, else the nearest other. Whether
