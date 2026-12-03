@@ -672,12 +672,15 @@ void ASTSubsystem::AssignTrains()
 		{
 			mSplitRates.Add(Consumer.Station, Consumer.Rate * Consumer.Supply);
 		}
-		// Each train keeps its consumer while it fits there and the consumer isn't over its target.
+		// Each train keeps its consumer while it fits there and the consumer isn't over its target, and a train carrying
+		// cargo keeps it anyway: moved loaded, it has to get rid of that cargo first (switching patterns), which costs far
+		// more than a round over target. Only empty trains move; the next split moves it once it has delivered.
 		TArray<FSTTrainState*> Free;
 		for (FSTTrainState* State : Available)
 		{
 			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
-			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && On[Index].Num() < Targets[Index])
+			const bool bLoaded = GetCargo(State->Train).Num() > 0;
+			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() < Targets[Index] || bLoaded))
 			{
 				On[Index].Add(State);
 			}

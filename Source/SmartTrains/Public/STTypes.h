@@ -460,11 +460,16 @@ struct SMARTTRAINS_API FSTTripTime
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> To = nullptr;
 
+	// The trip on a clear way: the second fastest of Recent (LearnTrip).
 	UPROPERTY(SaveGame)
 	float Seconds = 0.f;
 
 	UPROPERTY(SaveGame)
 	int32 Samples = 0;
+
+	// The last trips' times, oldest first. [s]
+	UPROPERTY(SaveGame)
+	TArray<float> Recent;
 };
 
 // Learned stay at a station.

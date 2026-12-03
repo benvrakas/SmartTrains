@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.57.0 (beta)
+
+- **Fixed: jams made SmartTrains send even more trains into them.** How long a trip takes was averaged over every
+  trip, slow ones included, so a jam made the trips slow, the loops through it seemed to need more trains, trains
+  were moved there, and each move of a loaded train made another train wander the network getting rid of its cargo.
+  Now a trip's time is how long it takes on a clear way (the second fastest of the last 8 trips), and a train
+  carrying cargo is never moved to another station's loop: only empty trains are.
+
 ## 0.56.0 (beta)
 
 - **Fixed: trains switching to another loop wandered the network for days.** A train changing loops first unloads

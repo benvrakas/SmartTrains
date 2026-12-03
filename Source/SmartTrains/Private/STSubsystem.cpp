@@ -39,7 +39,8 @@ namespace
 	constexpr double NewTrainSettleSeconds = 30.0;
 	// A trip sample counts at most this many times the pair's estimate (queues and deadlocks are outliers); one this many
 	// times faster than the learned time replaces it.
-	constexpr float TripOutlierFactor = 1.5f;
+	// Trips a pair's time is taken from.
+	constexpr int32 TripRecentCount = 8;
 	// A self-driving error is logged once it has lasted this long; shorter ones are the game re-routing. [s]
 	constexpr double SelfDrivingErrorLogSeconds = 5.0;
 	// How often the loops are checked (CheckLoops). [s]
@@ -1006,13 +1007,24 @@ void ASTSubsystem::LearnTrip(AFGTrainStationIdentifier* From, AFGTrainStationIde
 		Trip->From = From;
 		Trip->To = To;
 	}
-	// Queues, deadlocks and standing parked only make a trip slower: a sample counts at most TripOutlierFactor times the
-	// estimate, and a learned time that many times slower than a sample held such a wait, so the sample replaces it.
-	const float Counted = Estimate > 0.f ? FMath::Min(Seconds, Estimate * TripOutlierFactor) : Seconds;
-	Trip->Seconds = Trip->Samples == 0 || Counted * TripOutlierFactor < Trip->Seconds ? Counted : FMath::Lerp(Trip->Seconds, Counted, 0.3f);
+	// The trip on a clear way: the second fastest of the last TripRecentCount trips. Queues and jams only make trips
+	// slower, and counted in they raised the need for trains on the jammed loops, which made the jams worse
+	// (Docs/Architecture.md, "Trip times"). A time learned before 0.57.0 seeds the list.
+	if (Trip->Recent.Num() == 0 && Trip->Samples > 0 && Trip->Seconds > 0.f)
+	{
+		Trip->Recent.Add(Trip->Seconds);
+	}
+	Trip->Recent.Add(Seconds);
+	while (Trip->Recent.Num() > TripRecentCount)
+	{
+		Trip->Recent.RemoveAt(0);
+	}
+	TArray<float> Sorted = Trip->Recent;
+	Sorted.Sort();
+	Trip->Seconds = Sorted[FMath::Min(1, Sorted.Num() - 1)];
 	++Trip->Samples;
-	UE_LOG(LogSmartTrains, Log, TEXT("TRIP %s -> %s took %.0f s (estimate was %.0f s, now %.0f s from %d trips%s)"), *STLayout::Name(From), *STLayout::Name(To), Seconds,
-		Estimate, Trip->Seconds, Trip->Samples, Counted < Seconds ? *FString::Printf(TEXT("; counted as %.0f s"), Counted) : TEXT(""));
+	UE_LOG(LogSmartTrains, Log, TEXT("TRIP %s -> %s took %.0f s (estimate was %.0f s, now %.0f s on a clear way, from %d trips)"), *STLayout::Name(From), *STLayout::Name(To), Seconds,
+		Estimate, Trip->Seconds, Trip->Samples);
 }
 
 void ASTSubsystem::LearnStay(AFGTrainStationIdentifier* Station, float Seconds)

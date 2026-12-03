@@ -92,6 +92,15 @@ item where that car stands beside a Supply platform of it. Pickups are ordered n
 consumer is the last stop. Every car that has no work at a stop skips it (Freight Car Control). `FSTTrainState::CarSets`
 holds the pattern. `UpdateTrainJob` leaves a loop alone while its stops, cars and items stay the same.
 
+### Trip times
+
+A trip's time between two stations (`FSTTripTime`, `LearnTrip`) is the second fastest of the pair's last 8 trips
+(`Recent`, saved): how long it takes on a clear way. Before 0.57.0 it was a running average of every trip (each capped at
+1.5 times the estimate), so jams made the trips slow, the slow trips raised the round trips and with them each
+consumer's need for trains, the split moved loaded trains to the jammed loops, and those became switching trains that
+made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, Dune Desert Cooling System In 1 "needing"
+31 trains). A split also leaves a train carrying cargo with its consumer even over target; only empty trains move.
+
 ### Switching patterns
 
 A train given another consumer first gets rid of cargo its new loop doesn't carry in that car (`HoldsOtherCargo`). It
