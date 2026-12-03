@@ -220,6 +220,48 @@ void ASTSubsystem::CheckLoops()
 		{
 			UE_LOG(LogSmartTrains, Log, TEXT("MONITOR %s"), *Line);
 		}
+		// Every managed train that isn't simply on its loop (switching, given up, without a job, a self-driving error, a
+		// job running over 10 minutes): what it is doing and why, so a train that holds others up is plain in the log.
+		for (const FSTTrainState& State : mTrains)
+		{
+			AFGTrain* Train = State.Train;
+			if (!State.bManaged || !IsValid(Train))
+			{
+				continue;
+			}
+			const double Age = State.bHasJob ? Time - State.Job.StartedAt : -1.0;
+			const bool bOnLoop = State.bHasJob && State.Job.Kind == ESTJobKind::Loop;
+			if (bOnLoop && State.SelfDrivingError == 0 && Age < 600.0)
+			{
+				continue;
+			}
+			const AFGRailroadTimeTable* TimeTable = Train->GetTimeTable();
+			const int32 Stops = TimeTable ? TimeTable->GetNumStops() : 0;
+			FString Next = TEXT("none");
+			if (TimeTable && Stops > 0)
+			{
+				TArray<FTimeTableStop> All;
+				TimeTable->GetStops(All);
+				const int32 Current = TimeTable->GetCurrentStop();
+				if (All.IsValidIndex(Current))
+				{
+					Next = STLayout::Name(All[Current].Station);
+				}
+			}
+			TArray<FString> Tried;
+			for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : State.ClearTried)
+			{
+				Tried.Add(STLayout::Name(Each.Get()));
+			}
+			UE_LOG(LogSmartTrains, Log, TEXT("MONITOR Train %s: %s%s; self-driving %s, game error %s%s, docked %s, timetable %d stops (next %s)%s%s"), *STLayout::Name(Train),
+				!State.bHasJob ? *FString::Printf(TEXT("no job (%s)"), State.IdleReason.IsEmpty() ? TEXT("no reason given") : *State.IdleReason)
+					: *FString::Printf(TEXT("job %d %s, %.0f s, stop %d of %d"), State.Job.Id, *State.Job.Summary, Age, State.Job.Leg + 1, State.Job.Legs.Num()),
+				State.bHeld ? TEXT(", held (Hold button)") : TEXT(""), Train->IsSelfDrivingEnabled() ? TEXT("on") : TEXT("off"),
+				*StaticEnum<ESelfDrivingLocomotiveError>()->GetNameStringByValue(State.SelfDrivingError),
+				State.SelfDrivingError != 0 ? *FString::Printf(TEXT(" for %.0f s"), Time - State.SelfDrivingErrorSince) : TEXT(""), Train->IsDocked() ? TEXT("yes") : TEXT("no"), Stops, *Next,
+				State.ClearingSince >= 0.0 ? *FString::Printf(TEXT("; clearing leftover cargo for %.0f s"), Time - State.ClearingSince) : TEXT(""),
+				Tried.Num() > 0 ? *FString::Printf(TEXT("; tried %s"), *FString::Join(Tried, TEXT(", "))) : TEXT(""));
+		}
 	}
 }
 
@@ -1046,7 +1088,7 @@ AFGTrainStationIdentifier* ASTSubsystem::FindSinkStation(const FSTTrainState& St
 		AFGTrainStationIdentifier* Station = IsValid(Config.Platform) && Config.Role == ESTRole::Sink ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
 		bool bTried = false;
 		Tried.Add(Station, &bTried);
-		if (!Station || bTried)
+		if (!Station || bTried || State.ClearTried.Contains(Station))
 		{
 			continue;
 		}
@@ -1084,10 +1126,35 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	{
 		return;
 	}
-	// Switching patterns: its Deliver or Sink stop comes first.
+	// Switching patterns: a delivery or Sink trip under way runs to its end, where FinishJob picks what comes next:
+	// re-picked on every check, the nearest consumer changed as the train moved and its timetable with it
+	// (Docs/Architecture.md, "Switching patterns"). Unless it can't finish: no way there from its last station, the game
+	// can't drive it there (a self-driving error lasting a minute), or it has run longer than the Sink delay. Then that
+	// station counts as tried and the next is picked as when a delivery ends (on 2026-12-03 one such delivery stood 15 h
+	// and held up 46 trains).
 	if (State.bHasJob && State.Job.Kind != ESTJobKind::Loop)
 	{
-		return;
+		AFGTrainStationIdentifier* Target = State.Job.AnchorStation.Get();
+		const float Travel = State.LastStation && Target ? EstimateTravelSeconds(State.LastStation.Get(), Target, IsPushPull(Train)) : 0.f;
+		const bool bNoWay = Travel < 0.f;
+		const bool bCantDrive = State.SelfDrivingError != 0 && Now() - State.SelfDrivingErrorSince >= 60.0;
+		const double Age = Now() - State.Job.StartedAt;
+		const bool bTooLong = Age >= 60.0 * mSettings.SinkAfterMinutes;
+		if (!bNoWay && !bCantDrive && !bTooLong)
+		{
+			return;
+		}
+		const FString Reason = bNoWay ? FString(TEXT("no way there from its last station"))
+			: bCantDrive ? FString::Printf(TEXT("the game can't drive it there (%s)"), *StaticEnum<ESelfDrivingLocomotiveError>()->GetNameStringByValue(State.SelfDrivingError))
+			: FString(TEXT("it took longer than the Sink delay"));
+		UE_LOG(LogSmartTrains, Warning, TEXT("LOOP %s: gives up its %s to %s after %.0f s: %s"), *STLayout::Name(Train),
+			State.Job.Kind == ESTJobKind::Sink ? TEXT("Sink trip") : TEXT("delivery"), *STLayout::Name(Target), Age, *Reason);
+		if (Target)
+		{
+			State.ClearTried.Add(Target);
+		}
+		EndJob(State, *FString::Printf(TEXT("given up: %s"), *Reason));
+		After = ESTJobKind::Deliver;
 	}
 	const FSTConsumer* Consumer = FindConsumer(State.LoopConsumer.Get());
 	// At a depot signal while its consumer is still its own; given another consumer (or none), back on the line first.
@@ -1111,13 +1178,6 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		}
 		StopAtStation(State, *Reason);
 		State.IdleReason = Reason;
-		return;
-	}
-	// A delivery or Sink trip under way runs to its end, where FinishJob picks what comes next: re-picked on every check,
-	// the nearest consumer changed as the train moved and its timetable with it (Docs/Architecture.md, "Switching
-	// patterns").
-	if (After == ESTJobKind::Loop && State.bHasJob && (State.Job.Kind == ESTJobKind::Deliver || State.Job.Kind == ESTJobKind::Sink))
-	{
 		return;
 	}
 	// The same loop as it runs: nothing to do.

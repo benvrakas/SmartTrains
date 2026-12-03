@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.58.0 (beta)
+
+- **Fixed: a train switching loops could stop for good on its way to unload.** A train getting rid of cargo its new
+  loop doesn't carry kept heading for the same station even when it couldn't get there, and stood still for hours
+  in everyone's way (46 trains queued behind one on the test server). Now it gives up a delivery or Sink trip it
+  can't finish (no way there, the game can't drive it there, or it takes longer than **Send leftovers to a Sink
+  after**) and goes on to the next station or the Sink.
+- **Log:** the 5-minute MONITOR report now has a line for every train that isn't simply on its loop: its job and for
+  how long, self-driving on or off and the game's self-driving error, docked, its timetable and next stop, and the
+  stations it already tried.
+
 ## 0.57.0 (beta)
 
 - **Fixed: jams made SmartTrains send even more trains into them.** How long a trip takes was averaged over every

@@ -107,7 +107,10 @@ A train given another consumer first gets rid of cargo its new loop doesn't carr
 loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started.
 - **Deliver** (`ESTJobKind::Deliver`, `MakeUnloadJob`), one stop each, unloading once: its old consumer (its loop's
   `AnchorStation`) first, then the nearest other consumer whose platforms take some of it. Each consumer gets one try
-  per clearing (`FSTTrainState::ClearTried`): whether one has room shows only once there, and before 0.56.0 trains
+  per clearing (`FSTTrainState::ClearTried`), and one it can't finish at is given up (0.58.0: no way there from its last
+  station, a self-driving error lasting a minute, or longer than the Sink delay; logged "gives up its delivery") and
+  counts as tried; a Sink given up isn't picked again in that clearing. On 2026-12-03 a delivery that couldn't finish
+  stood 15 h and held up 46 trains. Whether one has room shows only once there, and before 0.56.0 trains
   went back to the station they had just left full, round and round. A delivery or Sink trip under way runs to its end
   (`UpdateTrainJob` returns for it on the periodic check; `FinishJob` picks what comes next): re-picked every check
   (2.5 s), the nearest consumer changed as the train moved and its timetable with it, 124,067 jobs in 23 h on the IB
