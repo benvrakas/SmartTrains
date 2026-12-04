@@ -164,6 +164,14 @@ would mean "everything".
   `UpdateReadyToDock`, which sets ready to dock when the next connection ahead belongs to a station that `CanDock`s the
   multiple-unit master, its distance is within `DOCK_DISTANCE` of `DOCK_STOP_OFFSET` and the speed is below
   `DOCK_SPEED`. Trains standing too far out of the platforms (not ready) leave and come back.
+- **Behind its stop (0.58.2)**: a train standing in the station it last left, neither docked nor ready to dock, is past
+  that station's stop point; the game never reverses a train, so with that station as its current stop it stands
+  there for good (target speed 0, the dock a few metres ahead and out of reach). It happened when a loop was given
+  seconds after the train left its consumer still holding cargo ("its consumer comes first"), and to a delivery of
+  leftovers to the consumer it had just left: 7 trains stood so on 2026-12-03. `WriteJob` starts such a loop at the
+  next stop at another station (`LOOP ... stands past the stop point` log line), each loop check writes a loop again
+  whose current stop is behind the train, and a delivery or Sink trip to it is given up (that station counts as
+  tried).
 
 A train without a loop (it fits no consumer, its consumer went away, or no stop could be made) gets self-driving
 switched off where it stands (`Park`) with the reason kept for readouts (`FSTTrainState::IdleReason`).

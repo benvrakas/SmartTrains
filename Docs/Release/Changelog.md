@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.58.2 (beta)
+
+- **Fixed: a train could stand for good just past a station it had left.** A train given a new loop right after
+  leaving its consumer, still holding some of that cargo, was sent back to that consumer first; it was already past
+  the stop point, and trains don't reverse, so it never docked (7 trains on the test server). The same happened to a
+  delivery of leftovers to the consumer it had just left. Now its loop starts at the next stop (the consumer comes
+  next round), and such a delivery goes to the next consumer or the Sink. Trains already standing so drive on after
+  the update.
+
 ## 0.58.1 (beta)
 
 - **Fixed: a train held up in traffic could give up its delivery.** 0.58.0 gives up a delivery the game can't drive a

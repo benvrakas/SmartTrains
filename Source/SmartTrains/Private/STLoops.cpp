@@ -19,6 +19,16 @@
 
 namespace
 {
+	// True if Train stands in Station, the station it last left, neither docked nor ready to dock: the stop point is
+	// behind it and the game never reverses a train, so a timetable starting there never docks (Docs/Architecture.md,
+	// "Behind its stop").
+	bool IsBehind(const FSTTrainState& State, const AFGTrainStationIdentifier* Station)
+	{
+		const AFGTrain* Train = State.Train;
+		return Station && IsValid(Train) && State.LastStation == Station && !Train->IsDocked()
+			&& Train->GetDockingState() == ETrainDockingState::TDS_None && STLayout::IsTrainAt(Train, Station);
+	}
+
 	// How often the loops are checked; the consumers and suppliers are worked out again at most this often. [s]
 	constexpr float LoopSeconds = 5.f;
 	constexpr double ModelSeconds = 30.0;
@@ -211,6 +221,11 @@ void ASTSubsystem::CheckLoops()
 	UpdateUse();
 	for (FSTTrainState& State : mTrains)
 	{
+		// A loop written to start at the station the train stands in past the stop point is written again.
+		if (State.bHasJob && State.Job.Kind == ESTJobKind::Loop && State.Job.Legs.IsValidIndex(State.Job.Leg) && IsBehind(State, State.Job.Legs[State.Job.Leg].Station))
+		{
+			WriteJob(State, TEXT("its first stop is behind it"));
+		}
 		UpdateTrainJob(State);
 	}
 	if (Time - mLastMonitorLog >= 300.0 && mTrains.ContainsByPredicate([](const FSTTrainState& State) { return State.bManaged; }))
@@ -1128,8 +1143,8 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	}
 	// Switching patterns: a delivery or Sink trip under way runs to its end, where FinishJob picks what comes next:
 	// re-picked on every check, the nearest consumer changed as the train moved and its timetable with it
-	// (Docs/Architecture.md, "Switching patterns"). Unless it can't finish: no way there from its last station, the game
-	// can't drive it there (a self-driving error lasting a minute), or it has run longer than the Sink delay. Then that
+	// (Docs/Architecture.md, "Switching patterns"). Unless it can't finish: no way there from its last station, it stands
+	// past that station's stop point (the station it just left), the game can't drive it there (a self-driving error lasting a minute), or it has run longer than the Sink delay. Then that
 	// station counts as tried and the next is picked as when a delivery ends (on 2026-12-03 one such delivery stood 15 h
 	// and held up 46 trains). Only errors about the way to the station count: a long wait at a signal is traffic (Auto
 	// Trains holding it), and no power is the network's, not the station's.
@@ -1144,11 +1159,13 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		const bool bCantDrive = bWayError && Now() - State.SelfDrivingErrorSince >= 60.0;
 		const double Age = Now() - State.Job.StartedAt;
 		const bool bTooLong = Age >= 60.0 * mSettings.SinkAfterMinutes;
-		if (!bNoWay && !bCantDrive && !bTooLong)
+		const bool bBehind = IsBehind(State, Target);
+		if (!bNoWay && !bBehind && !bCantDrive && !bTooLong)
 		{
 			return;
 		}
 		const FString Reason = bNoWay ? FString(TEXT("no way there from its last station"))
+			: bBehind ? FString(TEXT("it stands past that station's stop point, having just left it"))
 			: bCantDrive ? FString::Printf(TEXT("the game can't drive it there (%s)"), *StaticEnum<ESelfDrivingLocomotiveError>()->GetNameStringByValue(State.SelfDrivingError))
 			: FString(TEXT("it took longer than the Sink delay"));
 		UE_LOG(LogSmartTrains, Warning, TEXT("LOOP %s: gives up its %s to %s after %.0f s: %s"), *STLayout::Name(Train),
@@ -1384,6 +1401,24 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		UE_LOG(LogSmartTrains, Error, TEXT("%s: no timetable could be made; job %d dropped"), *STLayout::Name(Train), State.Job.Id);
 		State.bHasJob = false;
 		return;
+	}
+	// A loop whose current stop is the station it stands in past the stop point (given just after it left its consumer,
+	// still holding cargo, it starts at that consumer) starts at the next stop at another station instead.
+	if (State.Job.Kind == ESTJobKind::Loop && IsBehind(State, State.Job.Legs[State.Job.Leg].Station))
+	{
+		AFGTrainStationIdentifier* Behind = State.Job.Legs[State.Job.Leg].Station;
+		for (int32 Step = 1; Step < State.Job.Legs.Num(); ++Step)
+		{
+			const int32 Next = (State.Job.Leg + Step) % State.Job.Legs.Num();
+			if (State.Job.Legs[Next].Station != Behind)
+			{
+				UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: stands past the stop point of %s, which it just left; job %d starts at stop %d of %d, %s (%s)"),
+					*STLayout::Name(Train), *STLayout::Name(Behind), State.Job.Id, Next + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Next].Station), Why);
+				State.Job.Leg = Next;
+				State.Job.LegStartedAt = Now();
+				break;
+			}
+		}
 	}
 	// The stops from the one it drives to next. Docked at its current leg, that is the following one: the game moved its
 	// timetable on when it docked (Docs/Architecture.md, "Timetables"). A loop writes all its stops, which the timetable
