@@ -1131,13 +1131,17 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	// (Docs/Architecture.md, "Switching patterns"). Unless it can't finish: no way there from its last station, the game
 	// can't drive it there (a self-driving error lasting a minute), or it has run longer than the Sink delay. Then that
 	// station counts as tried and the next is picked as when a delivery ends (on 2026-12-03 one such delivery stood 15 h
-	// and held up 46 trains).
+	// and held up 46 trains). Only errors about the way to the station count: a long wait at a signal is traffic (Auto
+	// Trains holding it), and no power is the network's, not the station's.
 	if (State.bHasJob && State.Job.Kind != ESTJobKind::Loop)
 	{
 		AFGTrainStationIdentifier* Target = State.Job.AnchorStation.Get();
 		const float Travel = State.LastStation && Target ? EstimateTravelSeconds(State.LastStation.Get(), Target, IsPushPull(Train)) : 0.f;
 		const bool bNoWay = Travel < 0.f;
-		const bool bCantDrive = State.SelfDrivingError != 0 && Now() - State.SelfDrivingErrorSince >= 60.0;
+		const ESelfDrivingLocomotiveError Error = static_cast<ESelfDrivingLocomotiveError>(State.SelfDrivingError);
+		const bool bWayError = Error == ESelfDrivingLocomotiveError::SDLE_NoPath || Error == ESelfDrivingLocomotiveError::SDLE_InvalidNextStop
+			|| Error == ESelfDrivingLocomotiveError::SDLE_InvalidLocomotivePlacement;
+		const bool bCantDrive = bWayError && Now() - State.SelfDrivingErrorSince >= 60.0;
 		const double Age = Now() - State.Job.StartedAt;
 		const bool bTooLong = Age >= 60.0 * mSettings.SinkAfterMinutes;
 		if (!bNoWay && !bCantDrive && !bTooLong)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.58.1 (beta)
+
+- **Fixed: a train held up in traffic could give up its delivery.** 0.58.0 gives up a delivery the game can't drive a
+  train to; it also counted the game's "long wait at signal" warning, which only means the train is waiting in
+  traffic. Now only a missing path or an invalid stop counts.
+
 ## 0.58.0 (beta)
 
 - **Fixed: a train switching loops could stop for good on its way to unload.** A train getting rid of cargo its new

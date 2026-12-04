@@ -108,7 +108,8 @@ loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started.
 - **Deliver** (`ESTJobKind::Deliver`, `MakeUnloadJob`), one stop each, unloading once: its old consumer (its loop's
   `AnchorStation`) first, then the nearest other consumer whose platforms take some of it. Each consumer gets one try
   per clearing (`FSTTrainState::ClearTried`), and one it can't finish at is given up (0.58.0: no way there from its last
-  station, a self-driving error lasting a minute, or longer than the Sink delay; logged "gives up its delivery") and
+  station, a self-driving error about the way there lasting a minute (no path, invalid next stop or locomotive
+  placement; 0.58.1: not a long wait at a signal, which is Auto Trains holding it in traffic), or longer than the Sink delay; logged "gives up its delivery") and
   counts as tried; a Sink given up isn't picked again in that clearing. On 2026-12-03 a delivery that couldn't finish
   stood 15 h and held up 46 trains. Whether one has room shows only once there, and before 0.56.0 trains
   went back to the station they had just left full, round and round. A delivery or Sink trip under way runs to its end
