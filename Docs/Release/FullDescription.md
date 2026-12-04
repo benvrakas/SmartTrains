@@ -18,7 +18,8 @@ gets follows how much it needs compared with the rest of your network. You don't
     carries one of them.
   - **Sink:** cargo a train no longer needs after switching loops (any item or fluid) that no station took within
     **Send leftovers to a Sink after** (Mods menu, 10 minutes) is deleted from the car beside it as soon as the train
-    docks. Nothing needs to be connected to the platform. One train per Sink at a time.
+    docks and earns its AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the
+    platform. One train per Sink at a time.
   - **Off:** vanilla.
   - **Copy**, **Paste** and **Copy to the station's other platforms** carry the platform's settings.
 - **Set up a station from its factory:** build the station and its platforms, connect the belts and pipes, and open

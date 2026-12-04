@@ -8,6 +8,8 @@
 #include "FGRailroadSubsystem.h"
 #include "FGRailroadTrackConnectionComponent.h"
 #include "FGRailroadTimeTable.h"
+#include "FGRecipe.h"
+#include "FGResourceSinkSubsystem.h"
 #include "FGTrain.h"
 #include "FGTrainStationIdentifier.h"
 #include "Resources/FGItemDescriptor.h"
@@ -20,6 +22,7 @@
 #include "RailroadNavigation.h"
 #include "Subsystem/SubsystemActorManager.h"
 #include "TimerManager.h"
+#include "UObject/UObjectIterator.h"
 
 ASTSubsystem::ASTSubsystem()
 {
@@ -641,6 +644,79 @@ int32 ASTSubsystem::EmptyTrainCars(AFGTrain* Train, const FString& Cause)
 	return static_cast<int32>(FMath::Min<int64>(Removed, MAX_int32));
 }
 
+int64 ASTSubsystem::CreditSinkPoints(TSubclassOf<UFGItemDescriptor> Item, int32 Amount, FString& OutNote)
+{
+	AFGResourceSinkSubsystem* Sink = AFGResourceSinkSubsystem::Get(GetWorld());
+	if (!Sink || !Item || Amount <= 0)
+	{
+		OutNote = TEXT("no points (no AWESOME Sink subsystem)");
+		return 0;
+	}
+	TSubclassOf<UFGItemDescriptor> As = Item;
+	int32 Count = Amount;
+	if (STNames::IsFluid(Item))
+	{
+		// A fluid counts as its packaged item: the Packager recipe that takes it in and makes one solid item.
+		TPair<TSubclassOf<UFGItemDescriptor>, double>* Packaged = mPackagedFluids.Find(Item);
+		if (!Packaged)
+		{
+			Packaged = &mPackagedFluids.Add(Item, TPair<TSubclassOf<UFGItemDescriptor>, double>(nullptr, 0.0));
+			for (TObjectIterator<UClass> It; It; ++It)
+			{
+				UClass* Class = *It;
+				if (!Class->IsChildOf(UFGRecipe::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_NewerVersionExists)
+					|| Class->GetName().StartsWith(TEXT("SKEL_")) || Class->GetName().StartsWith(TEXT("REINST_")))
+				{
+					continue;
+				}
+				const TSubclassOf<UFGRecipe> Recipe = Class;
+				const bool bPackager = UFGRecipe::GetProducedIn(Recipe).ContainsByPredicate([](const TSubclassOf<UObject>& Building)
+				{
+					return Building && Building->GetName().Contains(TEXT("Packager"));
+				});
+				const TArray<FItemAmount> Products = UFGRecipe::GetProducts(Recipe);
+				if (!bPackager || Products.Num() != 1 || Products[0].Amount <= 0 || STNames::IsFluid(Products[0].ItemClass))
+				{
+					continue;
+				}
+				for (const FItemAmount& Ingredient : UFGRecipe::GetIngredients(this, Recipe))
+				{
+					if (Ingredient.ItemClass == Item && Ingredient.Amount > 0)
+					{
+						*Packaged = TPair<TSubclassOf<UFGItemDescriptor>, double>(Products[0].ItemClass, Products[0].Amount / (Ingredient.Amount / 1000.0));
+					}
+				}
+				if (Packaged->Key)
+				{
+					break;
+				}
+			}
+			UE_LOG(LogSmartTrains, Log, TEXT("SINK %s counts as %s for AWESOME Sink points (%.2f per m3)"), *STNames::Item(Item),
+				Packaged->Key ? *STNames::Item(Packaged->Key) : TEXT("nothing: no Packager recipe makes it into an item"), Packaged->Value);
+		}
+		if (!Packaged->Key)
+		{
+			OutNote = TEXT("no points (no packaged form)");
+			return 0;
+		}
+		As = Packaged->Key;
+		Count = FMath::RoundToInt(Amount / 1000.0 * Packaged->Value);
+	}
+	const int32 Points = Sink->GetResourceSinkPointsForItem(As);
+	if (Count <= 0 || Points <= 0 || !Sink->AddPoints_ThreadSafe(As))
+	{
+		OutNote = FString::Printf(TEXT("no points (%s can't be sunk)"), *STNames::Item(As));
+		return 0;
+	}
+	for (int32 Index = 1; Index < Count; ++Index)
+	{
+		Sink->AddPoints_ThreadSafe(As);
+	}
+	const int64 Total = static_cast<int64>(Points) * Count;
+	OutNote = As == Item ? FString::Printf(TEXT("%lld points"), Total) : FString::Printf(TEXT("%lld points as %d %s"), Total, Count, *STNames::Item(As));
+	return Total;
+}
+
 void ASTSubsystem::EndJob(FSTTrainState& State, const TCHAR* Why)
 {
 	if (!State.bHasJob)
@@ -856,9 +932,9 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	mDockStartAmounts.Add(Train, Amounts);
 	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s: docked at %s, stop %d of %d (%s)"), State.Job.Id, *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Leg + 1,
 		State.Job.Legs.Num(), Leg.HasWork() ? *DescribeLeg(Train, Leg, false) : TEXT("no transfer"));
-	// A Sink platform deletes the cargo the car beside it came to get rid of, at once: it needs nothing connected, and
-	// fluids have a Sink too (Docs/Architecture.md, "Switching patterns"). Nothing is left for the game to unload, so
-	// the train leaves straight away.
+	// A Sink platform deletes the cargo the car beside it came to get rid of, at once, and credits its AWESOME Sink
+	// points (fluids as their packaged item): it needs nothing connected, and fluids have a Sink too
+	// (Docs/Architecture.md, "Switching patterns"). Nothing is left for the game to unload, so the train leaves at once.
 	if (State.Job.Kind == ESTJobKind::Sink)
 	{
 		TArray<FString> Deleted;
@@ -873,6 +949,8 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 				continue;
 			}
 			Inventory->Remove(Work.Item, Held);
+			FString Points;
+			CreditSinkPoints(Work.Item, Held, Points);
 			const bool bFluid = STNames::IsFluid(Work.Item);
 			int32 Number = 0;
 			for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
@@ -883,7 +961,7 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 					break;
 				}
 			}
-			Deleted.Add(FString::Printf(TEXT("%d%s %s from car %d"), bFluid ? Held / 1000 : Held, bFluid ? TEXT(" m3") : TEXT(""), *STNames::Item(Work.Item), Number));
+			Deleted.Add(FString::Printf(TEXT("%d%s %s from car %d (%s)"), bFluid ? Held / 1000 : Held, bFluid ? TEXT(" m3") : TEXT(""), *STNames::Item(Work.Item), Number, *Points));
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
 		bCheckSoon = true;

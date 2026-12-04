@@ -125,6 +125,9 @@ public:
 	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy);
 	// Deletes everything in Train's freight cars. Returns the items removed (fluids in m3).
 	int32 EmptyTrainCars(AFGTrain* Train, const FString& Cause);
+	// Adds the AWESOME Sink points of Amount of Item (fluids in inventory units, credited as their packaged item), as if a
+	// Sink had taken it. Returns the points; OutNote says what was credited or why nothing was.
+	int64 CreditSinkPoints(TSubclassOf<UFGItemDescriptor> Item, int32 Amount, FString& OutNote);
 	// Managed trains, for commands that act on all of them.
 	TArray<AFGTrain*> GetManagedTrains() const;
 	void SetTrainKeepVanilla(AFGTrain* Train, bool bKeepVanilla, const FString& Cause);
@@ -446,6 +449,8 @@ private:
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, TArray<FString>> mHistory;
 	// Per train: the amount of each work item in its car when the current dock began (index = work of the leg).
 	TMap<TWeakObjectPtr<AFGTrain>, TArray<int32>> mDockStartAmounts;
+	// Each fluid's packaged item and how many of it a Packager makes per m3 (nullptr: none found), as looked up.
+	TMap<TSubclassOf<UFGItemDescriptor>, TPair<TSubclassOf<UFGItemDescriptor>, double>> mPackagedFluids;
 	// Added to the world's time (which starts at 0 each session) to make Now(). [s]
 	double mClockBase = 0.0;
 	// The settings have been read once (the first read logs them all).

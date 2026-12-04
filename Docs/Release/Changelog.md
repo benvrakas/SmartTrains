@@ -5,7 +5,8 @@
 - **Sink platforms delete the cargo.** A train bringing leftover cargo to a Sink platform has it deleted from the car
   beside the platform as soon as it docks, and leaves straight away. The platform doesn't need to be connected to
   anything, and any Sink platform, freight or fluid, takes items and fluids alike, so leftover fluids finally have
-  somewhere to go. (Deleted cargo earns no sink points.)
+  somewhere to go. The cargo still earns its AWESOME Sink points, and fluids earn what the same amount would packaged
+  (1 m3 of Nitrogen Gas counts as 1 Packaged Nitrogen Gas).
 
 ## 0.59.0 (beta)
 

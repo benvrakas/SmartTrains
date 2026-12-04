@@ -121,7 +121,10 @@ stop").
   server (2026-12-02), and switching trains turned off onto switches they were then left standing on.
 - **Sink:** a Sink platform deletes the cargo the car beside it came to get rid of as soon as the train docks
   (`OnDocked`, 0.60.0; "SINK ... deleted" log line), so it needs nothing connected, and any Sink platform, freight or
-  fluid, takes items and fluids alike.
+  fluid, takes items and fluids alike. The cargo earns its AWESOME Sink points as if sunk (`CreditSinkPoints`,
+  `AFGResourceSinkSubsystem::AddPoints_ThreadSafe` once per item); a fluid counts as its packaged item, found from the
+  Packager recipe that takes the fluid in and makes one solid item, at that recipe's items per m3 ("SINK ... counts as"
+  log line, once per fluid).
   Before, it unloaded into the platform and needed belts to an AWESOME Sink; fluids, which no Sink takes, had nowhere to
   go. Once **Send leftovers to a Sink after** (`SinkAfterMinutes`, 10 by default) has passed since it started,
   or when no consumer it hasn't tried takes its cargo, the nearest station with a Sink platform beside a car holding
