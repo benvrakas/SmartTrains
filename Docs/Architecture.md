@@ -119,7 +119,10 @@ stop").
   (`UpdateTrainJob` returns for it on the periodic check; `FinishJob` picks what comes next): re-picked every check
   (2.5 s), the nearest consumer changed as the train moved and its timetable with it, 124,067 jobs in 23 h on the IB
   server (2026-12-02), and switching trains turned off onto switches they were then left standing on.
-- **Sink:** once **Send leftovers to a Sink after** (`SinkAfterMinutes`, 10 by default) has passed since it started,
+- **Sink:** a Sink platform deletes the cargo the car beside it came to get rid of as soon as the train docks
+  (`OnDocked`, 0.60.0; "SINK ... deleted" log line), so it needs nothing connected and fluid platforms are Sinks too.
+  Before, it unloaded into the platform and needed belts to an AWESOME Sink; fluids, which no Sink takes, had nowhere to
+  go. Once **Send leftovers to a Sink after** (`SinkAfterMinutes`, 10 by default) has passed since it started,
   or when no consumer it hasn't tried takes its cargo, the nearest station with a Sink platform beside a car holding
   cargo that no other train is heading to or docked at (`FindSinkStation`): one train per Sink at a time, for as long
   as the Sink delay. A train whose Sink trip began longer ago than that (held up on the way) no longer keeps the

@@ -36,7 +36,7 @@ namespace
 		{
 		case ESTRole::Supply: return LOCTEXT("HintSupply", "Managed trains pick up these items here. The platform is set to load.");
 		case ESTRole::Demand: return LOCTEXT("HintDemand", "Managed trains deliver these items here: the car beside this platform carries one of them on every train of this station's loop. Several items make a group. The platform is set to unload.");
-		case ESTRole::Sink: return LOCTEXT("HintSink", "A train switching to another station's loop unloads cargo here that its old consumer had no room for, any item. The platform is set to unload.");
+		case ESTRole::Sink: return LOCTEXT("HintSink", "Cargo a train no longer needs (left over after switching loops, any item or fluid) is deleted from the car beside this platform as soon as it docks. Nothing needs to be connected to the platform.");
 		default: return LOCTEXT("HintOff", "Off: the platform keeps its own load/unload setting and SmartTrains leaves it alone.");
 		}
 	}

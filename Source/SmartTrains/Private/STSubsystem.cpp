@@ -856,6 +856,38 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	mDockStartAmounts.Add(Train, Amounts);
 	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s: docked at %s, stop %d of %d (%s)"), State.Job.Id, *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Leg + 1,
 		State.Job.Legs.Num(), Leg.HasWork() ? *DescribeLeg(Train, Leg, false) : TEXT("no transfer"));
+	// A Sink platform deletes the cargo the car beside it came to get rid of, at once: it needs nothing connected, and
+	// fluids have a Sink too (Docs/Architecture.md, "Switching patterns"). Nothing is left for the game to unload, so
+	// the train leaves straight away.
+	if (State.Job.Kind == ESTJobKind::Sink)
+	{
+		TArray<FString> Deleted;
+		for (const FSTCarWork& Work : Leg.Work)
+		{
+			const FSTPlatformConfig* Config = FindPlatformConfig(Work.Platform);
+			AFGFreightWagon* Car = Cast<AFGFreightWagon>(Work.Car.Get());
+			UFGInventoryComponent* Inventory = Car ? Car->GetFreightInventory() : nullptr;
+			const int32 Held = CountInCar(Car, Work.Item);
+			if (Work.bLoad || !Config || Config->Role != ESTRole::Sink || !Inventory || Held <= 0)
+			{
+				continue;
+			}
+			Inventory->Remove(Work.Item, Held);
+			const bool bFluid = STNames::IsFluid(Work.Item);
+			int32 Number = 0;
+			for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
+			{
+				Number += Vehicle && Vehicle->IsA<AFGFreightWagon>() ? 1 : 0;
+				if (Vehicle == Car)
+				{
+					break;
+				}
+			}
+			Deleted.Add(FString::Printf(TEXT("%d%s %s from car %d"), bFluid ? Held / 1000 : Held, bFluid ? TEXT(" m3") : TEXT(""), *STNames::Item(Work.Item), Number));
+		}
+		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
+		bCheckSoon = true;
+	}
 }
 
 void ASTSubsystem::OnUndocked(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay)
