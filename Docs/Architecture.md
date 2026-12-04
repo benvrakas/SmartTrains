@@ -104,7 +104,10 @@ made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, D
 ### Switching patterns
 
 A train given another consumer first gets rid of cargo its new loop doesn't carry in that car (`HoldsOtherCargo`). It
-loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started.
+loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started. Deliveries and Sink trips unload only
+that cargo (`MakeUnloadJob`'s `Keep`, 0.59.0): before, they also unloaded cargo the new loop carries in that car, at
+whatever consumer took it. A station the train stands in past the stop point isn't picked (0.59.0, "Behind its
+stop").
 - **Deliver** (`ESTJobKind::Deliver`, `MakeUnloadJob`), one stop each, unloading once: its old consumer (its loop's
   `AnchorStation`) first, then the nearest other consumer whose platforms take some of it. Each consumer gets one try
   per clearing (`FSTTrainState::ClearTried`), and one it can't finish at is given up (0.58.0: no way there from its last
@@ -124,8 +127,13 @@ loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started.
   Sink. No train queues
   for a Sink. On 2026-11-25 ten trains switched at once and eight took their leftovers to the same Sink straight
   away; their queue on the main line joined a circle of waiting trains and stopped about 37 trains.
-- With every Sink taken and no consumer taking its cargo, it starts its loop with the cargo and tries a free Sink
-  after each round (`TrySinkAfterRound`). It never stands waiting.
+- With every Sink taken and no consumer taking its cargo, it starts its loop with the cargo. It never stands waiting.
+- **After each round** still holding such cargo, the whole procedure runs again with every consumer untried
+  (`FinishLeg`, 0.59.0; "still holds cargo its loop doesn't carry" log line): a consumer that had no room may have now.
+  Before, only a Sink was tried after a round, so cargo no Sink takes (fluids) or that every consumer had once turned
+  away rode along for good: on 2026-12-03 one train had carried Heavy Oil Residue round its Sulfur loop for 7 days
+  moving nothing, and another had carried Nitrogen Gas for 16 h in the two cars its Cooling System loop needs for Heat
+  Sink and Motor.
 - Then its loop (after a Sink stop without another check). With no consumer or Sink platform for its cargo at all it
   starts its loop with it, with a warning (`/st emptycars` clears it).
 

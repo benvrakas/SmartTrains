@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.59.0 (beta)
+
+- **Fixed: leftover cargo could ride along for good.** A train holding cargo its loop doesn't carry tried each
+  consumer that takes it only once, then only a Sink after each round. Fluids have no Sink, so a train could carry
+  them round its loop forever with those cars doing nothing (on the test server, Heavy Oil Residue round a Sulfur
+  loop for 7 days). Now it tries the consumers that take it again after every round, then a Sink, until the cargo
+  is gone.
+- **Fixed:** getting rid of leftovers no longer unloads cargo the train's own loop carries in that car at some other
+  consumer, and never sends the train back to the station it is just pulling out of.
+
 ## 0.58.2 (beta)
 
 - **Fixed: a train could stand for good just past a station it had left.** A train given a new loop right after

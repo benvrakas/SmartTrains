@@ -1028,7 +1028,7 @@ bool ASTSubsystem::HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loo
 	return false;
 }
 
-bool ASTSubsystem::MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIdentifier* Station, ESTJobKind Kind, FSTJob& OutJob) const
+bool ASTSubsystem::MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIdentifier* Station, ESTJobKind Kind, const FSTJob& Keep, FSTJob& OutJob) const
 {
 	OutJob = FSTJob();
 	AFGTrain* Train = State.Train;
@@ -1055,7 +1055,11 @@ bool ASTSubsystem::MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIden
 		}
 		for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
 		{
-			if (Config->FindRule(Held.Key) && STLayout::ItemFitsCargoType(Held.Key, STLayout::GetPlatformCargoType(Cargo)))
+			const bool bKept = Keep.Legs.ContainsByPredicate([&](const FSTJobLeg& Each)
+			{
+				return Each.Work.ContainsByPredicate([&](const FSTCarWork& Work) { return Work.Car == Car && Work.Item == Held.Key; });
+			});
+			if (!bKept && Config->FindRule(Held.Key) && STLayout::ItemFitsCargoType(Held.Key, STLayout::GetPlatformCargoType(Cargo)))
 			{
 				Leg.Work.Add(MakeWork(Car, Held.Key, false, Held.Value, Cargo));
 			}
@@ -1079,13 +1083,13 @@ bool ASTSubsystem::MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIden
 	return true;
 }
 
-bool ASTSubsystem::HasSinkStation(const FSTTrainState& State) const
+bool ASTSubsystem::HasSinkStation(const FSTTrainState& State, const FSTJob& Keep) const
 {
 	for (const FSTPlatformConfig& Config : mPlatforms)
 	{
 		AFGTrainStationIdentifier* Station = IsValid(Config.Platform) && Config.Role == ESTRole::Sink ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
 		FSTJob Job;
-		if (Station && MakeUnloadJob(State, Station, ESTJobKind::Sink, Job))
+		if (Station && MakeUnloadJob(State, Station, ESTJobKind::Sink, Keep, Job))
 		{
 			return true;
 		}
@@ -1093,7 +1097,7 @@ bool ASTSubsystem::HasSinkStation(const FSTTrainState& State) const
 	return false;
 }
 
-AFGTrainStationIdentifier* ASTSubsystem::FindSinkStation(const FSTTrainState& State) const
+AFGTrainStationIdentifier* ASTSubsystem::FindSinkStation(const FSTTrainState& State, const FSTJob& Keep) const
 {
 	AFGTrainStationIdentifier* Best = nullptr;
 	float BestTravel = TNumericLimits<float>::Max();
@@ -1103,12 +1107,12 @@ AFGTrainStationIdentifier* ASTSubsystem::FindSinkStation(const FSTTrainState& St
 		AFGTrainStationIdentifier* Station = IsValid(Config.Platform) && Config.Role == ESTRole::Sink ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
 		bool bTried = false;
 		Tried.Add(Station, &bTried);
-		if (!Station || bTried || State.ClearTried.Contains(Station))
+		if (!Station || bTried || State.ClearTried.Contains(Station) || IsBehind(State, Station))
 		{
 			continue;
 		}
 		FSTJob Job;
-		if (!MakeUnloadJob(State, Station, ESTJobKind::Sink, Job))
+		if (!MakeUnloadJob(State, Station, ESTJobKind::Sink, Keep, Job))
 		{
 			continue;
 		}
@@ -1248,14 +1252,15 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		FSTJob Unload;
 		// A consumer that takes some of it and that it hasn't tried yet: its old consumer, else the nearest other. Whether
 		// one has room shows only once there, so each gets one try; then the Sink.
-		if (!Old || State.ClearTried.Contains(Old) || !MakeUnloadJob(State, Old, ESTJobKind::Deliver, Unload))
+		if (!Old || State.ClearTried.Contains(Old) || IsBehind(State, Old) || !MakeUnloadJob(State, Old, ESTJobKind::Deliver, Loop, Unload))
 		{
 			float Best = TNumericLimits<float>::Max();
 			for (const FSTConsumer& Each : mConsumers)
 			{
 				FSTJob Job;
 				const float Travel = State.LastStation ? EstimateTravelSeconds(State.LastStation.Get(), Each.Station.Get(), IsPushPull(Train)) : 0.f;
-				if (!State.ClearTried.Contains(Each.Station) && Travel >= 0.f && Travel < Best && MakeUnloadJob(State, Each.Station.Get(), ESTJobKind::Deliver, Job))
+				if (!State.ClearTried.Contains(Each.Station) && !IsBehind(State, Each.Station.Get()) && Travel >= 0.f && Travel < Best
+					&& MakeUnloadJob(State, Each.Station.Get(), ESTJobKind::Deliver, Loop, Job))
 				{
 					Best = Travel;
 					Unload = MoveTemp(Job);
@@ -1265,8 +1270,8 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		const double Clearing = Now() - State.ClearingSince;
 		const bool bSinkDue = Unload.Legs.Num() == 0 || Clearing >= 60.0 * mSettings.SinkAfterMinutes;
 		FSTJob ToSink;
-		AFGTrainStationIdentifier* Sink = bSinkDue ? FindSinkStation(State) : nullptr;
-		if (Sink && MakeUnloadJob(State, Sink, ESTJobKind::Sink, ToSink))
+		AFGTrainStationIdentifier* Sink = bSinkDue ? FindSinkStation(State, Loop) : nullptr;
+		if (Sink && MakeUnloadJob(State, Sink, ESTJobKind::Sink, Loop, ToSink))
 		{
 			ToSink.Id = mNextJobId++;
 			ToSink.StartedAt = Now();
@@ -1284,16 +1289,16 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 				*STLayout::Name(Consumer->Station.Get()), *Unload.Summary, bSinkDue ? TEXT(" (every Sink taken)") : TEXT("")));
 			return;
 		}
-		if (HasSinkStation(State))
+		if (HasSinkStation(State, Loop))
 		{
-			// Every Sink it fits is taken and no consumer takes its cargo: it starts its loop with it and tries a Sink
-			// again after each round, so it never stands on the line waiting.
+			// Every Sink it fits is taken and no consumer takes its cargo: it starts its loop with it and tries again
+			// after each round, so it never stands on the line waiting.
 			UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: every Sink for its leftover cargo is taken; it starts its loop with it and tries again after each round"),
 				*STLayout::Name(Train));
 		}
 		else
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("LOOP %s: holds cargo its new loop doesn't carry and no consumer or Sink platform takes it; it starts its loop with it (/st emptycars clears it)"),
+			UE_LOG(LogSmartTrains, Warning, TEXT("LOOP %s: holds cargo its new loop doesn't carry and no consumer or Sink platform takes it now; it starts its loop with it and tries again after each round (/st emptycars clears it)"),
 				*STLayout::Name(Train));
 		}
 	}
@@ -1550,26 +1555,6 @@ void ASTSubsystem::StopAtStation(FSTTrainState& State, const TCHAR* Why)
 		State.bStopAtStation = true;
 		UE_LOG(LogSmartTrains, Log, TEXT("%s: no loop (%s); it stops at the next station it docks at"), *STLayout::Name(Train), Why);
 	}
-}
-
-bool ASTSubsystem::TrySinkAfterRound(FSTTrainState& State)
-{
-	if (!HoldsOtherCargo(State, State.Job))
-	{
-		State.ClearingSince = -1.0;
-		return false;
-	}
-	FSTJob ToSink;
-	AFGTrainStationIdentifier* Sink = FindSinkStation(State);
-	if (!Sink || !MakeUnloadJob(State, Sink, ESTJobKind::Sink, ToSink))
-	{
-		return false;
-	}
-	ToSink.Id = mNextJobId++;
-	ToSink.StartedAt = Now();
-	ToSink.LegStartedAt = ToSink.StartedAt;
-	CommitJob(State, MoveTemp(ToSink), FString::Printf(TEXT("%s: a Sink is free for the cargo its loop doesn't carry (%s)"), *STLayout::Name(State.Train), *ToSink.Summary));
-	return true;
 }
 
 void ASTSubsystem::Park(FSTTrainState& State, const TCHAR* Why)

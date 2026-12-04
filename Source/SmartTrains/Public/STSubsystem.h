@@ -272,14 +272,15 @@ private:
 	// What State's train holds that its new loop doesn't carry in that car: false if nothing.
 	bool HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const;
 	// Unloads (once) what State's train holds at Station's unloading platforms of the right items (Deliver), or at its
-	// Sink platforms (Sink). False if no car of it stands beside such a platform holding cargo.
-	bool MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIdentifier* Station, ESTJobKind Kind, FSTJob& OutJob) const;
+	// Sink platforms (Sink), except what Keep (its loop) carries in that car. False if no car of it stands beside such a
+	// platform holding such cargo.
+	bool MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIdentifier* Station, ESTJobKind Kind, const FSTJob& Keep, FSTJob& OutJob) const;
 	// The nearest station with a Sink platform State's cargo can go to, or null.
-	// The nearest station with Sink platforms that take some of State's cargo and that no other train is heading to or
-	// docked at, or nullptr.
-	AFGTrainStationIdentifier* FindSinkStation(const FSTTrainState& State) const;
-	// Whether any station's Sink platforms take some of State's cargo, taken or not.
-	bool HasSinkStation(const FSTTrainState& State) const;
+	// The nearest station with Sink platforms that take some of State's cargo Keep doesn't carry and that no other train
+	// is heading to or docked at, or nullptr.
+	AFGTrainStationIdentifier* FindSinkStation(const FSTTrainState& State, const FSTJob& Keep) const;
+	// Whether any station's Sink platforms take some of State's cargo Keep doesn't carry, taken or not.
+	bool HasSinkStation(const FSTTrainState& State, const FSTJob& Keep) const;
 
 	// Gives State's train Job (or only logs it in observe-only mode).
 	void CommitJob(FSTTrainState& State, FSTJob&& Job, const FString& Line);
@@ -292,9 +293,6 @@ private:
 	// A train without a loop: parked if docked (or with nowhere to drive), else it drives on and is parked when it next
 	// docks, so it never stands out on the line.
 	void StopAtStation(FSTTrainState& State, const TCHAR* Why);
-	// After a round of its loop: a train still holding cargo its loop doesn't carry (every Sink was taken when it
-	// switched) goes to a Sink that is free now. True if it went.
-	bool TrySinkAfterRound(FSTTrainState& State);
 
 	//~ Depot signals (Docs/Architecture.md, "Depot signals"): trains a consumer's use doesn't need now wait there.
 	// Measures each consumer's Use and sets Wanted; wakes depot trains of consumers that need them back.
