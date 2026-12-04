@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.62.0 (beta)
+
+- **Fixed: a station whose buffer was full kept every train it had.** A train still carrying cargo stays with its
+  station even when the station has more trains than it needs, and trains at a full station never come away empty,
+  so none ever left (8 trains where 3 were wanted on the test server, crowding the tracks around it). Now only cargo
+  of the train's own loop that its station took last time keeps it there; the extra trains go to stations short of
+  trains.
+
 ## 0.61.0 (beta)
 
 - **Sink stations.** The station menu's SmartTrains tab has **Make it a Sink station**: every cargo platform of the

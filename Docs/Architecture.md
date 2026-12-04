@@ -99,7 +99,13 @@ A trip's time between two stations (`FSTTripTime`, `LearnTrip`) is the second fa
 1.5 times the estimate), so jams made the trips slow, the slow trips raised the round trips and with them each
 consumer's need for trains, the split moved loaded trains to the jammed loops, and those became switching trains that
 made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, Dune Desert Cooling System In 1 "needing"
-31 trains). A split also leaves a train carrying cargo with its consumer even over target; only empty trains move.
+31 trains). A split also leaves a train carrying its loop's cargo with its consumer even over target (`Keeps`).
+  Since 0.62.0 that is only cargo of its own loop (leftovers of another don't count) and only while its consumer took
+  everything it brought last time (`FSTTrainState::bConsumerFull`, set when it leaves its consumer): before, any cargo
+  kept a train, and a consumer whose buffer was full kept every train it had, as none ever left it empty (Dune Desert
+  Cooling System In 1, 8 trains for a target of 3 on 2026-12-03, 4 of them in a gridlock of 16 around it). A consumer
+  over its target with a train that may move and fits a consumer short of its own also starts a new split ("SPLIT
+  again" log line); otherwise the split runs only when its inputs change.
 
 ### Switching patterns
 

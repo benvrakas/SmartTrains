@@ -1005,6 +1005,11 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	{
 		AddHistory(Station, Line);
 	}
+	// Its loop's consumer: whether it took everything the train brought (AssignTrains moves a train it didn't).
+	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == State.Job.Legs.Num() - 1)
+	{
+		State.bConsumerFull = Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad && CountInCar(Work.Car, Work.Item) > 0; });
+	}
 	++State.Job.Leg;
 	State.Job.LegStartedAt = Now();
 	// Its loop's last supplier done: a spare train parks full instead of delivering (Docs/Architecture.md, "Depot signals").
@@ -1023,9 +1028,9 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 		++State.Job.Rounds;
 		UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
 		// Still holding cargo its loop doesn't carry: every consumer that takes it gets another try, then a Sink, as when
-		// it switched patterns (Docs/Architecture.md, "Switching patterns"). A consumer that had no room may have now,
-		// and fluids have no Sink: tried once only, they rode along for good (on 2026-12-03 one train had carried Heavy
-		// Oil Residue round its Sulfur loop for 7 days, moving nothing).
+		// it switched patterns (Docs/Architecture.md, "Switching patterns"). A consumer that had no room may have now:
+		// tried once only, such cargo rode along for good (on 2026-12-03 one train had carried Heavy Oil Residue round its
+		// Sulfur loop for 7 days, moving nothing).
 		if (HoldsOtherCargo(State, State.Job))
 		{
 			UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: still holds cargo its loop doesn't carry; tries the consumers that take it again"), *STLayout::Name(Train));

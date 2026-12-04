@@ -346,6 +346,9 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> LoopConsumer = nullptr;
 
+	// It left its loop's consumer last time still holding cargo for it: the consumer had no room (not saved).
+	bool bConsumerFull = false;
+
 	// Its consumer's use doesn't need it now: it waits at a depot signal (or is on its way there), still on that loop.
 	UPROPERTY(SaveGame)
 	bool bDepot = false;

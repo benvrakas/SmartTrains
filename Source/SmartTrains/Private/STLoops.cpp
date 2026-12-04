@@ -676,7 +676,38 @@ void ASTSubsystem::AssignTrains()
 		}
 		Inputs += TEXT(";");
 	}
-	const bool bResplit = Inputs != mSplitInputs || bRateMoved;
+	bool bResplit = Inputs != mSplitInputs || bRateMoved;
+	// Whether a train stays with its consumer over that consumer's target: only while it carries cargo of that loop the
+	// consumer can take (it would have to get rid of it first, switching patterns). Leftovers of another loop don't
+	// count, nor cargo the consumer had no room for last time (FSTTrainState::bConsumerFull): before 0.62.0 any cargo
+	// kept a train, so a consumer whose buffer was full kept every train it had (8 where 3 were wanted on 2026-12-03,
+	// adding to the traffic that gridlocked around it).
+	auto Keeps = [this](const FSTTrainState* State)
+	{
+		if (State->bHasJob && State->Job.Kind != ESTJobKind::Loop)
+		{
+			return true;
+		}
+		if (!State->bHasJob || State->bConsumerFull)
+		{
+			return false;
+		}
+		for (AFGFreightWagon* Car : GetCars(State->Train))
+		{
+			for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
+			{
+				const bool bLoop = State->Job.Legs.ContainsByPredicate([&](const FSTJobLeg& Leg)
+				{
+					return Leg.Work.ContainsByPredicate([&](const FSTCarWork& Work) { return Work.Car == Car && Work.Item == Held.Key; });
+				});
+				if (bLoop)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	// The targets: all trains that fit some consumer, split by need over the consumers some train fits.
 	TArray<double> Needs;
 	TArray<uint8> Tiers;
@@ -709,6 +740,37 @@ void ASTSubsystem::AssignTrains()
 	const TArray<int32> Targets = STLoopMath::SplitByPriority(Needs, Tiers, Fitting, Usable);
 	TArray<TArray<FSTTrainState*>> On;
 	On.SetNum(mConsumers.Num());
+	// A consumer over its target with a train that may move and fits a consumer short of its own: split again.
+	{
+		TArray<int32> Current;
+		Current.Init(0, mConsumers.Num());
+		for (const FSTTrainState* State : Available)
+		{
+			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			if (Index != INDEX_NONE)
+			{
+				++Current[Index];
+			}
+		}
+		for (const FSTTrainState* State : Available)
+		{
+			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			if (bResplit || Index == INDEX_NONE || Current[Index] <= Targets[Index] || Keeps(State))
+			{
+				continue;
+			}
+			for (const int32 Other : Fits.FindRef(State))
+			{
+				if (Other != Index && Current[Other] < Targets[Other])
+				{
+					UE_LOG(LogSmartTrains, Log, TEXT("SPLIT again: %s has %d trains for a target of %d and %s may move to %s (%d of %d)"), *STLayout::Name(mConsumers[Index].Station.Get()),
+						Current[Index], Targets[Index], *STLayout::Name(State->Train), *STLayout::Name(mConsumers[Other].Station.Get()), Current[Other], Targets[Other]);
+					bResplit = true;
+					break;
+				}
+			}
+		}
+	}
 	if (!bResplit)
 	{
 		// Unchanged: every train keeps its consumer.
@@ -730,14 +792,13 @@ void ASTSubsystem::AssignTrains()
 			mSplitRates.Add(Consumer.Station, Consumer.Rate * Consumer.Supply);
 		}
 		// Each train keeps its consumer while it fits there and the consumer isn't over its target, and a train carrying
-		// cargo keeps it anyway: moved loaded, it has to get rid of that cargo first (switching patterns), which costs far
-		// more than a round over target. Only empty trains move; the next split moves it once it has delivered.
+		// that loop's cargo keeps it anyway (Keeps): moved loaded, it has to get rid of that cargo first (switching
+		// patterns), which costs far more than a round over target. The next split moves it once it has delivered.
 		TArray<FSTTrainState*> Free;
 		for (FSTTrainState* State : Available)
 		{
 			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
-			const bool bLoaded = GetCargo(State->Train).Num() > 0;
-			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() < Targets[Index] || bLoaded))
+			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() < Targets[Index] || Keeps(State)))
 			{
 				On[Index].Add(State);
 			}
