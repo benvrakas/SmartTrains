@@ -158,6 +158,27 @@ A train left without a loop is only stopped (autopilot off, `Park`) where it is 
 empty. Otherwise it drives on to its timetable's next station and is stopped when it docks there (`StopAtStation`,
 `bStopAtStation`). 0.54.0's "waits for a free Sink" stopped trains where they stood, out on the line.
 
+### Waiting for supply
+
+An empty lap is not free: it is traffic through the busiest junctions for nothing. On the IB server (2026-12-04 03:55
+to 04:40 UTC) 135 of 287 supplier visits loaded nothing (Steel Pipe 16 of 20, Circuit Board 11 of 12, Sulfur 10 of
+10), and the empty Aluminum Ingot train circling Swamp Aluminum Ingot Out 1 was part of the 7-train ring there (Auto
+Trains 2.2.0, Debugging.md). Since 0.63.0 (`NoteDockingComplete`, `CheckSupplyWait`):
+
+- When a loop train has unloaded at its consumer and its cars are empty, the dock hook (`AFGTrain::OnDockingComplete`,
+  after) checks its next round: what it would load at all its suppliers (each car's full load less what it holds)
+  against what their platforms hold for it now, less what trains already heading to (or docked at) those suppliers
+  will take (`GetRoundSupply`). Below half (`SupplyShare`), autopilot goes off and it stays in the consumer station
+  ("SUPPLY ... waits at" log line). The game has already moved its timetable on to the first supplier.
+- Every 2 s it looks again, and goes on (autopilot back on, "SUPPLY ... goes on") once the round is worthwhile, or as
+  soon as another self-driving train needs the station: its timetable's next stop is the station, or its path runs
+  over the station's or its platforms' tracks (`FindTrainHeadingTo`, `FSTPlatformAccess::PathRunsOver`). It never
+  waits while another train is on its way in, so it never holds up a delivery or a train passing through.
+- Not with cargo left over (that goes on as before), with **Wait for full cars**, for held or depot trains, or where a
+  car's platform at a supplier isn't known yet. A train waiting for supply doesn't count as anyone's claim on the
+  supply. The Hold button, a player taking the controls or a change of loop ends the wait. Fleet view: "Waiting for
+  supply". Its trip time to the supplier counts from when it goes on.
+
 ### Timetables
 
 A loop is written once: all its stops, which the game's timetable repeats by itself. Every stop is *load/unload once*:

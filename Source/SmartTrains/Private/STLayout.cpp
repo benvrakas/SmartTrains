@@ -65,6 +65,24 @@ bool FSTPlatformAccess::IsFollowing(const AFGTrain* Train, const UFGRailroadTrac
 		&& Train->mAtcData.Path->PathPoints.Num() > 0 && Train->mAtcData.Path->PathPoints.Last().TrackConnection.Get() == Goal;
 }
 
+bool FSTPlatformAccess::PathRunsOver(const AFGTrain* Train, const TSet<const AFGBuildableRailroadTrack*>& Tracks)
+{
+	if (!IsValid(Train) || !Train->mAtcData.HasPath())
+	{
+		return false;
+	}
+	const TArray<FRailroadPathPoint>& Points = Train->mAtcData.Path->PathPoints;
+	for (int32 Index = FMath::Max(Train->mAtcData.CurrentPathSegment, 0); Index < Points.Num(); ++Index)
+	{
+		const UFGRailroadTrackConnectionComponent* Connection = Points[Index].TrackConnection.Get();
+		if (Connection && Tracks.Contains(Connection->GetTrack()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FSTPlatformAccess::HoldSignal(AFGBuildableRailroadSignal* Signal, bool bHold)
 {
 	if (!IsValid(Signal))

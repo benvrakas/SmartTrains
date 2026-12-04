@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.63.0 (beta)
+
+- **No more empty laps.** A train that has unloaded at its consumer now waits there until its suppliers hold at
+  least half of what it would load, counting what other trains on their way there will take. It goes at once if
+  another train is heading into that station or needs to pass through it, so it never holds up a delivery. Before,
+  trains often drove to a supplier with nothing to load and back: on one server almost half of all supplier visits
+  loaded nothing, adding traffic to the busiest junctions. The fleet view shows such a train as "Waiting for supply".
+
 ## 0.62.0 (beta)
 
 - **Fixed: a station whose buffer was full kept every train it had.** A train still carrying cargo stays with its

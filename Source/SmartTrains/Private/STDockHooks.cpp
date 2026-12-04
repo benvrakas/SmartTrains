@@ -4,6 +4,7 @@
 #include "SmartTrains.h"
 #include "STSubsystem.h"
 #include "FGLocomotive.h"
+#include "FGTrain.h"
 
 void STDockHooks::Install()
 {
@@ -26,6 +27,18 @@ void STDockHooks::Install()
 		if (ASTSubsystem* Subsystem = ASTSubsystem::Get(Self))
 		{
 			Subsystem->NoteDockStarted(Locomotive->GetTrain(), Self->GetStationIdentifier());
+		}
+	});
+	// Docking done, before the train drives on: SmartTrains may keep it at its consumer (waiting for supply).
+	SUBSCRIBE_METHOD_AFTER(AFGTrain::OnDockingComplete, [](AFGTrain* Self)
+	{
+		if (!Self || !Self->HasAuthority())
+		{
+			return;
+		}
+		if (ASTSubsystem* Subsystem = ASTSubsystem::Get(Self))
+		{
+			Subsystem->NoteDockingComplete(Self);
 		}
 	});
 	UE_LOG(LogSmartTrains, Log, TEXT("Dock hook installed"));

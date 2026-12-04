@@ -103,6 +103,9 @@ public:
 
 	// Called by the dock hook when Train starts docking at Station (server), so even docks of a few frames are seen.
 	void NoteDockStarted(AFGTrain* Train, AFGTrainStationIdentifier* Station);
+	// Called by the dock hook when Train has finished docking, before it drives on: an empty loop train whose suppliers
+	// don't hold a worthwhile load yet stays at its consumer (Docs/Architecture.md, "Waiting for supply").
+	void NoteDockingComplete(AFGTrain* Train);
 
 	//~ Settings, server only. Cause names the player or tool for the log.
 	FSTPlatformConfig* FindPlatformConfig(const AFGBuildableTrainPlatformCargo* Platform);
@@ -252,6 +255,17 @@ public:
 private:
 	// Fast checks of every managed train: docking, job progress, external timetable changes. [0.25 s]
 	void MonitorTrains();
+	// Waiting for supply: what the train would load in its next round (OutWant) and what its suppliers' platforms hold
+	// for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
+	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant) const;
+	// Whether the round is worth driving: its suppliers hold at least SupplyShare of what it would load.
+	bool IsRoundWorthwhile(const FSTTrainState& State, FString& OutWhy) const;
+	// Another train (any self-driving train) heading for Station or whose path runs through it, the train itself left
+	// out; null if none.
+	AFGTrain* FindTrainHeadingTo(const AFGTrainStationIdentifier* Station, const AFGTrain* Except) const;
+	// A train waiting for supply goes on when the round is worthwhile or another train needs the station.
+	void CheckSupplyWait(FSTTrainState& State);
+	void EndSupplyWait(FSTTrainState& State, const FString& Why, bool bDrive);
 	// Manage new trains (setting): new trains without a timetable, once their consist is settled. [5 s]
 	void ManageNewTrains();
 	// Ends State's job at once; the next loop check gives the train its loop again.

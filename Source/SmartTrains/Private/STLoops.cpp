@@ -1,4 +1,5 @@
 #include "Buildables/FGBuildableManufacturer.h"
+#include "EngineUtils.h"
 #include "Buildables/FGBuildableRailroadStation.h"
 #include "Buildables/FGBuildableTrainPlatformCargo.h"
 #include "FGFreightWagon.h"
@@ -1070,6 +1071,198 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Co
 	return true;
 }
 
+//~ Waiting for supply (Docs/Architecture.md, "Waiting for supply")
+
+namespace
+{
+	// A round is worth driving once its suppliers hold this share of what the train would load.
+	constexpr double SupplyShare = 0.5;
+	// How often a train waiting for supply looks again. [s]
+	constexpr double SupplyCheckSeconds = 2.0;
+
+	// What Platform holds of Item (a fluid in inventory units).
+	int64 CountOnPlatform(const AFGBuildableTrainPlatformCargo* Platform, TSubclassOf<UFGItemDescriptor> Item)
+	{
+		const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
+		return Inventory && Item ? Inventory->GetNumItems(Item) : 0;
+	}
+}
+
+void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant) const
+{
+	OutHave = 0;
+	OutWant = 0;
+	// What other trains heading for a supplier (or docked there) will take first, by platform and item. Trains waiting for
+	// supply themselves aren't heading anywhere yet.
+	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Claimed;
+	for (const FSTTrainState& Other : mTrains)
+	{
+		if (&Other == &State || !Other.bManaged || !Other.bHasJob || Other.bSupplyWait || !Other.Job.Legs.IsValidIndex(Other.Job.Leg))
+		{
+			continue;
+		}
+		for (const FSTCarWork& Work : Other.Job.Legs[Other.Job.Leg].Work)
+		{
+			if (Work.bLoad && Work.Platform)
+			{
+				Claimed.FindOrAdd(TPair<const AFGBuildableTrainPlatformCargo*, UClass*>(Work.Platform, Work.Item.Get())) += FMath::Max(Work.PlannedAmount - CountInCar(Work.Car, Work.Item), 0);
+			}
+		}
+	}
+	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Left;
+	for (const FSTJobLeg& Leg : State.Job.Legs)
+	{
+		for (const FSTCarWork& Work : Leg.Work)
+		{
+			if (!Work.bLoad)
+			{
+				continue;
+			}
+			const int64 Want = FMath::Max(Work.PlannedAmount - CountInCar(Work.Car, Work.Item), 0);
+			OutWant += Want;
+			// Which platform it loads from isn't known yet: counted as there, so it goes as before.
+			if (!Work.Platform)
+			{
+				OutHave += Want;
+				continue;
+			}
+			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform, Work.Item.Get());
+			if (!Left.Contains(Key))
+			{
+				Left.Add(Key, FMath::Max(CountOnPlatform(Work.Platform, Work.Item) - Claimed.FindRef(Key), static_cast<int64>(0)));
+			}
+			int64& Free = Left[Key];
+			const int64 Taken = FMath::Min(Free, Want);
+			OutHave += Taken;
+			Free -= Taken;
+		}
+	}
+}
+
+bool ASTSubsystem::IsRoundWorthwhile(const FSTTrainState& State, FString& OutWhy) const
+{
+	int64 Have = 0;
+	int64 Want = 0;
+	GetRoundSupply(State, Have, Want);
+	OutWhy = FString::Printf(TEXT("its suppliers hold %lld of the %lld it would load"), Have, Want);
+	return Want <= 0 || Have >= Want * SupplyShare;
+}
+
+AFGTrain* ASTSubsystem::FindTrainHeadingTo(const AFGTrainStationIdentifier* Station, const AFGTrain* Except) const
+{
+	const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
+	if (!Building)
+	{
+		return nullptr;
+	}
+	// The station's tracks: a train passing through needs it as much as one stopping there.
+	TSet<const AFGBuildableRailroadTrack*> Tracks;
+	Tracks.Add(Building->GetTrackPosition().Track.Get());
+	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))
+	{
+		Tracks.Add(Platform ? Platform->GetTrackPosition().Track.Get() : nullptr);
+	}
+	Tracks.Remove(nullptr);
+	for (TActorIterator<AFGTrain> It(GetWorld()); It; ++It)
+	{
+		AFGTrain* Each = *It;
+		if (!IsValid(Each) || Each == Except || !Each->IsSelfDrivingEnabled())
+		{
+			continue;
+		}
+		const AFGRailroadTimeTable* TimeTable = Each->GetTimeTable();
+		const bool bStops = TimeTable && TimeTable->IsValidStop(TimeTable->GetCurrentStop()) && TimeTable->GetStop(TimeTable->GetCurrentStop()).Station == Station;
+		if (bStops || FSTPlatformAccess::PathRunsOver(Each, Tracks))
+		{
+			return Each;
+		}
+	}
+	return nullptr;
+}
+
+void ASTSubsystem::NoteDockingComplete(AFGTrain* Train)
+{
+	FSTTrainState* State = Train ? FindTrainState(Train) : nullptr;
+	if (!State || !State->bManaged || mSettings.bObserveOnly || mSettings.bWaitForFullCars || State->bHeld || State->bDepot || !State->bHasJob
+		|| State->Job.Kind != ESTJobKind::Loop || State->Job.Legs.Num() < 2 || State->Job.Leg != State->Job.Legs.Num() - 1 || !Train->IsSelfDrivingEnabled())
+	{
+		return;
+	}
+	AFGTrainStationIdentifier* Station = State->Job.Legs.Last().Station;
+	if (!Station || State->DockedStation.Get() != Station)
+	{
+		return;
+	}
+	// Only a train its consumer emptied: cargo left over goes on as before (switching patterns, or a full consumer).
+	if (GetCargo(Train).Num() > 0)
+	{
+		return;
+	}
+	FString Why;
+	if (IsRoundWorthwhile(*State, Why))
+	{
+		return;
+	}
+	if (const AFGTrain* Coming = FindTrainHeadingTo(Station, Train))
+	{
+		UE_LOG(LogSmartTrains, Log, TEXT("SUPPLY %s: %s, but %s is heading for %s; it goes on"), *STLayout::Name(Train), *Why, *STLayout::Name(Coming), *STLayout::Name(Station));
+		return;
+	}
+	Train->SetSelfDrivingEnabled(false);
+	State->bSupplyWait = true;
+	State->SupplyWaitStation = Station;
+	State->SupplyWaitSince = Now();
+	State->SupplyCheckedAt = Now();
+	UE_LOG(LogSmartTrains, Log, TEXT("SUPPLY %s waits at %s: %s (goes at %.0f %%, or when another train heads here)"), *STLayout::Name(Train), *STLayout::Name(Station), *Why,
+		SupplyShare * 100.0);
+}
+
+void ASTSubsystem::CheckSupplyWait(FSTTrainState& State)
+{
+	const double Time = Now();
+	if (Time - State.SupplyCheckedAt < SupplyCheckSeconds)
+	{
+		return;
+	}
+	State.SupplyCheckedAt = Time;
+	AFGTrain* Train = State.Train;
+	if (!IsValid(Train) || Train->IsPlayerDriven() || Train->IsSelfDrivingEnabled())
+	{
+		EndSupplyWait(State, TEXT("its autopilot is on again (a new timetable) or a player drives it"), false);
+		return;
+	}
+	if (!State.bHasJob || State.Job.Kind != ESTJobKind::Loop || State.Job.Leg != 0 || State.Job.Legs.Num() < 2 || State.Job.Legs.Last().Station != State.SupplyWaitStation)
+	{
+		EndSupplyWait(State, TEXT("its loop changed"), true);
+		return;
+	}
+	FString Why;
+	if (IsRoundWorthwhile(State, Why))
+	{
+		EndSupplyWait(State, Why, true);
+		return;
+	}
+	if (const AFGTrain* Coming = FindTrainHeadingTo(State.SupplyWaitStation, Train))
+	{
+		EndSupplyWait(State, FString::Printf(TEXT("%s is heading here (%s)"), *STLayout::Name(Coming), *Why), true);
+	}
+}
+
+void ASTSubsystem::EndSupplyWait(FSTTrainState& State, const FString& Why, bool bDrive)
+{
+	AFGTrain* Train = State.Train;
+	State.bSupplyWait = false;
+	UE_LOG(LogSmartTrains, Log, TEXT("SUPPLY %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.SupplyWaitStation.Get()),
+		Now() - State.SupplyWaitSince, *Why);
+	State.SupplyWaitStation = nullptr;
+	// Its trip to the supplier starts now, not when it finished unloading.
+	State.LastDepartureAt = Now();
+	if (bDrive && IsValid(Train) && !Train->IsSelfDrivingEnabled() && !State.bHeld)
+	{
+		Train->SetSelfDrivingEnabled(true);
+	}
+}
+
 bool ASTSubsystem::HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const
 {
 	for (AFGFreightWagon* Car : GetCars(State.Train))
@@ -1821,7 +2014,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Idle += State.bHasJob ? 0 : 1;
 		FSTMonitorRow& Row = View.Trains.AddDefaulted_GetRef();
 		Row.Title = STLayout::Name(State.Train);
-		Row.Verdict = State.bHeld ? TEXT("Held") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
+		Row.Verdict = State.bHeld ? TEXT("Held") : State.bSupplyWait ? TEXT("Waiting for supply") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
 		Row.Severity = !State.bHasJob && !State.bHeld ? 1 : 0;
 		Row.Columns.Add(State.LoopConsumer ? STLayout::Name(State.LoopConsumer.Get()) : FString(TEXT("-")));
 		Row.Details.Add(DescribeWork(State));

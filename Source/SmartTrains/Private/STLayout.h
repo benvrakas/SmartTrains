@@ -24,6 +24,8 @@ public:
 	static bool FollowPath(AFGTrain* Train, const TArray<class UFGRailroadTrackConnectionComponent*>& Route);
 	// True if Train follows a path ending at Goal.
 	static bool IsFollowing(const AFGTrain* Train, const class UFGRailroadTrackConnectionComponent* Goal);
+	// True if the rest of the path Train's automatic control follows runs over one of Tracks.
+	static bool PathRunsOver(const AFGTrain* Train, const TSet<const class AFGBuildableRailroadTrack*>& Tracks);
 	// Shows Signal at stop (bHold), so trains brake for it, or back at the aspect its block gives.
 	static void HoldSignal(class AFGBuildableRailroadSignal* Signal, bool bHold);
 	// Sets the connection a signal not yet spawned guards, as the build gun's hologram does (SmartTrains.PlaceDepotSignal).
