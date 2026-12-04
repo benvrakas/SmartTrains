@@ -205,6 +205,8 @@ public:
 	FString AutodetectPlatform(AFGBuildableTrainPlatformCargo* Platform, const FString& Cause);
 	// Autodetect for every cargo platform of Station, set up already or not (station menu). Returns what it did.
 	FString AutodetectStation(AFGTrainStationIdentifier* Station, const FString& Cause);
+	// Makes every cargo platform of Station a Sink (bSink), or turns them all off. Returns a line for the player.
+	FString SetStationSink(AFGTrainStationIdentifier* Station, bool bSink, const FString& Cause);
 	// Starts the set-up of every station with cargo platforms, a few per step; the report goes to
 	// Saved/SmartTrains/StationSetup-*.csv. Returns chat lines.
 	TArray<FString> SetUpAllStations(bool bApply, bool bRename, const FString& Cause);

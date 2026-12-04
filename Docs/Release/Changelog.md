@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.0 (beta)
+
+- **Sink stations.** The station menu's SmartTrains tab has **Make it a Sink station**: every cargo platform of the
+  station becomes a Sink in one go (click again to confirm), and **Sink station: turn off** sets them all off again.
+  Each platform's own menu still offers Sink.
+
 ## 0.60.0 (beta)
 
 - **Sink platforms delete the cargo.** A train bringing leftover cargo to a Sink platform has it deleted from the car

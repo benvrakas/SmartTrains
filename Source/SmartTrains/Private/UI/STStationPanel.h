@@ -40,6 +40,19 @@ protected:
 	UPROPERTY()
 	TObjectPtr<class UWrapBox> mStrip;
 
+	// Sink station: every cargo platform a Sink, or all off again; two clicks either way, as it replaces every
+	// platform's settings.
+	void ClickSink();
+
+	UPROPERTY()
+	TObjectPtr<USTButton> mSink;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mSinkHint;
+
+	bool bAllSink = false;
+	bool bSinkArmed = false;
+
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mConsumer;
 

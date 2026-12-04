@@ -55,6 +55,9 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	mStrip = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
 	mStrip->SetInnerSlotPadding(FVector2D(4.f, 4.f));
 	Root->AddChildToVerticalBox(mStrip);
+	mSink = MakeButton(Root, LOCTEXT("SinkStationMake", "Make it a Sink station"), [this]() { ClickSink(); }, FMargin(0.f, 6.f, 0.f, 0.f));
+	mSinkHint = MakeTinted(Root, LOCTEXT("SinkStationHint", "Cargo trains no longer need (left over after switching loops, any item or fluid) is deleted here as they dock and counts for AWESOME Sink points. Nothing needs to be connected."),
+		10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
 	mConsumer = MakeCard(Root, STStyle::Header, FMargin(10.f, 8.f), FMargin(0.f, 8.f, 0.f, 0.f));
 	UHorizontalBox* Top = MakeHBox(mConsumer);
@@ -126,7 +129,28 @@ bool USTStationPanel::OnShown()
 	UE_LOG(LogSmartTrains, Log, TEXT("Station menu for %s"), *STLayout::Name(GetStation()));
 	// The game reuses menu widgets: the priority shown is the next readout's.
 	mPriority = ESTPriority::Medium;
+	bSinkArmed = false;
 	return true;
+}
+
+void USTStationPanel::ClickSink()
+{
+	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
+	AFGTrainStationIdentifier* Station = GetStation();
+	if (!RCO || !Station || !mSink)
+	{
+		return;
+	}
+	if (!bSinkArmed)
+	{
+		bSinkArmed = true;
+		mSink->SetText(bAllSink ? LOCTEXT("SinkStationOffConfirm", "Click again: turn every platform off") : LOCTEXT("SinkStationConfirm", "Click again: every platform becomes a Sink"));
+		return;
+	}
+	bSinkArmed = false;
+	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: %s %s"), *STLayout::Name(Station), bAllSink ? TEXT("no longer a Sink station") : TEXT("made a Sink station"));
+	RCO->Server_SetStationSink(Station, !bAllSink, RCO->NextEdit());
+	RefreshSoon();
 }
 
 void USTStationPanel::SetPriority(ESTPriority NewPriority)
@@ -222,9 +246,22 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	}
 	// The role badge: what the station is to the loops.
 	const bool bSupplier = View->Supplies.Num() > 0;
-	const FText Role = View->bConsumer && bSupplier ? LOCTEXT("RoleBoth", "Consumer + supplier") : View->bConsumer ? LOCTEXT("RoleConsumer", "Consumer")
-		: bSupplier ? LOCTEXT("RoleSupplier", "Supplier") : LOCTEXT("RoleNone", "Not used");
-	SetBadge(mRole, Role, View->bConsumer ? STStyle::Orange : bSupplier ? STStyle::Good : STStyle::Muted);
+	bAllSink = View->Platforms.Num() > 0 && !View->Platforms.ContainsByPredicate([](const FSTPlatformChip& Chip) { return Chip.Role != ESTRole::Sink; });
+	const FText Role = bAllSink ? LOCTEXT("RoleSink", "Sink station") : View->bConsumer && bSupplier ? LOCTEXT("RoleBoth", "Consumer + supplier")
+		: View->bConsumer ? LOCTEXT("RoleConsumer", "Consumer") : bSupplier ? LOCTEXT("RoleSupplier", "Supplier") : LOCTEXT("RoleNone", "Not used");
+	SetBadge(mRole, Role, bAllSink ? STStyle::Warn : View->bConsumer ? STStyle::Orange : bSupplier ? STStyle::Good : STStyle::Muted);
+	if (mSink && !bSinkArmed)
+	{
+		mSink->SetText(bAllSink ? LOCTEXT("SinkStationOff", "Sink station: turn off") : LOCTEXT("SinkStationMake", "Make it a Sink station"));
+	}
+	if (mSink)
+	{
+		mSink->SetVisibility(View->Platforms.Num() > 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (mSinkHint)
+	{
+		mSinkHint->SetVisibility(bAllSink ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
 
 	// Platforms in order from the station: a tile each with its role's colour, icon and item.
 	FString StripKey;

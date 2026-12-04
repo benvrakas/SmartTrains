@@ -53,6 +53,10 @@ public:
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_AutodetectStation(AFGTrainStationIdentifier* Station, int32 Edit);
 
+	// Makes every cargo platform of the station a Sink (bSink), or turns them all off.
+	UFUNCTION(Server, Reliable, WithValidation)
+	void Server_SetStationSink(AFGTrainStationIdentifier* Station, bool bSink, int32 Edit);
+
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_Migrate(ESTMigrationStep Step, const TArray<FString>& Selection);
 

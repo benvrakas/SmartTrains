@@ -119,7 +119,9 @@ stop").
   (`UpdateTrainJob` returns for it on the periodic check; `FinishJob` picks what comes next): re-picked every check
   (2.5 s), the nearest consumer changed as the train moved and its timetable with it, 124,067 jobs in 23 h on the IB
   server (2026-12-02), and switching trains turned off onto switches they were then left standing on.
-- **Sink:** a Sink platform deletes the cargo the car beside it came to get rid of as soon as the train docks
+- **Sink:** the station menu's **Make it a Sink station** sets every cargo platform of the station to Sink (or all off
+  again; `SetStationSink`, 0.61.0): there is no use for a few Sink platforms among others, but each platform's menu
+  still offers Sink. A Sink platform deletes the cargo the car beside it came to get rid of as soon as the train docks
   (`OnDocked`, 0.60.0; "SINK ... deleted" log line), so it needs nothing connected, and any Sink platform, freight or
   fluid, takes items and fluids alike. The cargo earns its AWESOME Sink points as if sunk (`CreditSinkPoints`,
   `AFGResourceSinkSubsystem::AddPoints_ThreadSafe` once per item); a fluid counts as its packaged item, found from the

@@ -1620,6 +1620,40 @@ FString ASTSubsystem::AutodetectStation(AFGTrainStationIdentifier* Station, cons
 	return Message;
 }
 
+FString ASTSubsystem::SetStationSink(AFGTrainStationIdentifier* Station, bool bSink, const FString& Cause)
+{
+	const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
+	if (!Building)
+	{
+		return TEXT("No station.");
+	}
+	// A Sink station: there is no use for a few Sink platforms among others, so the station sets them all; each
+	// platform's own menu can still change one.
+	const ESTRole Wanted = bSink ? ESTRole::Sink : ESTRole::Off;
+	int32 Cargo = 0;
+	int32 Changed = 0;
+	for (AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))
+	{
+		AFGBuildableTrainPlatformCargo* Each = Cast<AFGBuildableTrainPlatformCargo>(Platform);
+		if (!Each || !STLayout::CanMoveCargo(Each))
+		{
+			continue;
+		}
+		++Cargo;
+		const FSTPlatformConfig* Config = FindPlatformConfig(Each);
+		if ((Config ? Config->Role : ESTRole::Off) == Wanted)
+		{
+			continue;
+		}
+		SetPlatformConfig(Each, Wanted, TArray<FSTItemRule>(), Cause);
+		++Changed;
+	}
+	const FString Message = Cargo == 0 ? FString(TEXT("This station has no cargo platforms."))
+		: FString::Printf(TEXT("%s: %s (%d of %d platforms changed)."), *STLayout::Name(Station), bSink ? TEXT("Sink station") : TEXT("every platform off"), Changed, Cargo);
+	UE_LOG(LogSmartTrains, Log, TEXT("SINK station %s (%s)"), *Message, *Cause);
+	return Message;
+}
+
 FString ASTSubsystem::AutodetectPlatform(AFGBuildableTrainPlatformCargo* Platform, const FString& Cause)
 {
 	AFGTrainStationIdentifier* Station = STLayout::GetIdentifier(STLayout::FindStation(Platform));
