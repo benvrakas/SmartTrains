@@ -1059,7 +1059,9 @@ bool ASTSubsystem::MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIden
 			{
 				return Each.Work.ContainsByPredicate([&](const FSTCarWork& Work) { return Work.Car == Car && Work.Item == Held.Key; });
 			});
-			if (!bKept && Config->FindRule(Held.Key) && STLayout::ItemFitsCargoType(Held.Key, STLayout::GetPlatformCargoType(Cargo)))
+			// A Sink deletes the cargo (OnDocked), so any platform takes items and fluids alike.
+			const bool bFits = Kind == ESTJobKind::Sink || STLayout::ItemFitsCargoType(Held.Key, STLayout::GetPlatformCargoType(Cargo));
+			if (!bKept && Config->FindRule(Held.Key) && bFits)
 			{
 				Leg.Work.Add(MakeWork(Car, Held.Key, false, Held.Value, Cargo));
 			}
