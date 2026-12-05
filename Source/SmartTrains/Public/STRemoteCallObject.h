@@ -76,12 +76,14 @@ public:
 	UFUNCTION(Server, Unreliable)
 	void Server_RequestStation(AFGTrainStationIdentifier* Station);
 
+	// KnownHash: the hash of the monitor view this client has (0: none); nothing is sent while it is current.
 	UFUNCTION(Server, Unreliable)
-	void Server_RequestMonitor();
+	void Server_RequestMonitor(uint32 KnownHash);
 
-	// Key: the row's list and title, as MonitorKey makes it.
+	// Key: the row's list and title, as MonitorKey makes it. KnownHash: the hash of the details this client has for
+	// it (0: none); nothing is sent while they are current.
 	UFUNCTION(Server, Unreliable)
-	void Server_RequestMonitorDetails(const FString& Key);
+	void Server_RequestMonitorDetails(const FString& Key, uint32 KnownHash);
 
 	UFUNCTION(Client, Reliable)
 	void Client_Platform(const FSTPlatformView& View);
@@ -100,8 +102,15 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_MigrationRows(int32 Serial, const TArray<FSTMigrationRow>& Rows);
 
+	// A monitor view comes in parts, each small enough to stay an unreliable network message: the tiles and summary
+	// with the row counts, then the consumer, supplier and train rows in batches. The client shows the view once every
+	// row has arrived. Sent by SendMonitor.
 	UFUNCTION(Client, Unreliable)
-	void Client_Monitor(const FSTMonitorView& View);
+	void Client_MonitorStart(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains);
+
+	// List: 0 consumers, 1 suppliers, 2 trains. First: the place of Rows[0] in that list.
+	UFUNCTION(Client, Unreliable)
+	void Client_MonitorRows(int32 Serial, uint8 List, int32 First, const TArray<FSTMonitorRow>& Rows);
 
 	UFUNCTION(Client, Unreliable)
 	void Client_MonitorDetails(const FString& Key, const TArray<FString>& Details);
@@ -126,6 +135,9 @@ public:
 
 	// Sends View to this player with Client_MigrationStart and Client_MigrationRows.
 	void SendMigration(FSTMigrationView View);
+	// Sends View without its rows' details to this player with Client_MonitorStart and Client_MonitorRows, unless its
+	// hash is KnownHash.
+	void SendMonitor(FSTMonitorView View, uint32 KnownHash);
 	// Sends the current migration view with Lines, as an answer to no request (staged station names ready).
 	void PushMigrationView(const TArray<FString>& Lines);
 
@@ -146,6 +158,9 @@ public:
 	const FSTMonitorView& GetMonitorView() const { return mMonitor; }
 	// A monitor row's details as last received, or nullptr.
 	const TArray<FString>* GetMonitorDetails(const FString& Key) const { return mMonitorDetails.Find(Key); }
+	// Hashes of the monitor view and of a row's details as last received (0: none), for the requests.
+	uint32 GetMonitorHash() const { return mMonitorHash; }
+	uint32 GetMonitorDetailsHash(const FString& Key) const;
 
 	// The key of a monitor row: its list ('c' consumers, 's' suppliers, 't' trains) and its title.
 	static FString MonitorKey(TCHAR List, const FString& Title) { return FString::Printf(TEXT("%c:%s"), List, *Title); }
@@ -181,6 +196,8 @@ private:
 	int32 mAppliedEdit = 0;
 	// Server side: counts migration answers.
 	int32 mMigrationSerial = 0;
+	// Server side: counts monitor views sent.
+	int32 mMonitorSerial = 0;
 
 	// Server side: this player's clipboard.
 	UPROPERTY()
@@ -201,6 +218,11 @@ private:
 	FSTMigrationView mPendingMigration;
 	int32 mPendingMigrationRows = -1;
 	FSTMonitorView mMonitor;
+	uint32 mMonitorHash = 0;
+	// Client side: a monitor view still arriving, its serial and how many rows it still lacks.
+	FSTMonitorView mPendingMonitor;
+	int32 mPendingMonitorSerial = 0;
+	int32 mPendingMonitorMissing = 0;
 	TMap<FString, TArray<FString>> mMonitorDetails;
 	uint32 mRevision = 0;
 	FString mLastMessage;

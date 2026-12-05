@@ -38,8 +38,9 @@ namespace
 	// Most estimated bytes of rows in one network message. The engine refuses messages over 64 KiB.
 	constexpr int32 RowBytesPerMessage = 24 * 1024;
 
-	// Most estimated bytes of a monitor view, sent unreliably in one message.
-	constexpr int32 MonitorBytes = 48 * 1024;
+	// Most estimated bytes of one part of a monitor view or one row's details. Sent unreliably; the engine makes a
+	// message reliable once it takes 8 packets (about 1 KB each), and the estimate counts 2 bytes per character.
+	constexpr int32 MonitorBytesPerMessage = 6 * 1024;
 
 	// Estimated bytes of S on the wire: 2 per character (non-ANSI text goes as UTF-16) plus its length.
 	int32 Bytes(const FString& S)
@@ -82,47 +83,70 @@ namespace
 		}
 	}
 
-	int32 Bytes(const TArray<FSTMonitorRow>& Rows)
+	uint32 Crc(const FString& S)
 	{
-		int32 Total = 5;
-		for (const FSTMonitorRow& Row : Rows)
-		{
-			Total += Bytes(Row);
-		}
-		return Total;
+		return FCrc::StrCrc32(*S);
 	}
 
-	// Takes the details out of View (they go one row at a time, on request), then trims it to about MonitorBytes by
-	// dropping the last (least urgent) rows of the longest list. Returns the number of rows dropped.
-	int32 FitMonitor(FSTMonitorView& View)
+	uint32 HashOf(const TArray<FString>& Lines)
 	{
-		TArray<TArray<FSTMonitorRow>*> Lists = {&View.Trains, &View.Suppliers, &View.Consumers};
-		int32 Size = Bytes(View.Summary) + Bytes(View.Tiles);
-		for (TArray<FSTMonitorRow>* List : Lists)
+		uint32 Hash = GetTypeHash(Lines.Num());
+		for (const FString& Line : Lines)
 		{
-			StripDetails(*List);
-			Size += Bytes(*List);
+			Hash = HashCombine(Hash, Crc(Line));
 		}
-		int32 Dropped = 0;
-		while (Size > MonitorBytes)
+		return Hash;
+	}
+
+	uint32 HashOf(const UClass* Class)
+	{
+		return Class ? Crc(Class->GetPathName()) : 0;
+	}
+
+	uint32 HashOf(const FSTMonitorRow& Row)
+	{
+		uint32 Hash = HashCombine(Crc(Row.Title), HashOf(Row.Item.Get()));
+		Hash = HashCombine(Hash, Crc(Row.Verdict));
+		Hash = HashCombine(Hash, GetTypeHash(Row.Severity));
+		Hash = HashCombine(Hash, HashOf(Row.Columns));
+		Hash = HashCombine(Hash, Crc(Row.Advice));
+		Hash = HashCombine(Hash, GetTypeHash(Row.bHasDetails));
+		for (const TSubclassOf<UFGItemDescriptor>& Item : Row.Pattern)
 		{
-			TArray<FSTMonitorRow>** Longest = Lists.FindByPredicate([](const TArray<FSTMonitorRow>* List) { return List->Num() > 0; });
-			for (TArray<FSTMonitorRow>*& List : Lists)
-			{
-				if (Longest && List->Num() > (*Longest)->Num())
-				{
-					Longest = &List;
-				}
-			}
-			if (!Longest)
-			{
-				break;
-			}
-			Size -= Bytes((*Longest)->Last());
-			(*Longest)->Pop();
-			++Dropped;
+			Hash = HashCombine(Hash, HashOf(Item.Get()));
 		}
-		return Dropped;
+		Hash = HashCombine(Hash, GetTypeHash(Row.Pattern.Num()));
+		Hash = HashCombine(Hash, GetTypeHash(Row.Trains));
+		Hash = HashCombine(Hash, GetTypeHash(Row.Target));
+		Hash = HashCombine(Hash, GetTypeHash(Row.AtDepot));
+		return HashCombine(Hash, GetTypeHash(Row.Use));
+	}
+
+	uint32 HashOf(const TArray<FSTMonitorRow>& Rows)
+	{
+		uint32 Hash = GetTypeHash(Rows.Num());
+		for (const FSTMonitorRow& Row : Rows)
+		{
+			Hash = HashCombine(Hash, HashOf(Row));
+		}
+		return Hash;
+	}
+
+	// Hash of a monitor view as sent (rows without details); never 0, which stands for no view.
+	uint32 HashOf(const FSTMonitorView& View)
+	{
+		uint32 Hash = HashCombine(HashOf(View.Tiles), HashOf(View.Summary));
+		Hash = HashCombine(Hash, HashOf(View.Consumers));
+		Hash = HashCombine(Hash, HashOf(View.Suppliers));
+		Hash = HashCombine(Hash, HashOf(View.Trains));
+		return Hash ? Hash : 1;
+	}
+
+	// Hash of a row's details; never 0, which stands for none received.
+	uint32 HashOfDetails(const TArray<FString>& Details)
+	{
+		const uint32 Hash = HashOf(Details);
+		return Hash ? Hash : 1;
 	}
 }
 
@@ -642,26 +666,61 @@ void USTRemoteCallObject::Server_RequestStation_Implementation(AFGTrainStationId
 	}
 }
 
-void USTRemoteCallObject::Server_RequestMonitor_Implementation()
+void USTRemoteCallObject::Server_RequestMonitor_Implementation(uint32 KnownHash)
 {
 	if (const ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController()))
 	{
-		FSTMonitorView View = Subsystem->MakeMonitorView();
-		if (const int32 Dropped = FitMonitor(View))
-		{
-			static double LastWarned = -1000.0;
-			const double Time = FPlatformTime::Seconds();
-			if (Time - LastWarned > 300.0)
-			{
-				LastWarned = Time;
-				UE_LOG(LogSmartTrains, Warning, TEXT("Monitor view for %s too large for one network message: last %d rows left out"), *GetPlayerName(), Dropped);
-			}
-		}
-		Client_Monitor(View);
+		SendMonitor(Subsystem->MakeMonitorView(), KnownHash);
 	}
 }
 
-void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FString& Key)
+void USTRemoteCallObject::SendMonitor(FSTMonitorView View, uint32 KnownHash)
+{
+	StripDetails(View.Consumers);
+	StripDetails(View.Suppliers);
+	StripDetails(View.Trains);
+	if (HashOf(View) == KnownHash)
+	{
+		return;
+	}
+	const int32 Serial = ++mMonitorSerial;
+	TArray<FSTMonitorRow> Lists[3] = {MoveTemp(View.Consumers), MoveTemp(View.Suppliers), MoveTemp(View.Trains)};
+	View.Consumers.Reset();
+	View.Suppliers.Reset();
+	View.Trains.Reset();
+	Client_MonitorStart(Serial, View, Lists[0].Num(), Lists[1].Num(), Lists[2].Num());
+	int32 Messages = 1;
+	int32 Rows = 0;
+	for (uint8 List = 0; List < 3; ++List)
+	{
+		TArray<FSTMonitorRow> Batch;
+		int32 BatchBytes = 0;
+		int32 First = 0;
+		for (int32 Index = 0; Index < Lists[List].Num(); ++Index)
+		{
+			const int32 RowBytes = Bytes(Lists[List][Index]);
+			if (Batch.Num() > 0 && BatchBytes + RowBytes > MonitorBytesPerMessage)
+			{
+				Client_MonitorRows(Serial, List, First, Batch);
+				++Messages;
+				Batch.Reset();
+				BatchBytes = 0;
+				First = Index;
+			}
+			BatchBytes += RowBytes;
+			Batch.Add(MoveTemp(Lists[List][Index]));
+		}
+		if (Batch.Num() > 0)
+		{
+			Client_MonitorRows(Serial, List, First, Batch);
+			++Messages;
+		}
+		Rows += Lists[List].Num();
+	}
+	UE_LOG(LogSmartTrains, Verbose, TEXT("Monitor view %d for %s: %d rows in %d messages"), Serial, *GetPlayerName(), Rows, Messages);
+}
+
+void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FString& Key, uint32 KnownHash)
 {
 	const ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController());
 	if (!Subsystem || Key.Len() < 3 || Key[1] != TEXT(':'))
@@ -673,25 +732,82 @@ void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FStr
 	const FString Title = Key.Mid(2);
 	const FSTMonitorRow* Row = Rows ? Rows->FindByPredicate([&Title](const FSTMonitorRow& Each) { return Each.Title == Title; }) : nullptr;
 	TArray<FString> Details = Row ? Row->Details : TArray<FString>({TEXT("Not in the plan any more.")});
-	// One row's details stay well inside one network message; a very long one is cut.
-	int32 Size = 0;
+	// One row's details go in one unreliable network message; a very long one is cut.
+	int32 Size = Bytes(Key);
 	for (int32 Index = 0; Index < Details.Num(); ++Index)
 	{
 		Size += Bytes(Details[Index]);
-		if (Size > MonitorBytes / 2)
+		if (Size > MonitorBytesPerMessage)
 		{
 			Details.SetNum(Index);
 			Details.Add(TEXT("(more left out)"));
 			break;
 		}
 	}
-	Client_MonitorDetails(Key, Details);
+	if (HashOfDetails(Details) != KnownHash)
+	{
+		Client_MonitorDetails(Key, Details);
+	}
 }
 
-void USTRemoteCallObject::Client_Monitor_Implementation(const FSTMonitorView& View)
+void USTRemoteCallObject::Client_MonitorStart_Implementation(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains)
 {
-	mMonitor = View;
-	++mRevision;
+	// Unreliable messages may come out of order: a view older than the one arriving is dropped.
+	if (Serial <= mPendingMonitorSerial)
+	{
+		return;
+	}
+	if (mPendingMonitorMissing > 0)
+	{
+		UE_LOG(LogSmartTrains, Verbose, TEXT("Monitor view %d dropped with %d rows missing: view %d came"), mPendingMonitorSerial, mPendingMonitorMissing, Serial);
+	}
+	mPendingMonitorSerial = Serial;
+	mPendingMonitor = Header;
+	mPendingMonitor.Consumers.SetNum(FMath::Max(Consumers, 0));
+	mPendingMonitor.Suppliers.SetNum(FMath::Max(Suppliers, 0));
+	mPendingMonitor.Trains.SetNum(FMath::Max(Trains, 0));
+	mPendingMonitorMissing = mPendingMonitor.Consumers.Num() + mPendingMonitor.Suppliers.Num() + mPendingMonitor.Trains.Num();
+	if (mPendingMonitorMissing == 0)
+	{
+		mMonitor = MoveTemp(mPendingMonitor);
+		mPendingMonitor = FSTMonitorView();
+		mMonitorHash = HashOf(mMonitor);
+		++mRevision;
+	}
+}
+
+void USTRemoteCallObject::Client_MonitorRows_Implementation(int32 Serial, uint8 List, int32 First, const TArray<FSTMonitorRow>& Rows)
+{
+	if (Serial != mPendingMonitorSerial || mPendingMonitorMissing <= 0)
+	{
+		return;
+	}
+	TArray<FSTMonitorRow>* Target = List == 0 ? &mPendingMonitor.Consumers : List == 1 ? &mPendingMonitor.Suppliers : List == 2 ? &mPendingMonitor.Trains : nullptr;
+	if (!Target || First < 0 || First + Rows.Num() > Target->Num())
+	{
+		UE_LOG(LogSmartTrains, Warning, TEXT("Monitor view %d: rows %d-%d of list %d don't fit it; view dropped"), Serial, First, First + Rows.Num() - 1, List);
+		mPendingMonitorMissing = 0;
+		return;
+	}
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		(*Target)[First + Index] = Rows[Index];
+	}
+	mPendingMonitorMissing -= Rows.Num();
+	if (mPendingMonitorMissing <= 0)
+	{
+		mMonitor = MoveTemp(mPendingMonitor);
+		mPendingMonitor = FSTMonitorView();
+		mPendingMonitorMissing = 0;
+		mMonitorHash = HashOf(mMonitor);
+		++mRevision;
+	}
+}
+
+uint32 USTRemoteCallObject::GetMonitorDetailsHash(const FString& Key) const
+{
+	const TArray<FString>* Details = mMonitorDetails.Find(Key);
+	return Details ? HashOfDetails(*Details) : 0;
 }
 
 void USTRemoteCallObject::Client_MonitorDetails_Implementation(const FString& Key, const TArray<FString>& Details)

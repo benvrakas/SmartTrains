@@ -257,10 +257,10 @@ void USTMonitorWindow::UpdateTabs(const FSTMonitorView& View)
 
 void USTMonitorWindow::RequestView(USTRemoteCallObject* RCO)
 {
-	RCO->Server_RequestMonitor();
+	RCO->Server_RequestMonitor(RCO->GetMonitorHash());
 	for (const FString& Key : mExpanded)
 	{
-		RCO->Server_RequestMonitorDetails(Key);
+		RCO->Server_RequestMonitorDetails(Key, RCO->GetMonitorDetailsHash(Key));
 	}
 }
 
@@ -434,7 +434,7 @@ UHorizontalBox* USTMonitorWindow::AddRowCard(uint8 Severity, const FString& Key,
 				USTRemoteCallObject* RCO = bHasDetails ? USTRemoteCallObject::GetLocal(this) : nullptr;
 				if (RCO)
 				{
-					RCO->Server_RequestMonitorDetails(Key);
+					RCO->Server_RequestMonitorDetails(Key, RCO->GetMonitorDetailsHash(Key));
 				}
 			}
 			mShown.Reset();

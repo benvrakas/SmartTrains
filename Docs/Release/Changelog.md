@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.63.1 (beta)
+
+- **Fixed: the monitor left rows out for players on a dedicated server.** With a big rail network the monitor window
+  didn't fit in one network message, so the server cut its last rows (57 on one server) without saying so. It now
+  comes in several small parts and shows every consumer, supplier and train. It is also only sent again when it has
+  changed, instead of every second, which saves bandwidth while the window is open.
+
 ## 0.63.0 (beta)
 
 - **No more empty laps.** A train that has unloaded at its consumer now waits there until its suppliers hold at
