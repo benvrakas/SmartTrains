@@ -7,6 +7,7 @@
 #include "FGLocomotive.h"
 #include "FGRailroadSubsystem.h"
 #include "FGRailroadTrackConnectionComponent.h"
+#include "FGRailroadVehicleMovementComponent.h"
 #include "FGRailroadTimeTable.h"
 #include "FGRecipe.h"
 #include "FGResourceSinkSubsystem.h"
@@ -494,10 +495,12 @@ void ASTSubsystem::CheckDockLocks()
 		const int32 Current = TimeTable && TimeTable->GetNumStops() > 0 ? TimeTable->GetCurrentStop() : INDEX_NONE;
 		const AFGTrainStationIdentifier* Next = Current != INDEX_NONE ? TimeTable->GetStop(Current).Station : nullptr;
 		const AFGLocomotive* Master = Train->GetMultipleUnitMaster();
+		const UFGRailroadVehicleMovementComponent* Movement = Master ? Master->GetRailroadVehicleMovementComponent() : nullptr;
+		const float Speed = Movement ? FMath::Abs(Movement->GetForwardSpeed()) * 0.036f : 0.f;
 		return FString::Printf(TEXT("docking state %d, docked at %s, self-driving %s, error %d, %.0f km/h, next stop %s, master %s"),
 			static_cast<int32>(Train->GetDockingState()), *STLayout::Name(FSTPlatformAccess::GetDockedAtStation(Train)),
 			Train->IsSelfDrivingEnabled() ? TEXT("on") : TEXT("off"), static_cast<int32>(Train->GetSelfDrivingError()),
-			FMath::Abs(const_cast<AFGTrain*>(Train)->GetForwardSpeed()) * 0.036f, *STLayout::Name(Next), *GetNameSafe(Master));
+			Speed, *STLayout::Name(Next), *GetNameSafe(Master));
 	};
 	TArray<AFGTrain*> Trains;
 	Railroad->GetAllTrains(Trains);
