@@ -38,6 +38,37 @@ the console.
 | `PLAYER <train>: ...` | A player got into or out of the driver's seat; driving by hand takes it off its loop until autopilot is on. |
 | `MIGRATION` | Preview, apply and undo summaries; the CSV path. |
 | `Test copy` / `Backup` | Save copies and the session name being put back. |
+| `DOCKLOCK AS LOADED ...` | First tick after load: every station that counts a train as docked, and that train's state. |
+| `DOCKLOCK ONE-SIDED UNDOCK <train>` | A train left the docked state while its station still counts it as docked. See "Dock locks". |
+| `DOCKLOCK STALE <station>` / `DOCKLOCK CLEARED` | A station counts a locomotive as docked whose train isn't docked there, so no train can dock; and when that ends. |
+
+## Dock locks
+
+Found on the IB server on 2026-12-06 (SmartTrains 0.64.0, Auto Trains 3.0.1). Two trains stood for more than 13 hours at their own
+consumer, Grass Fields Iron Plate In 1 and Dune Desert High-Speed Connector In 1, without docking. Each stood at
+the stop point (Auto Trains telemetry: goal 8.0 m, `RSA_Dock`, 0 km/h), and the game's target speed was 0, but the
+docking state never became `TDS_ReadyToDock`.
+
+What the game does (1.2.5.1, disassembled):
+- `AFGTrain::UpdateReadyToDock` sets ready to dock only if `AFGBuildableRailroadStation::CanDock` is true.
+- `CanDock` is only `mDockingLocomotive == nullptr`. While a station counts a locomotive as docked, no train docks
+  there.
+- `FinishDockingSequence` clears `mDockingLocomotive` and calls the train's `OnDockingComplete` in the same step;
+  `CancelDockingSequence` goes through the platforms to the same end.
+- On load, `PostLoadGame` drops invalid platforms from `mDockedPlatformList`. If a locomotive is still set and
+  platforms remain, it docks that locomotive's train again (state `TDS_Docked`, `mDockedAtStation`). The train's
+  docking state itself isn't saved.
+
+What happened: at the 00:53 CST load, #0686 was docked at Grass Fields Iron Plate In 1 again. Freight Car Control
+logged its cars at 06:54:30 UTC. By the first telemetry sample, 8 s later, it was `TDS_None` and drove off, while the
+station still counted its locomotive as docked. SmartTrains manages trains only from 10 s after load, so it logged
+nothing. Something undid the train's side of the dock alone. The game's own ways out of a dock clear both sides.
+
+The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDockLocks`, every 0.25 s):
+- `AS LOADED` lists every docked station once after load, with its train's state.
+- `ONE-SIDED UNDOCK` gives the moment a train leaves the docked state while its station still counts it as docked.
+  Read the lines of every mod at that time to see who did it.
+- `STALE` names a station that is blocked that way.
 
 ## Menus
 

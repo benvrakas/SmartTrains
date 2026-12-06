@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.1 (beta)
+
+- **Log: stations that no train can dock at.** A station can go on counting a train as docked after that train has
+  left. No other train can then dock there, and trains stand at the stop for good (two stations on a test server,
+  for hours). SmartTrains now logs when this starts (`DOCKLOCK`), to find what causes it. No change to how trains run.
+
 ## 0.64.0 (beta)
 
 - **Fixed: a train waiting for supply blocked the line.** 0.63.0 kept an empty train standing in its consumer

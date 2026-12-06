@@ -40,6 +40,12 @@ public:
 	static void SetDockStay(AFGBuildableRailroadStation* Station, bool bHold, float Seconds);
 	// Seconds of the docked train's stay at Station still to run under its rules (negative once run out).
 	static float GetDockStayLeft(const AFGBuildableRailroadStation* Station);
+	// The locomotive Station counts as docked (nullptr if none); while it is set, the game docks no other train there.
+	static AFGLocomotive* GetDockingLocomotive(const AFGBuildableRailroadStation* Station);
+	// How many platforms Station still waits on in its docking sequence.
+	static int32 GetDockingPlatformCount(const AFGBuildableRailroadStation* Station);
+	// The station Train counts as docked at (nullptr if none).
+	static AFGBuildableRailroadStation* GetDockedAtStation(const AFGTrain* Train);
 
 private:
 	// Sets Signal's aspect to stop, with its lights.

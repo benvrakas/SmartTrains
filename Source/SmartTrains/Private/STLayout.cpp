@@ -108,6 +108,21 @@ float FSTPlatformAccess::GetDockStayLeft(const AFGBuildableRailroadStation* Stat
 	return IsValid(Station) ? Station->mCurrentDockedWithRuleSet.DockForDuration - Station->mCurrentDockForDuration : -1.f;
 }
 
+AFGLocomotive* FSTPlatformAccess::GetDockingLocomotive(const AFGBuildableRailroadStation* Station)
+{
+	return IsValid(Station) ? Station->mDockingLocomotive.Get() : nullptr;
+}
+
+int32 FSTPlatformAccess::GetDockingPlatformCount(const AFGBuildableRailroadStation* Station)
+{
+	return IsValid(Station) ? Station->mDockedPlatformList.Num() : 0;
+}
+
+AFGBuildableRailroadStation* FSTPlatformAccess::GetDockedAtStation(const AFGTrain* Train)
+{
+	return IsValid(Train) ? Train->mDockedAtStation.Get() : nullptr;
+}
+
 void FSTPlatformAccess::HoldSignal(AFGBuildableRailroadSignal* Signal, bool bHold)
 {
 	if (!IsValid(Signal))

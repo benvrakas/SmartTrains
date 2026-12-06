@@ -94,6 +94,7 @@ void ASTSubsystem::BeginPlay()
 	ReadSettings();
 	FTimerManager& Timers = GetWorldTimerManager();
 	Timers.SetTimer(mMonitorTimer, this, &ASTSubsystem::MonitorTrains, 0.25f, true, 1.f);
+	Timers.SetTimer(mDockLockTimer, this, &ASTSubsystem::CheckDockLocks, 0.25f, true, 0.01f);
 	Timers.SetTimer(mNewTrainTimer, this, &ASTSubsystem::ManageNewTrains, 5.f, true, 10.f);
 	Timers.SetTimer(mTravelTimer, this, &ASTSubsystem::StepTravel, 0.5f, true, 2.f);
 	Timers.SetTimer(mLoopTimer, this, &ASTSubsystem::CheckLoops, LoopCheckSeconds, true, 5.f);
@@ -478,6 +479,109 @@ void ASTSubsystem::SetTrainKeepVanilla(AFGTrain* Train, bool bKeepVanilla, const
 }
 
 //~ Monitoring
+
+void ASTSubsystem::CheckDockLocks()
+{
+	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
+	if (!Railroad || !HasAuthority())
+	{
+		return;
+	}
+	const double Time = Now();
+	auto Describe = [](const AFGTrain* Train)
+	{
+		const AFGRailroadTimeTable* TimeTable = Train->GetTimeTable();
+		const int32 Current = TimeTable && TimeTable->GetNumStops() > 0 ? TimeTable->GetCurrentStop() : INDEX_NONE;
+		const AFGTrainStationIdentifier* Next = Current != INDEX_NONE ? TimeTable->GetStop(Current).Station : nullptr;
+		const AFGLocomotive* Master = Train->GetMultipleUnitMaster();
+		return FString::Printf(TEXT("docking state %d, docked at %s, self-driving %s, error %d, %.0f km/h, next stop %s, master %s"),
+			static_cast<int32>(Train->GetDockingState()), *STLayout::Name(FSTPlatformAccess::GetDockedAtStation(Train)),
+			Train->IsSelfDrivingEnabled() ? TEXT("on") : TEXT("off"), static_cast<int32>(Train->GetSelfDrivingError()),
+			FMath::Abs(const_cast<AFGTrain*>(Train)->GetForwardSpeed()) * 0.036f, *STLayout::Name(Next), *GetNameSafe(Master));
+	};
+	TArray<AFGTrain*> Trains;
+	Railroad->GetAllTrains(Trains);
+	for (AFGTrain* Train : Trains)
+	{
+		if (!IsValid(Train))
+		{
+			continue;
+		}
+		const uint8 DockState = static_cast<uint8>(Train->GetDockingState());
+		const uint8* Was = mDockStates.Find(Train);
+		if (Was && *Was == static_cast<uint8>(ETrainDockingState::TDS_Docked) && DockState != *Was)
+		{
+			// Left the docked state: its station should have let it go in the same step.
+			TArray<AFGTrainStationIdentifier*> Stations;
+			Railroad->GetAllTrainStations(Stations);
+			for (const AFGTrainStationIdentifier* Id : Stations)
+			{
+				const AFGBuildableRailroadStation* Station = Id ? Id->GetStation() : nullptr;
+				const AFGLocomotive* Locomotive = FSTPlatformAccess::GetDockingLocomotive(Station);
+				if (Locomotive && Locomotive->GetTrain() == Train)
+				{
+					UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK ONE-SIDED UNDOCK %s: no longer docked, but %s still counts it as docked (%d platforms waiting): %s"),
+						*STLayout::Name(Train), *STLayout::Name(Station), FSTPlatformAccess::GetDockingPlatformCount(Station), *Describe(Train));
+				}
+			}
+		}
+		mDockStates.Add(Train, DockState);
+	}
+	for (auto It = mDockStates.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	TArray<AFGTrainStationIdentifier*> Stations;
+	Railroad->GetAllTrainStations(Stations);
+	int32 Locked = 0;
+	for (const AFGTrainStationIdentifier* Id : Stations)
+	{
+		AFGBuildableRailroadStation* Station = Id ? Id->GetStation() : nullptr;
+		const AFGLocomotive* Locomotive = FSTPlatformAccess::GetDockingLocomotive(Station);
+		if (!Station || !Locomotive)
+		{
+			if (Station && mStaleDockLocks.Contains(Station))
+			{
+				UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
+				mStaleDockLocks.Remove(Station);
+			}
+			continue;
+		}
+		++Locked;
+		const AFGTrain* Train = Locomotive->GetTrain();
+		const bool bConsistent = IsValid(Train) && Train->IsDocked() && FSTPlatformAccess::GetDockedAtStation(Train) == Station;
+		if (!bDockLocksLogged)
+		{
+			UE_LOG(LogSmartTrains, Log, TEXT("DOCKLOCK AS LOADED %s holds %s (%d platforms waiting): %s"), *STLayout::Name(Station),
+				IsValid(Train) ? *STLayout::Name(Train) : *GetNameSafe(Locomotive), FSTPlatformAccess::GetDockingPlatformCount(Station),
+				IsValid(Train) ? *Describe(Train) : TEXT("no train"));
+		}
+		if (bConsistent)
+		{
+			if (mStaleDockLocks.Contains(Station))
+			{
+				UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s: its train is docked there"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
+				mStaleDockLocks.Remove(Station);
+			}
+			continue;
+		}
+		if (!mStaleDockLocks.Contains(Station))
+		{
+			mStaleDockLocks.Add(Station, Time);
+			UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK STALE %s holds %s as docked (%d platforms waiting), but it isn't docked there; no other train can dock: %s"),
+				*STLayout::Name(Station), IsValid(Train) ? *STLayout::Name(Train) : *GetNameSafe(Locomotive), FSTPlatformAccess::GetDockingPlatformCount(Station),
+				IsValid(Train) ? *Describe(Train) : TEXT("no train"));
+		}
+	}
+	if (!bDockLocksLogged)
+	{
+		bDockLocksLogged = true;
+		UE_LOG(LogSmartTrains, Log, TEXT("DOCKLOCK AS LOADED: %d of %d stations count a train as docked, %d of them not docked there"), Locked, Stations.Num(), mStaleDockLocks.Num());
+	}
+}
 
 void ASTSubsystem::MonitorTrains()
 {

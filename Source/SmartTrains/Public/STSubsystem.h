@@ -507,6 +507,17 @@ private:
 	mutable TMap<TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<AFGTrainStationIdentifier>>, TPair<float, double>> mAtTravel;
 	FTimerHandle mMonitorTimer;
 	FTimerHandle mTravelTimer;
+	//~ Dock locks (Docs/Debugging.md, "Dock locks").
+	// Logs every train that leaves the docked state while its station still counts it as docked, and every station
+	// that counts a locomotive as docked whose train isn't docked there; all trains, from the first tick. [0.25 s]
+	void CheckDockLocks();
+	FTimerHandle mDockLockTimer;
+	// Each train's docking state at the last check.
+	TMap<TWeakObjectPtr<AFGTrain>, uint8> mDockStates;
+	// Stations found holding a locomotive whose train isn't docked there, and since when. [game s]
+	TMap<TWeakObjectPtr<AFGBuildableRailroadStation>, double> mStaleDockLocks;
+	// Whether the first check (the state as loaded) has been logged.
+	bool bDockLocksLogged = false;
 	// The loop plan is worked out again at the next check (a train or platform changed).
 	bool bCheckSoon = false;
 
