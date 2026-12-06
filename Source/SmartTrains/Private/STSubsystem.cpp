@@ -514,9 +514,9 @@ void ASTSubsystem::MonitorTrains()
 		{
 			LearnDockMap(Train, State.DockedStation.Get());
 		}
-		if (State.bSupplyWait)
+		if (State.bConsumerWait)
 		{
-			CheckSupplyWait(State);
+			CheckConsumerWait(State);
 		}
 		if (mSettings.bObserveOnly || !TimeTable)
 		{
@@ -597,7 +597,7 @@ void ASTSubsystem::MonitorTrains()
 		}
 		// A managed train with a job drives itself: autopilot off while it isn't held, parked, derailed or driven by a
 		// player is a fault, put right here.
-		if (State.bHasJob && !State.bHeld && !State.bSupplyWait && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven() && !Train->IsDerailed())
+		if (State.bHasJob && !State.bHeld && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven() && !Train->IsDerailed())
 		{
 			UE_LOG(LogSmartTrains, Warning, TEXT("AUTOPILOT %s: off on a train with a job (job %d, stop %d); switched back on"), *STLayout::Name(Train), State.Job.Id,
 				State.Job.Leg + 1);
@@ -742,9 +742,9 @@ bool ASTSubsystem::SetTrainHeld(AFGTrain* Train, bool bHold, const FString& Caus
 		return false;
 	}
 	State->bHeld = bHold;
-	if (State->bSupplyWait)
+	if (State->bConsumerWait)
 	{
-		EndSupplyWait(*State, TEXT("held by the Hold button"), false);
+		EndConsumerWait(*State, TEXT("held by the Hold button"), true);
 	}
 	UE_LOG(LogSmartTrains, Log, TEXT("HOLD %s %s by %s%s"), *STLayout::Name(Train), bHold ? TEXT("held") : TEXT("resumed"), *Cause,
 		State->bHasJob ? *FString::Printf(TEXT(" (job %d: %s)"), State->Job.Id, *State->Job.Summary) : TEXT(""));
@@ -974,6 +974,8 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
 		bCheckSoon = true;
 	}
+	// At its loop's consumer SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the consumer").
+	BeginConsumerWait(State, Station);
 }
 
 void ASTSubsystem::OnUndocked(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay)

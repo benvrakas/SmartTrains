@@ -10,6 +10,8 @@
 #include "STSubsystem.generated.h"
 
 class AFGBuildableRailroadStation;
+class AFGBuildableRailroadTrack;
+class AFGLocomotive;
 class AFGBuildableTrainPlatformCargo;
 class AFGFreightWagon;
 class AFGRailroadVehicle;
@@ -89,6 +91,16 @@ struct FSTSupplier
 
 // Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their loops
 // (server).
+// A train's route to its current stop as the game's pathfinder finds it, ignoring other trains.
+struct FSTGameRoute
+{
+	TWeakObjectPtr<AFGTrainStationIdentifier> To;
+	// The locomotive the route starts at, and its tracks in driving order.
+	TWeakObjectPtr<const AFGLocomotive> From;
+	TArray<TWeakObjectPtr<const AFGBuildableRailroadTrack>> Tracks;
+	double At = 0.0;
+};
+
 UCLASS()
 class SMARTTRAINS_API ASTSubsystem : public AModSubsystem, public IFGSaveInterface
 {
@@ -103,9 +115,6 @@ public:
 
 	// Called by the dock hook when Train starts docking at Station (server), so even docks of a few frames are seen.
 	void NoteDockStarted(AFGTrain* Train, AFGTrainStationIdentifier* Station);
-	// Called by the dock hook when Train has finished docking, before it drives on: an empty loop train whose suppliers
-	// don't hold a worthwhile load yet stays at its consumer (Docs/Architecture.md, "Waiting for supply").
-	void NoteDockingComplete(AFGTrain* Train);
 
 	//~ Settings, server only. Cause names the player or tool for the log.
 	FSTPlatformConfig* FindPlatformConfig(const AFGBuildableTrainPlatformCargo* Platform);
@@ -255,17 +264,26 @@ public:
 private:
 	// Fast checks of every managed train: docking, job progress, external timetable changes. [0.25 s]
 	void MonitorTrains();
-	// Waiting for supply: what the train would load in its next round (OutWant) and what its suppliers' platforms hold
-	// for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
-	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant) const;
-	// Whether the round is worth driving: its suppliers hold at least SupplyShare of what it would load.
-	bool IsRoundWorthwhile(const FSTTrainState& State, FString& OutWhy) const;
-	// Another train (any self-driving train) heading for Station or whose path runs through it, the train itself left
-	// out; null if none.
-	AFGTrain* FindTrainHeadingTo(const AFGTrainStationIdentifier* Station, const AFGTrain* Except) const;
-	// A train waiting for supply goes on when the round is worthwhile or another train needs the station.
-	void CheckSupplyWait(FSTTrainState& State);
-	void EndSupplyWait(FSTTrainState& State, const FString& Why, bool bDrive);
+	//~ Leaving the consumer (STLoops.cpp; Docs/Architecture.md, "Leaving the consumer").
+	// A full round's load (OutPlanned), what the train would load in its next round (OutWant) and what its suppliers'
+	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
+	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned) const;
+	// Whether the consumer the train is docked at has room now for cargo the train brought it.
+	bool CanConsumerTakeMore(const FSTTrainState& State, FString& OutWhy) const;
+	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
+	// tracks; Except and trains waiting at their consumers left out. Null if none.
+	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Except);
+	// Holds a loop train that docked at its consumer; CheckConsumerWait lets it go.
+	void BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
+	void CheckConsumerWait(FSTTrainState& State);
+	// Ends the wait; bRelease lets the train leave now (otherwise its dock is already over).
+	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bRelease);
+	// The tracks of the game pathfinder's route from Train to Station, from the locomotive with the shortest one, as
+	// the game would drive it with no other train on the network. False if there is none.
+	static bool FindGameRoute(const AFGTrain* Train, const AFGBuildableRailroadStation* Station, TArray<const AFGBuildableRailroadTrack*>& OutTracks,
+		const AFGLocomotive** OutFrom = nullptr);
+	// Whether the game can drive Train from where it is to Station.
+	static bool CanReachNow(const AFGTrain* Train, const AFGTrainStationIdentifier* Station);
 	// Manage new trains (setting): new trains without a timetable, once their consist is settled. [5 s]
 	void ManageNewTrains();
 	// Ends State's job at once; the next loop check gives the train its loop again.
@@ -475,6 +493,11 @@ private:
 	TMap<TWeakObjectPtr<AFGTrain>, FString> mObserved;
 	// Trains whose dock map still has to be read during the current dock.
 	TSet<TWeakObjectPtr<AFGTrain>> mPendingDockMaps;
+	// Runtime only: each self-driving train's game route to its current stop (FindTrainNeeding), kept while the train
+	// drives along it; and the route searches left this monitor pass.
+	TMap<TWeakObjectPtr<AFGTrain>, FSTGameRoute> mGameRoutes;
+	int32 mRouteSearchesLeft = 0;
+	double mRouteSearchesAt = -1.0;
 	FSTTravel* mTravel = nullptr;
 	// When the monitor report was last logged. [game s]
 	double mLastMonitorLog = 0.0;

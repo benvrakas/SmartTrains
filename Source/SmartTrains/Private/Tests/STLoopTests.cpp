@@ -102,4 +102,20 @@ bool FSTLoopSupplierTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Leaving the consumer: a train needed elsewhere goes at once; otherwise it unloads what fits, then waits for half a load.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopConsumerExitTest, "SmartTrains.Loops.ConsumerExit", LoopTestFlags)
+bool FSTLoopConsumerExitTest::RunTest(const FString& Parameters)
+{
+	using STLoopMath::EConsumerExit;
+	auto Decide = [](bool bNeeded, bool bTakesMore, int64 Have, int64 Planned) { return STLoopMath::DecideConsumerExit(bNeeded, bTakesMore, Have, Planned, 0.5); };
+	TestTrue(TEXT("a full train at a full consumer stays"), Decide(false, false, 0, 100) == EConsumerExit::Stay);
+	TestTrue(TEXT("an emptied train stays while its suppliers hold under half a load"), Decide(false, false, 49, 100) == EConsumerExit::Stay);
+	TestTrue(TEXT("an emptied train goes at half a load"), Decide(false, false, 50, 100) == EConsumerExit::Supply);
+	TestTrue(TEXT("a train the consumer still takes from stays, however much supply waits"), Decide(false, true, 100, 100) == EConsumerExit::Stay);
+	TestTrue(TEXT("a train another needs goes, even mid-unload"), Decide(true, true, 0, 100) == EConsumerExit::Needed);
+	TestTrue(TEXT("a train another needs goes, even full"), Decide(true, false, 0, 100) == EConsumerExit::Needed);
+	TestTrue(TEXT("a loop that loads nothing doesn't wait"), Decide(false, false, 0, 0) == EConsumerExit::Supply);
+	return true;
+}
+
 #endif

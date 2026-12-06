@@ -158,26 +158,55 @@ A train left without a loop is only stopped (autopilot off, `Park`) where it is 
 empty. Otherwise it drives on to its timetable's next station and is stopped when it docks there (`StopAtStation`,
 `bStopAtStation`). 0.54.0's "waits for a free Sink" stopped trains where they stood, out on the line.
 
-### Waiting for supply
+### Leaving the consumer
 
-An empty lap is not free: it is traffic through the busiest junctions for nothing. On the IB server (2026-12-04 03:55
-to 04:40 UTC) 135 of 287 supplier visits loaded nothing (Steel Pipe 16 of 20, Circuit Board 11 of 12, Sulfur 10 of
-10), and the empty Aluminum Ingot train circling Swamp Aluminum Ingot Out 1 was part of the 7-train ring there (Auto
-Trains 2.2.0, Debugging.md). Since 0.63.0 (`NoteDockingComplete`, `CheckSupplyWait`):
+Since 0.64.0 SmartTrains decides when a loop train leaves its consumer: one rule for a full train and an emptied one
+(`BeginConsumerWait`, `CheckConsumerWait`, the decision in `STLoopMath::DecideConsumerExit`).
 
-- When a loop train has unloaded at its consumer and its cars are empty, the dock hook (`AFGTrain::OnDockingComplete`,
-  after) checks its next round: what it would load at all its suppliers (each car's full load less what it holds)
-  against what their platforms hold for it now, less what trains already heading to (or docked at) those suppliers
-  will take (`GetRoundSupply`). Below half (`SupplyShare`), autopilot goes off and it stays in the consumer station
-  ("SUPPLY ... waits at" log line). The game has already moved its timetable on to the first supplier.
-- Every 2 s it looks again, and goes on (autopilot back on, "SUPPLY ... goes on") once the round is worthwhile, or as
-  soon as another self-driving train needs the station: its timetable's next stop is the station, or its path runs
-  over the station's or its platforms' tracks (`FindTrainHeadingTo`, `FSTPlatformAccess::PathRunsOver`). It never
-  waits while another train is on its way in, so it never holds up a delivery or a train passing through.
-- Not with cargo left over (that goes on as before), with **Wait for full cars**, for held or depot trains, or where a
-  car's platform at a supplier isn't known yet. A train waiting for supply doesn't count as anyone's claim on the
-  supply. The Hold button, a player taking the controls or a change of loop ends the wait. Fleet view: "Waiting for
-  supply". Its trip time to the supplier counts from when it goes on.
+- Why: an empty lap is traffic through the busiest junctions for nothing. On the IB server on 2026-12-05, 83 of 196
+  consumer visits moved nothing. A full train found its consumer full, unloaded nothing, then visited its full
+  suppliers and loaded nothing. 35 of 69 trains did this at least once.
+- 0.63.0 held an emptied train with its autopilot off on its station's track. Where that track carries through traffic
+  it blocked the line: the Nitric Acid train stood 1,168 s, named in 41 Auto Trains BLOCKED reports, with 23 trains
+  forced through by Auto Trains' safeguard. Its release check read other trains' live paths, which Auto Trains had
+  routed round it or couldn't route at all, so the need never showed.
+
+How it works:
+
+1. When a loop train docks at its consumer (the dock hook after `AFGBuildableRailroadStation::StartDocking`, or the
+   monitor), its stay is held. `FSTPlatformAccess::SetDockStay` sets the station's copy of the docked stop's rules
+   (`mCurrentDockedWithRuleSet`) to *fully unload*, *duration and rule*, an hour from now. The timetable is not changed.
+2. Every 2 s it is looked at again, and it goes (the rules set back to *load/unload once*, duration 0) when any of
+   these holds:
+   - **Another train needs the station.** That is any self-driving train whose next stop is the station, or whose
+     route to its next stop crosses the station's or its platforms' tracks. The route is the game pathfinder's from
+     where that train is now, from its locomotive with the shortest route, ignoring other trains
+     (`FindTrainNeeding`, `FindGameRoute`). So a train Auto Trains or a signal holds back still counts, and it works
+     the same with signals and without Auto Trains. Routes are kept per train while it drives along them, at most
+     4 searches per monitor pass. Trains waiting at their own consumers don't count.
+   - **The consumer has no room for what it brought** (no Demand platform of the stop has room for one more of a
+     car's item: `CanConsumerTakeMore`) **and its suppliers hold half a full load for it** (`SupplyShare`). That is
+     counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). A full
+     train facing a full consumer therefore stays and unloads as room appears; an emptied train waits for supply.
+   - Its loop changed, it was held, or a player took it over.
+3. While it waits its stay is renewed before it runs out, so if SmartTrains stops (removed, or a bug) the train leaves
+   within the hour on its own. A save made during the wait keeps the station's rules; after loading, the monitor sees
+   the dock and takes the wait up again.
+
+Not with **Wait for full cars**, for held or depot trains, or in observe-only mode. Log: `CONSUMER ... waits at` once
+a train is done unloading and still waits, `CONSUMER ... goes on from ... after N s: why` when it goes (Verbose for a
+train that only unloaded). Fleet view: "Waiting at its consumer".
+
+The game side, read from the shipped DLL (game 1.2.5.1):
+- `StartDocking` docks the cars (`DockVehiclesToPlatforms`), then copies the timetable stop's rules into
+  `mCurrentDockedWithRuleSet` and zeroes `mCurrentDockForDuration`, which the station's `Factory_Tick` counts up while
+  a train is docked.
+- Each cargo platform's `UpdateDockingSequence` (on a timer, every `mWaitForConditionUpdatePeriod` while waiting)
+  first runs `EvaluateRuleSet`, which copies the station's rules and docked time into the platform.
+- `CanCompleteDocking` then lets the train go:
+  - with *fully*, when the car is full (load) or empty (unload), or no item may move under the filters, and, with
+    *duration and rule*, also once the duration has run;
+  - without *fully*, once the duration has run.
 
 ### Timetables
 
@@ -208,14 +237,18 @@ would mean "everything".
   `UpdateReadyToDock`, which sets ready to dock when the next connection ahead belongs to a station that `CanDock`s the
   multiple-unit master, its distance is within `DOCK_DISTANCE` of `DOCK_STOP_OFFSET` and the speed is below
   `DOCK_SPEED`. Trains standing too far out of the platforms (not ready) leave and come back.
-- **Behind its stop (0.58.2)**: a train standing in the station it last left, neither docked nor ready to dock, is past
-  that station's stop point; the game never reverses a train, so with that station as its current stop it stands
-  there for good (target speed 0, the dock a few metres ahead and out of reach). It happened when a loop was given
-  seconds after the train left its consumer still holding cargo ("its consumer comes first"), and to a delivery of
-  leftovers to the consumer it had just left: 7 trains stood so on 2026-12-03. `WriteJob` starts such a loop at the
-  next stop at another station (`LOOP ... stands past the stop point` log line), each loop check writes a loop again
-  whose current stop is behind the train, and a delivery or Sink trip to it is given up (that station counts as
-  tried).
+- **No way back (0.58.2, wider in 0.64.0)**: no job starts at the station the train last left before it has docked
+  anywhere else (`IsJustLeft`). Standing in it, past its stop point, the game never reverses the train, so it stood
+  there for good: 7 trains did on 2026-12-03. Already on its way out, it had to turn round through junctions other
+  trains needed: Auto Trains logged 4 STOP BACK on 2026-12-05.
+  - It happened when a loop was given just after the train left its consumer still holding cargo ("its consumer comes
+    first"), and to a delivery of leftovers to the consumer it had left.
+  - `WriteJob` starts such a loop at its next stop at another station (`LOOP ... just left` log line), and each loop
+    check writes a loop again whose current stop is that station.
+  - A delivery or Sink trip never goes there. One already under way is given up, and the station counts as tried.
+- **Only where it can get to (0.64.0)**: a delivery or Sink trip goes only to a station the game's pathfinder can drive
+  the train to from where it is (`CanReachNow`). A trip under way is given up once it can't. Sink trips to stations the
+  train couldn't reach in its direction stood on a main line with no path.
 
 A train without a loop (it fits no consumer, its consumer went away, or no stop could be made) gets self-driving
 switched off where it stands (`Park`) with the reason kept for readouts (`FSTTrainState::IdleReason`).

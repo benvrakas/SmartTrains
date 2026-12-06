@@ -83,6 +83,31 @@ bool FSTPlatformAccess::PathRunsOver(const AFGTrain* Train, const TSet<const AFG
 	return false;
 }
 
+void FSTPlatformAccess::SetDockStay(AFGBuildableRailroadStation* Station, bool bHold, float Seconds)
+{
+	if (!IsValid(Station))
+	{
+		return;
+	}
+	FTrainDockingRuleSet& Rules = Station->mCurrentDockedWithRuleSet;
+	if (bHold)
+	{
+		// Fully unload and the duration both: it unloads whatever fits and waits out the duration.
+		Rules.DockingDefinition = ETrainDockingDefinition::TDD_FullyLoadUnload;
+		Rules.IsDurationAndRule = true;
+		Rules.DockForDuration = Station->mCurrentDockForDuration + Seconds;
+		return;
+	}
+	Rules.DockingDefinition = ETrainDockingDefinition::TDD_LoadUnloadOnce;
+	Rules.IsDurationAndRule = false;
+	Rules.DockForDuration = 0.f;
+}
+
+float FSTPlatformAccess::GetDockStayLeft(const AFGBuildableRailroadStation* Station)
+{
+	return IsValid(Station) ? Station->mCurrentDockedWithRuleSet.DockForDuration - Station->mCurrentDockForDuration : -1.f;
+}
+
 void FSTPlatformAccess::HoldSignal(AFGBuildableRailroadSignal* Signal, bool bHold)
 {
 	if (!IsValid(Signal))

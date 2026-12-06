@@ -29,4 +29,15 @@ namespace STLoopMath
 	// known takes all that is left. What no offer has room for goes to the nearest offer anyway. Returns the amount
 	// taken from each offer, in Offers' order, and lowers their Spare.
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
+
+	// Leaving the consumer (Docs/Architecture.md, "Leaving the consumer"): whether a loop train docked at its consumer
+	// goes now. Another train needing the station sends it at once; otherwise it stays while the consumer has room for
+	// what it brought, then goes once its suppliers hold Share of a full load (Planned) for it (Have).
+	enum class EConsumerExit : uint8
+	{
+		Stay,
+		Needed,
+		Supply,
+	};
+	EConsumerExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, double Share);
 }

@@ -422,12 +422,13 @@ struct SMARTTRAINS_API FSTTrainState
 	FString IdleReason;
 	// Runtime only: without a loop, it drives on to its timetable's next station and stops there, never on the line.
 	bool bStopAtStation = false;
-	// Runtime only: it stands at its loop's consumer with autopilot off until its suppliers hold a worthwhile load
-	// (Docs/Architecture.md, "Waiting for supply"); where, since when, and when it was last checked.
-	bool bSupplyWait = false;
-	TObjectPtr<AFGTrainStationIdentifier> SupplyWaitStation = nullptr;
-	double SupplyWaitSince = 0.0;
-	double SupplyCheckedAt = 0.0;
+	// Runtime only: it is docked at its loop's consumer and SmartTrains decides when it leaves (Docs/Architecture.md,
+	// "Leaving the consumer"); where, since when, when it was last checked, and whether its wait was logged.
+	bool bConsumerWait = false;
+	TObjectPtr<AFGTrainStationIdentifier> ConsumerWaitStation = nullptr;
+	double ConsumerWaitSince = 0.0;
+	double ConsumerCheckedAt = 0.0;
+	bool bConsumerWaitLogged = false;
 };
 
 // Which vehicle stood beside each platform of a station the last time a train docked there.

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.64.0 (beta)
+
+- **Fixed: a train waiting for supply blocked the line.** 0.63.0 kept an empty train standing in its consumer
+  station with its autopilot off. Where that station's track also carries through traffic, other trains were stuck
+  behind it: on one server a single waiting train blocked others for almost 20 minutes. Trains now wait docked, the
+  way the game itself holds a train at a stop, and leave the moment another train needs the station. That includes
+  trains that only pass through it. Whether a train needs the station is worked out from the route the game would
+  drive it, so a train held back by traffic or signals still counts.
+- **No more laps with a full train.** A train whose consumer had no room for its cargo drove its whole loop again
+  without loading or unloading anything, often over and over (half of all trains on one server). Now it stays docked
+  at its consumer and keeps unloading as room appears. It leaves once its suppliers hold at least half a load for it,
+  or as soon as another train needs the station. An emptied train waits the same way. The fleet view shows either
+  as "Waiting at its consumer".
+- **Fixed: trains turned back to the station they had just left.** A new loop or delivery given just after a train
+  left a station could send it straight back there, so it had to find a way to turn round, through junctions other
+  trains needed. A train now never starts a job at the station it just left; a loop starts at its next stop instead.
+- **Fixed: trips to a Sink or a consumer the train couldn't reach from where it was.** These trains stood on the main
+  line without moving until the trip was given up. Sinks and consumers are now only picked if the game can drive the
+  train there from where it is, and a trip that loses its way is given up at once.
+
 ## 0.63.1 (beta)
 
 - **Fixed: the monitor left rows out for players on a dedicated server.** With a big rail network the monitor window

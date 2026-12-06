@@ -33,6 +33,14 @@ public:
 	// Keeps held signals at stop when their block changes (server only; not in editor builds).
 	static void InstallSignalHook();
 
+	// The stay of the train docked at Station (Docs/Architecture.md, "Leaving the consumer"). bHold: it stays until
+	// released, unloading as room appears, for at most Seconds more; otherwise it leaves once its platforms finish the
+	// transfer under way. Changes only the station's copy of the docked stop's rules, which its platforms read on every
+	// docking update, not the timetable.
+	static void SetDockStay(AFGBuildableRailroadStation* Station, bool bHold, float Seconds);
+	// Seconds of the docked train's stay at Station still to run under its rules (negative once run out).
+	static float GetDockStayLeft(const AFGBuildableRailroadStation* Station);
+
 private:
 	// Sets Signal's aspect to stop, with its lights.
 	static void ShowStop(class AFGBuildableRailroadSignal* Signal);

@@ -189,3 +189,16 @@ TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
 	}
 	return Taken;
 }
+
+STLoopMath::EConsumerExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, double Share)
+{
+	if (bNeeded)
+	{
+		return EConsumerExit::Needed;
+	}
+	if (bConsumerTakesMore)
+	{
+		return EConsumerExit::Stay;
+	}
+	return Planned <= 0 || Have >= Planned * Share ? EConsumerExit::Supply : EConsumerExit::Stay;
+}
