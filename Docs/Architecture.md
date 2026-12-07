@@ -112,6 +112,11 @@ platform when it gets there (`SkipCoveredPickups`, after each stop in `FinishLeg
 - With **Wait for full cars** only a full car passes its pickup.
 - The timetable is moved on to the next stop (`SetCurrentStop`; Auto Trains is told), only while it is heading for that
   pickup. Several pickups in a row may be passed; the consumer never is.
+- Never a pickup whose next stop is the station the train just left (0.65.1). In 0.65.0 a train leaving its full
+  consumer (another train needed the station, or its suppliers held half a load) passed its only pickup and docked at
+  the consumer again at once: on the IB server on 2026-12-07, 52 trains did so 12,204 times in 12 h. Trains of one
+  consumer pushed each other out in turn (11,995 of 12,556 consumer departures), and Auto Trains logged 2,978
+  STOP BACK lines. A train leaving its consumer therefore always visits at least its last pickup.
 - Log: `SKIP <train> passes <station>, stop N of M: at its consumer in T s, holds X, needs Y (platform P of C, rate for
   T s)`.
 

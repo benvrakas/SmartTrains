@@ -1547,10 +1547,16 @@ void ASTSubsystem::SkipCoveredPickups(FSTTrainState& State, const AFGTrainStatio
 		return;
 	}
 	const int32 Last = State.Job.Legs.Num() - 1;
+	const AFGTrainStationIdentifier* Left = From;
 	bool bSkipped = false;
 	while (State.Job.Leg < Last)
 	{
 		const FSTJobLeg& Leg = State.Job.Legs[State.Job.Leg];
+		// Never back to the station it just left: a train leaving its consumer full would dock there again at once.
+		if (State.Job.Legs[State.Job.Leg + 1].Station == Left)
+		{
+			break;
+		}
 		// The timetable must be heading for this stop, or passing it would put the two out of step.
 		const int32 Current = TimeTable->GetCurrentStop();
 		if (!TimeTable->IsValidStop(Current) || TimeTable->GetStop(Current).Station.Get() != Leg.Station || !Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; }))

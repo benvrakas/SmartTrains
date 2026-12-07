@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.65.1 (beta)
+
+- **Fixed: trains went round in circles at their consumer.** A train leaving a consumer that had no room for its
+  cargo passed its pickup and headed straight back to the consumer it had just left. It docked there again at once,
+  over and over, and trains sharing that consumer pushed each other out in turn. A train now never passes a pickup on
+  its way back to the station it just left.
+
 ## 0.65.0 (beta)
 
 - **Shorter loops.** A loop visits its pickups in the order that makes the whole round shortest, back to the consumer
