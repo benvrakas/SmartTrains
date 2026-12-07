@@ -61,6 +61,9 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Suppliers:** each item comes from the nearest supplier with rate to spare, then the next nearest for the rest;
   a supplier's most rate is shared out over the consumers that use it. A consumer whose suppliers can't keep up gets
   trains only for what they can give, so no train runs near empty.
+- **Shortest round:** a loop visits its suppliers in the order that makes the whole round shortest, the way back to
+  its consumer included. A train passes a supplier when the cars that load there already hold enough to fill their
+  platforms at the consumer, counting what the factory can use at most before the train arrives.
 - **Fewer trains than consumers:** the consumers with the smallest needs get none, Low priority ones first; the
   monitor lists them as unserved and says why.
 - **Changes are slow and clean:** trains are only shared out again when a factory's rate, a station's pattern or the

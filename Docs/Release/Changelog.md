@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.65.0 (beta)
+
+- **Shorter loops.** A loop visits its pickups in the order that makes the whole round shortest, back to the consumer
+  included. Before, it went to the pickup nearest the consumer first, then the nearest to that, which could leave a
+  long drive home.
+- **Trains pass pickups they don't need.** When every car that loads at a pickup already holds enough to fill its
+  platform at the consumer, the train drives past that pickup. "Enough" counts what the factory can use at most
+  before the train gets there. A train still holding cargo from its last round no longer stops only to top up.
+
 ## 0.64.3 (beta)
 
 - **Fixed: a train waiting at its consumer could block trains queued behind it.** A train longer than its station

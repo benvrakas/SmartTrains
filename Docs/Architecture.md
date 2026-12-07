@@ -88,9 +88,32 @@ train whose consumer changes logs a `LOOP` line; each split logs a `SPLIT` line.
 `MakeLoopJob`: the car beside each slot's platform (`FitsConsumer`, the first dock map), the item it carries (a
 group's item, and the supplier where there are several, picked by the train's rank among the consumer's trains so
 the loop's trains share them by rate, `PickByRank`), and the supplier it loads at: its source, else any source of the
-item where that car stands beside a Supply platform of it. Pickups are ordered nearest first from the consumer; the
+item where that car stands beside a Supply platform of it. Pickups are ordered for the shortest round from the
+consumer through all of them and back (`OrderPickups`, `STLoopMath::OrderRound`, 0.65.0): every order is tried up to 8
+pickups (8! = 40,320 rounds), else each next the nearest. A pair with no known way counts as 10^7 s, so an order with a
+way wins. Travel is `EstimateTravelSeconds`: the learned clear-way time, else Auto Trains' or SmartTrains' estimate. Time
+rather than track length, so reversing and slow track count. Before, the order was nearest-first and left out the way
+back to the consumer. The consumer's round trip (its need for trains) uses the same order. The
 consumer is the last stop. Every car that has no work at a stop skips it (Freight Car Control). `FSTTrainState::CarSets`
 holds the pattern. `UpdateTrainJob` leaves a loop alone while its stops, cars and items stay the same.
+
+### Skipping a pickup
+
+Since 0.65.0 a loop train passes a pickup when every car loading there already holds enough to fill its consumer
+platform when it gets there (`SkipCoveredPickups`, after each stop in `FinishLeg`; `IsPickupCovered`,
+`STLoopMath::IsPickupCovered`).
+
+- Enough: the platform's room now plus what its factory takes at most in the time until the train docks at the
+  consumer, never more than the whole platform. The top rate is the consumer slot's item rate (`FSTLoopSlot::ItemRates`,
+  the scan's or the machines' recipes). With no rate known the platform may be empty by then, so the car must fill all
+  of it.
+- The time: the trips over the stops still ahead, with their stays (`EstimateTravelSeconds`, `EstimateStaySeconds`). An
+  unknown trip passes nothing.
+- With **Wait for full cars** only a full car passes its pickup.
+- The timetable is moved on to the next stop (`SetCurrentStop`; Auto Trains is told), only while it is heading for that
+  pickup. Several pickups in a row may be passed; the consumer never is.
+- Log: `SKIP <train> passes <station>, stop N of M: at its consumer in T s, holds X, needs Y (platform P of C, rate for
+  T s)`.
 
 ### Trip times
 

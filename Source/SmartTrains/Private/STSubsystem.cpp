@@ -1129,6 +1129,7 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	}
 	++State.Job.Leg;
 	State.Job.LegStartedAt = Now();
+	SkipCoveredPickups(State, Station);
 	// Its loop's last supplier done: a spare train parks full instead of delivering (Docs/Architecture.md, "Depot signals").
 	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == State.Job.Legs.Num() - 1 && ParkIfSpare(State))
 	{
@@ -1158,6 +1159,7 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 			return;
 		}
 		State.ClearingSince = -1.0;
+		SkipCoveredPickups(State, Station);
 		return;
 	}
 	FinishJob(State);

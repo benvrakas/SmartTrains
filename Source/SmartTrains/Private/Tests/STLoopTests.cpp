@@ -118,4 +118,45 @@ bool FSTLoopConsumerExitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A loop's pickups: the order of the shortest round, the way back to the consumer counted.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopOrderRoundTest, "SmartTrains.Loops.OrderRound", LoopTestFlags)
+bool FSTLoopOrderRoundTest::RunTest(const FString& Parameters)
+{
+	// Consumer 0; pickup 1 is nearest to it, but far from 2 and 3, which lie together on the far side.
+	const TArray<TArray<double>> Seconds = {
+		{0, 10, 40, 45},
+		{10, 0, 60, 60},
+		{40, 60, 0, 5},
+		{45, 60, 5, 0},
+	};
+	const TArray<int32> Order = STLoopMath::OrderRound(Seconds);
+	TestEqual(TEXT("three pickups"), Order.Num(), 3);
+	TestEqual(TEXT("the shortest round"), STLoopMath::RoundSeconds(Seconds, Order), 10.0 + 60.0 + 5.0 + 40.0);
+	TestTrue(TEXT("nearest-first would be longer"), STLoopMath::RoundSeconds(Seconds, {1, 2, 3}) > STLoopMath::RoundSeconds(Seconds, Order));
+	// A pair with no known way is avoided while another order has a way.
+	const TArray<TArray<double>> Blocked = {
+		{0, 10, 10},
+		{10, 0, -1},
+		{10, 20, 0},
+	};
+	const TArray<int32> Around = STLoopMath::OrderRound(Blocked);
+	TestTrue(TEXT("goes 2 then 1"), Around.Num() == 2 && Around[0] == 2 && Around[1] == 1);
+	TestEqual(TEXT("one pickup"), STLoopMath::OrderRound({{0, 5}, {5, 0}}).Num(), 1);
+	return true;
+}
+
+// Skipping a pickup: the car must fill its consumer platform as it will be on arrival, at the factory's top rate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopPickupCoveredTest, "SmartTrains.Loops.PickupCovered", LoopTestFlags)
+bool FSTLoopPickupCoveredTest::RunTest(const FString& Parameters)
+{
+	using STLoopMath::IsPickupCovered;
+	TestTrue(TEXT("room 400 plus 10/s for 60 s needs 1000"), IsPickupCovered(1000, 2000, 1600, 10, 60));
+	TestFalse(TEXT("999 is short of that"), IsPickupCovered(999, 2000, 1600, 10, 60));
+	TestTrue(TEXT("never more than the whole platform"), IsPickupCovered(2000, 2000, 1600, 100, 600));
+	TestFalse(TEXT("rate not known: the platform may be empty"), IsPickupCovered(1999, 2000, 1600, -1, 60));
+	TestTrue(TEXT("rate not known, but the car fills the whole platform"), IsPickupCovered(2000, 2000, 1600, -1, 60));
+	TestFalse(TEXT("an empty car is never enough"), IsPickupCovered(0, 2000, 2000, 0, 60));
+	return true;
+}
+
 #endif

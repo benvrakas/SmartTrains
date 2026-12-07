@@ -183,6 +183,10 @@ public:
 	// True if Train has locomotives that can dock facing both ways.
 	static bool IsPushPull(const AFGTrain* Train);
 	float EstimateStaySeconds(const AFGTrainStationIdentifier* Station) const;
+	// Pickups in the order of the shortest round from Consumer through all of them and back (STLoopMath::OrderRound);
+	// OutSeconds, if given, gets that round's travel time.
+	TArray<AFGTrainStationIdentifier*> OrderPickups(AFGTrainStationIdentifier* Consumer, const TArray<AFGTrainStationIdentifier*>& Pickups, bool bPushPull,
+		double* OutSeconds = nullptr) const;
 
 	const FSTSettings& GetSettings() const { return mSettings; }
 
@@ -390,6 +394,12 @@ private:
 	// The stop at Station is over after Stay seconds: what moved is counted and the job moves on to its next leg (a
 	// loop starts again, other jobs end).
 	void FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay);
+	// A loop train that just left From: passes each pickup ahead whose cars already hold enough to fill their consumer
+	// platforms on arrival (Docs/Architecture.md, "Skipping a pickup").
+	void SkipCoveredPickups(FSTTrainState& State, const AFGTrainStationIdentifier* From);
+	// Whether Load's car already holds enough to fill its consumer platform when it gets there in Seconds; OutWhy says
+	// how much it holds and needs.
+	bool IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, double Seconds, FString& OutWhy) const;
 	// One line per cargo platform of Station: position, load or unload, role, slots used and what it holds. For logs.
 	FString DescribeStationPlatforms(const AFGTrainStationIdentifier* Station) const;
 	// Records which vehicle is beside each platform of Station now.

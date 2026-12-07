@@ -40,4 +40,19 @@ namespace STLoopMath
 		Supply,
 	};
 	EConsumerExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, double Share);
+
+	// The order of a loop's pickups (Docs/Architecture.md, "A train's loop"). Seconds[From][To] is the travel time between
+	// two of its stations, index 0 the consumer and 1 to N the pickups; below 0 means no known way. Returns the pickups
+	// (1 to N) in the order of the shortest round from the consumer through all of them and back: every order up to
+	// ExactPickups pickups, else each next the nearest. A leg with no known way counts as NoWaySeconds.
+	constexpr int32 ExactPickups = 8;
+	constexpr double NoWaySeconds = 1.0e7;
+	TArray<int32> OrderRound(const TArray<TArray<double>>& Seconds);
+	// The time of that round, the stays left out. [s]
+	double RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order);
+
+	// Skipping a pickup (Docs/Architecture.md, "Skipping a pickup"): whether a car holding Held needs no more to fill its
+	// consumer platform when it arrives in Seconds. The platform holds PlatformHeld of PlatformCapacity and its
+	// factory takes at most PerSecond from it (below 0: not known, so the platform may be empty by then).
+	bool IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds);
 }

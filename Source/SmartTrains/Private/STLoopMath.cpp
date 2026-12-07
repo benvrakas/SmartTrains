@@ -1,5 +1,33 @@
 #include "STLoopMath.h"
 
+namespace
+{
+	// Rearranges Order into the next permutation in ascending order; false once it was the last.
+	bool NextPermutation(TArray<int32>& Order)
+	{
+		int32 Pivot = Order.Num() - 2;
+		while (Pivot >= 0 && Order[Pivot] >= Order[Pivot + 1])
+		{
+			--Pivot;
+		}
+		if (Pivot < 0)
+		{
+			return false;
+		}
+		int32 Swap = Order.Num() - 1;
+		while (Order[Swap] <= Order[Pivot])
+		{
+			--Swap;
+		}
+		Order.Swap(Pivot, Swap);
+		for (int32 Low = Pivot + 1, High = Order.Num() - 1; Low < High; ++Low, --High)
+		{
+			Order.Swap(Low, High);
+		}
+		return true;
+	}
+}
+
 TArray<int32> STLoopMath::SplitByPriority(const TArray<double>& Needs, const TArray<uint8>& Tiers, const TArray<int32>& Caps, int32 Trains)
 {
 	TArray<int32> Out;
@@ -201,4 +229,79 @@ STLoopMath::EConsumerExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bCon
 		return EConsumerExit::Stay;
 	}
 	return Planned <= 0 || Have >= Planned * Share ? EConsumerExit::Supply : EConsumerExit::Stay;
+}
+
+double STLoopMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order)
+{
+	auto Leg = [&Seconds](int32 From, int32 To)
+	{
+		const double Each = Seconds.IsValidIndex(From) && Seconds[From].IsValidIndex(To) ? Seconds[From][To] : -1.0;
+		return Each >= 0.0 ? Each : NoWaySeconds;
+	};
+	double Total = 0.0;
+	int32 At = 0;
+	for (const int32 Next : Order)
+	{
+		Total += Leg(At, Next);
+		At = Next;
+	}
+	return Total + Leg(At, 0);
+}
+
+TArray<int32> STLoopMath::OrderRound(const TArray<TArray<double>>& Seconds)
+{
+	const int32 Pickups = Seconds.Num() - 1;
+	TArray<int32> Order;
+	for (int32 Index = 1; Index <= Pickups; ++Index)
+	{
+		Order.Add(Index);
+	}
+	if (Pickups < 2)
+	{
+		return Order;
+	}
+	if (Pickups <= ExactPickups)
+	{
+		TArray<int32> Best = Order;
+		double BestSeconds = RoundSeconds(Seconds, Order);
+		// Order starts sorted, so the permutations come in order and the first of equal rounds is kept.
+		while (NextPermutation(Order))
+		{
+			const double Each = RoundSeconds(Seconds, Order);
+			if (Each < BestSeconds)
+			{
+				BestSeconds = Each;
+				Best = Order;
+			}
+		}
+		return Best;
+	}
+	TArray<int32> Left = MoveTemp(Order);
+	TArray<int32> Greedy;
+	int32 At = 0;
+	while (Left.Num() > 0)
+	{
+		int32 Best = 0;
+		for (int32 Index = 1; Index < Left.Num(); ++Index)
+		{
+			const double Each = Seconds[At][Left[Index]] >= 0.0 ? Seconds[At][Left[Index]] : NoWaySeconds;
+			const double Kept = Seconds[At][Left[Best]] >= 0.0 ? Seconds[At][Left[Best]] : NoWaySeconds;
+			Best = Each < Kept ? Index : Best;
+		}
+		At = Left[Best];
+		Greedy.Add(At);
+		Left.RemoveAt(Best);
+	}
+	return Greedy;
+}
+
+bool STLoopMath::IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds)
+{
+	if (PlatformCapacity <= 0.0 || Held <= 0.0)
+	{
+		return false;
+	}
+	const double Room = FMath::Max(0.0, PlatformCapacity - PlatformHeld);
+	const double Need = PerSecond < 0.0 ? PlatformCapacity : FMath::Min(PlatformCapacity, Room + PerSecond * FMath::Max(0.0, Seconds));
+	return Held >= Need;
 }

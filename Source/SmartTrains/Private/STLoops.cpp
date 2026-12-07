@@ -508,31 +508,15 @@ void ASTSubsystem::BuildLoopModel()
 				}
 			}
 		}
-		// Round trip: from the consumer to its nearest supplier still to visit, and so on, then back, with the stays.
+		// Round trip: the shortest round from the consumer through its suppliers and back, with the stays.
 		double RoundTrip = EstimateStaySeconds(Station);
-		AFGTrainStationIdentifier* At = Station;
-		while (Visit.Num() > 0)
+		double Travel = 0.0;
+		const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), false, &Travel);
+		RoundTrip += Travel;
+		for (const AFGTrainStationIdentifier* Each : Round)
 		{
-			AFGTrainStationIdentifier* Next = nullptr;
-			float Best = TNumericLimits<float>::Max();
-			for (AFGTrainStationIdentifier* Candidate : Visit)
-			{
-				const float Travel = EstimateTravelSeconds(At, Candidate);
-				if (Travel >= 0.f && Travel < Best)
-				{
-					Best = Travel;
-					Next = Candidate;
-				}
-			}
-			if (!Next)
-			{
-				break;
-			}
-			RoundTrip += Best + EstimateStaySeconds(Next);
-			Visit.Remove(Next);
-			At = Next;
+			RoundTrip += EstimateStaySeconds(Each);
 		}
-		RoundTrip += FMath::Max(0.f, EstimateTravelSeconds(At, Station));
 		Consumer.RoundTrip = RoundTrip;
 		Consumer.Need = Consumer.Sources.Num() > 0 ? Consumer.Rate * RoundTrip / 60.0 : 0.0;
 		Consumer.Problem = !Consumer.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
@@ -570,6 +554,43 @@ void ASTSubsystem::BuildLoopModel()
 		}
 	}
 	UE_LOG(LogSmartTrains, Verbose, TEXT("LOOPS model: %d consumers, %d supplier items"), mConsumers.Num(), mSuppliers.Num());
+}
+
+TArray<AFGTrainStationIdentifier*> ASTSubsystem::OrderPickups(AFGTrainStationIdentifier* Consumer, const TArray<AFGTrainStationIdentifier*>& Pickups, bool bPushPull,
+	double* OutSeconds) const
+{
+	TArray<AFGTrainStationIdentifier*> Stations;
+	Stations.Add(Consumer);
+	Stations.Append(Pickups);
+	TArray<TArray<double>> Seconds;
+	Seconds.SetNum(Stations.Num());
+	for (int32 From = 0; From < Stations.Num(); ++From)
+	{
+		for (int32 To = 0; To < Stations.Num(); ++To)
+		{
+			Seconds[From].Add(From == To ? 0.0 : EstimateTravelSeconds(Stations[From], Stations[To], bPushPull));
+		}
+	}
+	const TArray<int32> Order = STLoopMath::OrderRound(Seconds);
+	TArray<AFGTrainStationIdentifier*> Ordered;
+	for (const int32 Index : Order)
+	{
+		Ordered.Add(Stations[Index]);
+	}
+	if (OutSeconds)
+	{
+		// Legs with no known way count as none, as before.
+		double Total = 0.0;
+		int32 At = 0;
+		for (int32 Step = 0; Step <= Order.Num(); ++Step)
+		{
+			const int32 Next = Step < Order.Num() ? Order[Step] : 0;
+			Total += FMath::Max(0.0, Seconds[At][Next]);
+			At = Next;
+		}
+		*OutSeconds = Total;
+	}
+	return Ordered;
 }
 
 const FSTConsumer* ASTSubsystem::FindConsumer(const AFGTrainStationIdentifier* Station) const
@@ -1026,26 +1047,8 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Co
 		OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("no car can load: %s"), *FString::Join(Unused, TEXT("; "))) : FString(TEXT("no supplier for its pattern"));
 		return false;
 	}
-	// The pickups in the order of the shortest way from the consumer, each next the nearest.
-	TArray<AFGTrainStationIdentifier*> Ordered;
-	AFGTrainStationIdentifier* At = Delivery.Station.Get();
-	while (PickupOrder.Num() > 0)
-	{
-		int32 Best = 0;
-		float BestTravel = TNumericLimits<float>::Max();
-		for (int32 Index = 0; Index < PickupOrder.Num(); ++Index)
-		{
-			const float Travel = EstimateTravelSeconds(At, PickupOrder[Index], IsPushPull(Train));
-			if (Travel >= 0.f && Travel < BestTravel)
-			{
-				BestTravel = Travel;
-				Best = Index;
-			}
-		}
-		At = PickupOrder[Best];
-		Ordered.Add(At);
-		PickupOrder.RemoveAt(Best);
-	}
+	// The pickups in the order of the shortest round from the consumer and back.
+	const TArray<AFGTrainStationIdentifier*> Ordered = OrderPickups(Delivery.Station.Get(), PickupOrder, IsPushPull(Train));
 	// Every car that doesn't work at a stop skips it.
 	const TArray<AFGFreightWagon*> All = GetCars(Train);
 	auto Skips = [&All](FSTJobLeg& Leg)
@@ -1489,6 +1492,113 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State)
 	if (FSTPlatformAccess::GetDockStayLeft(Station->GetStation()) < ConsumerStaySeconds * 0.5f)
 	{
 		FSTPlatformAccess::SetDockStay(Station->GetStation(), true, ConsumerStaySeconds);
+	}
+}
+
+//~ Skipping a pickup (Docs/Architecture.md, "Skipping a pickup")
+
+bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, double Seconds, FString& OutWhy) const
+{
+	OutWhy.Reset();
+	const FSTJobLeg& Consumer = State.Job.Legs.Last();
+	const FSTCarWork* Unload = Consumer.Work.FindByPredicate([&Load](const FSTCarWork& Work) { return !Work.bLoad && Work.Car == Load.Car && Work.Item == Load.Item; });
+	const AFGBuildableTrainPlatformCargo* Platform = Unload ? Unload->Platform.Get() : nullptr;
+	const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
+	if (!Inventory || !Load.Item)
+	{
+		return false;
+	}
+	const int32 Held = CountInCar(Load.Car, Load.Item);
+	if (mSettings.bWaitForFullCars)
+	{
+		// Waiting for full cars, only a full car passes its pickup.
+		const double Full = STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Load.Car.Get()), Load.Item);
+		OutWhy = FString::Printf(TEXT("holds %d of a full %.0f"), Held, Full);
+		return Full > 0.0 && Held >= Full;
+	}
+	// The factory's top rate from this platform, from the consumer's pattern; not known, the platform may be empty by then.
+	double PerSecond = -1.0;
+	if (const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get()))
+	{
+		for (const FSTLoopSlot& Slot : Pattern->Slots)
+		{
+			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Load.Item.Get())) : INDEX_NONE;
+			if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
+			{
+				PerSecond = Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Load.Item) / 60.0;
+			}
+		}
+	}
+	const double Capacity = STLayout::GetCapacity(Inventory, Load.Item);
+	const double OnPlatform = Inventory->GetNumItems(Load.Item);
+	const double Need = PerSecond < 0.0 ? Capacity : FMath::Min(Capacity, FMath::Max(0.0, Capacity - OnPlatform) + PerSecond * Seconds);
+	OutWhy = FString::Printf(TEXT("holds %d %s, needs %.0f (platform %.0f of %.0f, %s for %.0f s)"), Held, *STNames::Item(Load.Item), Need, OnPlatform, Capacity,
+		PerSecond < 0.0 ? TEXT("rate not known") : *FString::Printf(TEXT("%.2f/s"), PerSecond), Seconds);
+	return STLoopMath::IsPickupCovered(Held, Capacity, OnPlatform, PerSecond, Seconds);
+}
+
+void ASTSubsystem::SkipCoveredPickups(FSTTrainState& State, const AFGTrainStationIdentifier* From)
+{
+	AFGTrain* Train = State.Train;
+	AFGRailroadTimeTable* TimeTable = IsValid(Train) ? Train->GetTimeTable() : nullptr;
+	if (!TimeTable || !State.bManaged || mSettings.bObserveOnly || State.bHeld || State.bDepot || !State.bHasJob || State.Job.Kind != ESTJobKind::Loop
+		|| State.Job.Legs.Num() < 2 || !From)
+	{
+		return;
+	}
+	const int32 Last = State.Job.Legs.Num() - 1;
+	bool bSkipped = false;
+	while (State.Job.Leg < Last)
+	{
+		const FSTJobLeg& Leg = State.Job.Legs[State.Job.Leg];
+		// The timetable must be heading for this stop, or passing it would put the two out of step.
+		const int32 Current = TimeTable->GetCurrentStop();
+		if (!TimeTable->IsValidStop(Current) || TimeTable->GetStop(Current).Station.Get() != Leg.Station || !Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; }))
+		{
+			break;
+		}
+		// When it reaches its consumer without this stop: the legs after it, with their stays.
+		double Seconds = 0.0;
+		const AFGTrainStationIdentifier* At = From;
+		bool bKnown = true;
+		for (int32 Next = State.Job.Leg + 1; Next <= Last && bKnown; ++Next)
+		{
+			const float Travel = EstimateTravelSeconds(At, State.Job.Legs[Next].Station, IsPushPull(Train));
+			bKnown = Travel >= 0.f;
+			Seconds += Travel + (Next < Last ? EstimateStaySeconds(State.Job.Legs[Next].Station) : 0.f);
+			At = State.Job.Legs[Next].Station;
+		}
+		if (!bKnown)
+		{
+			break;
+		}
+		TArray<FString> Covered;
+		bool bAll = true;
+		for (const FSTCarWork& Work : Leg.Work)
+		{
+			FString Why;
+			if (Work.bLoad)
+			{
+				bAll = bAll && IsPickupCovered(State, Work, Seconds, Why);
+				Covered.Add(Why);
+			}
+		}
+		if (!bAll)
+		{
+			break;
+		}
+		UE_LOG(LogSmartTrains, Log, TEXT("SKIP %s passes %s, stop %d of %d: at its consumer in %.0f s, %s"), *STLayout::Name(Train), *STLayout::Name(Leg.Station),
+			State.Job.Leg + 1, State.Job.Legs.Num(), Seconds, *FString::Join(Covered, TEXT("; ")));
+		From = Leg.Station;
+		TimeTable->SetCurrentStop((Current + 1) % TimeTable->GetNumStops());
+		++State.Job.Leg;
+		bSkipped = true;
+	}
+	if (bSkipped)
+	{
+		State.Job.LegStartedAt = Now();
+		STAt::TimeTableChanged(GetWorld(), Train);
+		UpdateTrainName(State);
 	}
 }
 
