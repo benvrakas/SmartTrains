@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.64.3 (beta)
+
+- **Fixed: a train waiting at its consumer could block trains queued behind it.** A train longer than its station
+  stood with its end on a switch, and the trains that needed that switch waited for it for over an hour, holding up
+  others behind them in turn. A waiting train now also leaves when another train needs any track it stands on, or a
+  switch within 10 m of it.
+
 ## 0.64.2 (beta)
 
 - **Fixed: the Monitor stayed on "Asking the server..." on a busy server.** A view came in many small parts that

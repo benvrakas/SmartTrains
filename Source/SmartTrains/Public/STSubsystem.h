@@ -271,8 +271,9 @@ private:
 	// Whether the consumer the train is docked at has room now for cargo the train brought it.
 	bool CanConsumerTakeMore(const FSTTrainState& State, FString& OutWhy) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
-	// tracks; Except and trains waiting at their consumers left out. Null if none.
-	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Except);
+	// tracks or the tracks under Docked (GetBodyTracks); Docked and trains waiting at their consumers left out. Null if
+	// none.
+	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked);
 	// Holds a loop train that docked at its consumer; CheckConsumerWait lets it go.
 	void BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
 	void CheckConsumerWait(FSTTrainState& State);

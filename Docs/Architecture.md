@@ -179,7 +179,11 @@ How it works:
 2. Every 2 s it is looked at again, and it goes (the rules set back to *load/unload once*, duration 0) when any of
    these holds:
    - **Another train needs the station.** That is any self-driving train whose next stop is the station, or whose
-     route to its next stop crosses the station's or its platforms' tracks. The route is the game pathfinder's from
+     route to its next stop crosses the station's or its platforms' tracks, or any track the waiting train stands on
+     (`GetBodyTracks`). That last set is walked from each car's middle to 10 m past its ends (`BodyClearance`), in
+     1 m steps along the switches as set; each switch passed adds every track that meets there. Since 0.64.3: on
+     2026-12-07 a Nitric Acid train longer than its station stood with its end on a switch. A train whose route
+     crossed another branch of that switch waited 4,655 s, and six more trains queued behind it. The route is the game pathfinder's from
      where that train is now, from its locomotive with the shortest route, ignoring other trains
      (`FindTrainNeeding`, `FindGameRoute`). So a train Auto Trains or a signal holds back still counts, and it works
      the same with signals and without Auto Trains. Routes are kept per train while it drives along them, at most

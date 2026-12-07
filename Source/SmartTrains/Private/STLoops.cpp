@@ -1086,6 +1086,10 @@ namespace
 	// A train's game route is searched again after this long, and at most this many searches run per monitor pass.
 	constexpr double GameRouteSeconds = 60.0;
 	constexpr int32 GameRouteSearchesPerPass = 4;
+	// How far past each car's ends a switch counts as under the train. [cm]
+	constexpr float BodyClearance = 1000.f;
+	// Step of the walk along each car's track. [cm]
+	constexpr float BodyStep = 100.f;
 
 	// What Platform holds of Item (a fluid in inventory units).
 	int64 CountOnPlatform(const AFGBuildableTrainPlatformCargo* Platform, TSubclassOf<UFGItemDescriptor> Item)
@@ -1107,6 +1111,90 @@ namespace
 		for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))
 		{
 			Tracks.Add(Platform ? Platform->GetTrackPosition().Track.Get() : nullptr);
+		}
+		Tracks.Remove(nullptr);
+		return Tracks;
+	}
+
+	// Adds every track that meets at Connection's switch.
+	void AddJoint(TSet<const AFGBuildableRailroadTrack*>& Tracks, const UFGRailroadTrackConnectionComponent* Connection)
+	{
+		if (!Connection)
+		{
+			return;
+		}
+		Tracks.Add(Connection->GetTrack());
+		for (const UFGRailroadTrackConnectionComponent* Other : Connection->GetConnections())
+		{
+			if (!Other)
+			{
+				continue;
+			}
+			Tracks.Add(Other->GetTrack());
+			for (const UFGRailroadTrackConnectionComponent* Branch : Other->GetConnections())
+			{
+				Tracks.Add(Branch ? Branch->GetTrack() : nullptr);
+			}
+		}
+	}
+
+	// Adds the joint between From and To, or both ends of both when they don't meet directly.
+	void AddCrossing(TSet<const AFGBuildableRailroadTrack*>& Tracks, const AFGBuildableRailroadTrack* From, const AFGBuildableRailroadTrack* To)
+	{
+		for (int32 End = 0; End < 2; ++End)
+		{
+			const UFGRailroadTrackConnectionComponent* Connection = From->GetConnection(End);
+			for (const UFGRailroadTrackConnectionComponent* Other : Connection ? Connection->GetConnections() : TArray<UFGRailroadTrackConnectionComponent*>())
+			{
+				if (Other && Other->GetTrack() == To)
+				{
+					AddJoint(Tracks, Connection);
+					return;
+				}
+			}
+		}
+		for (int32 End = 0; End < 2; ++End)
+		{
+			AddJoint(Tracks, From->GetConnection(End));
+			AddJoint(Tracks, To->GetConnection(End));
+		}
+	}
+
+	// Every track under Train's cars or within BodyClearance of them, and every track meeting at a switch there.
+	TSet<const AFGBuildableRailroadTrack*> GetBodyTracks(const AFGTrain* Train)
+	{
+		TSet<const AFGBuildableRailroadTrack*> Tracks;
+		for (const AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
+		{
+			if (!Vehicle || !Vehicle->GetTrackPosition().Track.IsValid())
+			{
+				continue;
+			}
+			Tracks.Add(Vehicle->GetTrackPosition().Track.Get());
+			const float Reach = Vehicle->GetLength() * 0.5f + BodyClearance;
+			for (const float Direction : { 1.f, -1.f })
+			{
+				FRailroadTrackPosition Position = Vehicle->GetTrackPosition();
+				for (float Walked = 0.f; Walked < Reach; Walked += BodyStep)
+				{
+					const AFGBuildableRailroadTrack* Before = Position.Track.Get();
+					float Moved = 0.f;
+					const bool bWhole = AFGRailroadSubsystem::MoveTrackPosition(Position, Direction * FMath::Min(BodyStep, Reach - Walked), Moved);
+					const AFGBuildableRailroadTrack* After = Position.Track.Get();
+					if (!After)
+					{
+						break;
+					}
+					if (After != Before && Before)
+					{
+						AddCrossing(Tracks, Before, After);
+					}
+					if (!bWhole)
+					{
+						break;
+					}
+				}
+			}
 		}
 		Tracks.Remove(nullptr);
 		return Tracks;
@@ -1244,10 +1332,11 @@ bool ASTSubsystem::CanReachNow(const AFGTrain* Train, const AFGTrainStationIdent
 	return Station && FindGameRoute(Train, Station->GetStation(), Tracks);
 }
 
-AFGTrain* ASTSubsystem::FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Except)
+AFGTrain* ASTSubsystem::FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked)
 {
-	const TSet<const AFGBuildableRailroadTrack*> StationTracks = GetStationTracks(Station);
-	if (StationTracks.Num() == 0)
+	TSet<const AFGBuildableRailroadTrack*> NeededTracks = GetStationTracks(Station);
+	NeededTracks.Append(GetBodyTracks(Docked));
+	if (NeededTracks.Num() == 0)
 	{
 		return nullptr;
 	}
@@ -1268,7 +1357,7 @@ AFGTrain* ASTSubsystem::FindTrainNeeding(const AFGTrainStationIdentifier* Statio
 	for (TActorIterator<AFGTrain> It(GetWorld()); It; ++It)
 	{
 		AFGTrain* Each = *It;
-		if (!IsValid(Each) || Each == Except || !Each->IsSelfDrivingEnabled())
+		if (!IsValid(Each) || Each == Docked || !Each->IsSelfDrivingEnabled())
 		{
 			continue;
 		}
@@ -1315,7 +1404,7 @@ AFGTrain* ASTSubsystem::FindTrainNeeding(const AFGTrainStationIdentifier* Statio
 		}
 		for (int32 Index = Start; Index < Route.Tracks.Num(); ++Index)
 		{
-			if (StationTracks.Contains(Route.Tracks[Index].Get()))
+			if (NeededTracks.Contains(Route.Tracks[Index].Get()))
 			{
 				return Each;
 			}
