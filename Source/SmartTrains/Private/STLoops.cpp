@@ -1204,7 +1204,7 @@ namespace
 	}
 }
 
-void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned) const
+void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items) const
 {
 	OutHave = 0;
 	OutWant = 0;
@@ -1231,7 +1231,7 @@ void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, in
 	{
 		for (const FSTCarWork& Work : Leg.Work)
 		{
-			if (!Work.bLoad)
+			if (!Work.bLoad || (Items && !Items->Contains(Work.Item.Get())))
 			{
 				continue;
 			}
@@ -1279,6 +1279,55 @@ bool ASTSubsystem::CanConsumerTakeMore(const FSTTrainState& State, FString& OutW
 		}
 	}
 	return false;
+}
+
+TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& OutWhy) const
+{
+	OutWhy.Reset();
+	TSet<UClass*> Items;
+	if (!State.bHasJob || State.Job.Legs.Num() == 0)
+	{
+		return Items;
+	}
+	const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get());
+	const double Back = Pattern ? Pattern->RoundTrip : 0.0;
+	TArray<FString> Short;
+	for (const FSTCarWork& Work : State.Job.Legs.Last().Work)
+	{
+		const AFGBuildableTrainPlatformCargo* Platform = Work.Platform;
+		if (Work.bLoad || !Platform || !Platform->GetInventory() || !Work.Item || Items.Contains(Work.Item.Get()) || CountInCar(Work.Car, Work.Item) > 0)
+		{
+			continue;
+		}
+		const double OnPlatform = CountOnPlatform(Platform, Work.Item);
+		const double PerSecond = GetConsumerRate(State, Platform, Work.Item.Get());
+		if (STLoopMath::IsRunningShort(OnPlatform, PerSecond, Back))
+		{
+			Items.Add(Work.Item.Get());
+			Short.Add(FString::Printf(TEXT("%s (platform %.0f, %s, back in %.0f s)"), *STNames::Item(Work.Item), OnPlatform,
+				PerSecond < 0.0 ? TEXT("rate not known") : *FString::Printf(TEXT("%.2f/s"), PerSecond), Back));
+		}
+	}
+	OutWhy = FString::Join(Short, TEXT(", "));
+	return Items;
+}
+
+double ASTSubsystem::GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
+{
+	const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get());
+	if (!Pattern || !Platform || !Item)
+	{
+		return -1.0;
+	}
+	for (const FSTLoopSlot& Slot : Pattern->Slots)
+	{
+		const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
+		if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
+		{
+			return Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Item) / 60.0;
+		}
+	}
+	return -1.0;
 }
 
 bool ASTSubsystem::FindGameRoute(const AFGTrain* Train, const AFGBuildableRailroadStation* Station, TArray<const AFGBuildableRailroadTrack*>& OutTracks,
@@ -1462,6 +1511,8 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State)
 	const AFGTrain* Needing = FindTrainNeeding(Station, Train);
 	FString Unloading;
 	const bool bTakesMore = !Needing && CanConsumerTakeMore(State, Unloading);
+	FString Short;
+	const TSet<UClass*> ShortItems = Needing ? TSet<UClass*>() : FindShortItems(State, Short);
 	int64 Have = 0;
 	int64 Want = 0;
 	int64 Planned = 0;
@@ -1469,11 +1520,22 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State)
 	{
 		GetRoundSupply(State, Have, Want, Planned);
 	}
+	int64 ShortHave = 0;
+	int64 ShortWant = 0;
+	int64 ShortPlanned = 0;
+	if (ShortItems.Num() > 0)
+	{
+		GetRoundSupply(State, ShortHave, ShortWant, ShortPlanned, &ShortItems);
+	}
 	const FString Supply = FString::Printf(TEXT("its suppliers hold %lld for it, it has room for %lld, a full load is %lld"), Have, Want, Planned);
-	switch (STLoopMath::DecideConsumerExit(Needing != nullptr, bTakesMore, Have, Planned, SupplyShare))
+	const FString Shortage = FString::Printf(TEXT("the consumer runs short of %s; its suppliers hold %lld of a full load of %lld of it"), *Short, ShortHave, ShortPlanned);
+	switch (STLoopMath::DecideConsumerExit(Needing != nullptr, bTakesMore, Have, Planned, ShortItems.Num() > 0, ShortHave, ShortPlanned, SupplyShare))
 	{
 	case STLoopMath::EConsumerExit::Needed:
 		EndConsumerWait(State, FString::Printf(TEXT("%s needs the station"), *STLayout::Name(Needing)), true);
+		return;
+	case STLoopMath::EConsumerExit::Short:
+		EndConsumerWait(State, Shortage, true);
 		return;
 	case STLoopMath::EConsumerExit::Supply:
 		EndConsumerWait(State, Supply, true);
@@ -1481,12 +1543,12 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State)
 	case STLoopMath::EConsumerExit::Stay:
 		break;
 	}
-	if (!bTakesMore && !State.bConsumerWaitLogged)
+	if ((!bTakesMore || ShortItems.Num() > 0) && !State.bConsumerWaitLogged)
 	{
 		State.bConsumerWaitLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("CONSUMER %s waits at %s: %s, %s; it goes at %.0f %% of a load, or when another train needs the station"),
-			*STLayout::Name(Train), *STLayout::Name(Station), Want < Planned ? TEXT("the consumer has no room for what it holds") : TEXT("unloaded"), *Supply,
-			SupplyShare * 100.0);
+		UE_LOG(LogSmartTrains, Log, TEXT("CONSUMER %s waits at %s: %s, %s%s; it goes at %.0f %% of a load, or when another train needs the station"),
+			*STLayout::Name(Train), *STLayout::Name(Station), bTakesMore ? *Unloading : Want < Planned ? TEXT("the consumer has no room for what it holds") : TEXT("unloaded"),
+			*Supply, ShortItems.Num() > 0 ? *(TEXT("; ") + Shortage) : TEXT(""), SupplyShare * 100.0);
 	}
 	// Still waiting: its stay is renewed before it runs out.
 	if (FSTPlatformAccess::GetDockStayLeft(Station->GetStation()) < ConsumerStaySeconds * 0.5f)
@@ -1516,19 +1578,8 @@ bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork&
 		OutWhy = FString::Printf(TEXT("holds %d of a full %.0f"), Held, Full);
 		return Full > 0.0 && Held >= Full;
 	}
-	// The factory's top rate from this platform, from the consumer's pattern; not known, the platform may be empty by then.
-	double PerSecond = -1.0;
-	if (const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get()))
-	{
-		for (const FSTLoopSlot& Slot : Pattern->Slots)
-		{
-			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Load.Item.Get())) : INDEX_NONE;
-			if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
-			{
-				PerSecond = Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Load.Item) / 60.0;
-			}
-		}
-	}
+	// The factory's top rate from this platform; not known, the platform may be empty by then.
+	const double PerSecond = GetConsumerRate(State, Platform, Load.Item.Get());
 	const double Capacity = STLayout::GetCapacity(Inventory, Load.Item);
 	const double OnPlatform = Inventory->GetNumItems(Load.Item);
 	const double Need = PerSecond < 0.0 ? Capacity : FMath::Min(Capacity, FMath::Max(0.0, Capacity - OnPlatform) + PerSecond * Seconds);

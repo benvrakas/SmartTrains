@@ -271,9 +271,16 @@ private:
 	//~ Leaving the consumer (STLoops.cpp; Docs/Architecture.md, "Leaving the consumer").
 	// A full round's load (OutPlanned), what the train would load in its next round (OutWant) and what its suppliers'
 	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
-	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned) const;
+	// With Items, only the loads of those items count.
+	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items = nullptr) const;
 	// Whether the consumer the train is docked at has room now for cargo the train brought it.
 	bool CanConsumerTakeMore(const FSTTrainState& State, FString& OutWhy) const;
+	// The items the train's consumer runs short of (STLoopMath::IsRunningShort over its round trip) whose cars hold none
+	// left; OutWhy says how much each platform holds.
+	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
+	// The most per second the factory of the train's consumer takes of Item from Platform, from the consumer's pattern;
+	// below 0 if not known.
+	double GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
 	// tracks or the tracks under Docked (GetBodyTracks); Docked and trains waiting at their consumers left out. Null if
 	// none.

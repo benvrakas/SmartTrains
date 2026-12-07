@@ -31,15 +31,23 @@ namespace STLoopMath
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
 
 	// Leaving the consumer (Docs/Architecture.md, "Leaving the consumer"): whether a loop train docked at its consumer
-	// goes now. Another train needing the station sends it at once; otherwise it stays while the consumer has room for
-	// what it brought, then goes once its suppliers hold Share of a full load (Planned) for it (Have).
+	// goes now. Another train needing the station sends it at once. The consumer running short of an item the train has
+	// none left of (bShort) sends it once its suppliers hold Share of a full load of those items (ShortPlanned) for it
+	// (ShortHave). Otherwise it stays while the consumer has room for what it brought, then goes once its suppliers hold
+	// Share of a full load (Planned) for it (Have).
 	enum class EConsumerExit : uint8
 	{
 		Stay,
 		Needed,
+		Short,
 		Supply,
 	};
-	EConsumerExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, double Share);
+	EConsumerExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave, int64 ShortPlanned,
+		double Share);
+
+	// Whether a consumer platform holding OnPlatform runs dry before a train leaving now is back in Seconds; its factory
+	// takes at most PerSecond from it (below 0: not known). An empty platform always runs short.
+	bool IsRunningShort(double OnPlatform, double PerSecond, double Seconds);
 
 	// The order of a loop's pickups (Docs/Architecture.md, "A train's loop"). Seconds[From][To] is the travel time between
 	// two of its stations, index 0 the consumer and 1 to N the pickups; below 0 means no known way. Returns the pickups

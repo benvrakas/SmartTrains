@@ -218,17 +218,27 @@ TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
 	return Taken;
 }
 
-STLoopMath::EConsumerExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, double Share)
+STLoopMath::EConsumerExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
+	int64 ShortPlanned, double Share)
 {
 	if (bNeeded)
 	{
 		return EConsumerExit::Needed;
+	}
+	if (bShort && ShortPlanned > 0 && ShortHave >= ShortPlanned * Share)
+	{
+		return EConsumerExit::Short;
 	}
 	if (bConsumerTakesMore)
 	{
 		return EConsumerExit::Stay;
 	}
 	return Planned <= 0 || Have >= Planned * Share ? EConsumerExit::Supply : EConsumerExit::Stay;
+}
+
+bool STLoopMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)
+{
+	return OnPlatform <= 0.0 || (PerSecond > 0.0 && OnPlatform < PerSecond * FMath::Max(0.0, Seconds));
 }
 
 double STLoopMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order)

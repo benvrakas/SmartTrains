@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.2 (beta)
+
+- **Fixed: a factory short of one input could stall its supply chain for good.** A train waiting at its consumer
+  stayed while any of its cargo still fit. A factory out of one input stops using the others, so they kept fitting a
+  few at a time and the train never left to fetch the missing input. Now a train leaves its consumer once an input it
+  has no more of would run out before it could be back, as soon as its suppliers hold half a load of that input. It
+  takes the rest of its cargo along and unloads it on its next visit.
+
 ## 0.65.1 (beta)
 
 - **Fixed: trains went round in circles at their consumer.** A train leaving a consumer that had no room for its

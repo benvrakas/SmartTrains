@@ -220,7 +220,18 @@ How it works:
      car's item: `CanConsumerTakeMore`) **and its suppliers hold half a full load for it** (`SupplyShare`). That is
      counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). A full
      train facing a full consumer therefore stays and unloads as room appears; an emptied train waits for supply.
+   - **The consumer runs short of an item the train has none left of** (`FindShortItems`) **and its suppliers hold half
+     a full load of those items for it** (`GetRoundSupply` over those items). Running short means the item's platform
+     runs dry before the train could be back: it holds less than the factory's top rate from it times the consumer's
+     round trip, or nothing at all when the rate isn't known (`STLoopMath::IsRunningShort`). This goes before the
+     consumer having room, so a train still unloading other cargo leaves with it. Since 0.65.2.
    - Its loop changed, it was held, or a player took it over.
+
+   Why the shortage rule: a factory short of one input stops drawing the others, so their platforms keep a little room
+   and the train kept unloading them a few items at a time. On the IB server on 2026-12-07 the Steel Pipe factory's
+   train stood 80 min at its consumer trickling Concrete in while the factory had no Steel Ingot. With no Steel Pipe
+   made, 5 of 12 trains at the Steel Pipe pickup loaded nothing, and the Heavy Modular Frame train stood 67 min at its
+   consumer trickling Encased Industrial Beam in with its Steel Pipe car empty.
 3. While it waits its stay is renewed before it runs out, so if SmartTrains stops (removed, or a bug) the train leaves
    within the hour on its own. A save made during the wait keeps the station's rules; after loading, the monitor sees
    the dock and takes the wait up again.

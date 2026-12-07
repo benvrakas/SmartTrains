@@ -107,7 +107,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopConsumerExitTest, "SmartTrains.Loops.Con
 bool FSTLoopConsumerExitTest::RunTest(const FString& Parameters)
 {
 	using STLoopMath::EConsumerExit;
-	auto Decide = [](bool bNeeded, bool bTakesMore, int64 Have, int64 Planned) { return STLoopMath::DecideConsumerExit(bNeeded, bTakesMore, Have, Planned, 0.5); };
+	auto Decide = [](bool bNeeded, bool bTakesMore, int64 Have, int64 Planned) { return STLoopMath::DecideConsumerExit(bNeeded, bTakesMore, Have, Planned, false, 0, 0, 0.5); };
+	auto DecideShort = [](bool bTakesMore, int64 ShortHave, int64 ShortPlanned) { return STLoopMath::DecideConsumerExit(false, bTakesMore, 0, 100, true, ShortHave, ShortPlanned, 0.5); };
 	TestTrue(TEXT("a full train at a full consumer stays"), Decide(false, false, 0, 100) == EConsumerExit::Stay);
 	TestTrue(TEXT("an emptied train stays while its suppliers hold under half a load"), Decide(false, false, 49, 100) == EConsumerExit::Stay);
 	TestTrue(TEXT("an emptied train goes at half a load"), Decide(false, false, 50, 100) == EConsumerExit::Supply);
@@ -115,6 +116,22 @@ bool FSTLoopConsumerExitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a train another needs goes, even mid-unload"), Decide(true, true, 0, 100) == EConsumerExit::Needed);
 	TestTrue(TEXT("a train another needs goes, even full"), Decide(true, false, 0, 100) == EConsumerExit::Needed);
 	TestTrue(TEXT("a loop that loads nothing doesn't wait"), Decide(false, false, 0, 0) == EConsumerExit::Supply);
+	TestTrue(TEXT("a consumer running short sends it mid-unload once half a load of that item waits"), DecideShort(true, 50, 100) == EConsumerExit::Short);
+	TestTrue(TEXT("a consumer running short keeps it while under half a load of that item waits"), DecideShort(true, 49, 100) == EConsumerExit::Stay);
+	TestTrue(TEXT("a train another needs goes first, even when the consumer runs short"),
+		STLoopMath::DecideConsumerExit(true, true, 0, 100, true, 100, 100, 0.5) == EConsumerExit::Needed);
+	return true;
+}
+
+// Running short: a consumer platform that runs dry before the train could be back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopRunningShortTest, "SmartTrains.Loops.RunningShort", LoopTestFlags)
+bool FSTLoopRunningShortTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("an empty platform runs short"), STLoopMath::IsRunningShort(0.0, -1.0, 600.0));
+	TestFalse(TEXT("a stocked platform at an unknown rate doesn't"), STLoopMath::IsRunningShort(100.0, -1.0, 600.0));
+	TestTrue(TEXT("a platform lasting 500 s runs short of a 600 s round trip"), STLoopMath::IsRunningShort(500.0, 1.0, 600.0));
+	TestFalse(TEXT("a platform lasting 600 s doesn't"), STLoopMath::IsRunningShort(600.0, 1.0, 600.0));
+	TestFalse(TEXT("a platform the factory doesn't draw from doesn't"), STLoopMath::IsRunningShort(1.0, 0.0, 600.0));
 	return true;
 }
 
