@@ -257,7 +257,7 @@ void USTMonitorWindow::UpdateTabs(const FSTMonitorView& View)
 
 void USTMonitorWindow::RequestView(USTRemoteCallObject* RCO)
 {
-	RCO->Server_RequestMonitor(RCO->GetMonitorHash());
+	RCO->Server_RequestMonitor(RCO->GetMonitorHash(), RCO->GetMonitorReceivedSerial());
 	for (const FString& Key : mExpanded)
 	{
 		RCO->Server_RequestMonitorDetails(Key, RCO->GetMonitorDetailsHash(Key));

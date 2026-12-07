@@ -505,14 +505,18 @@ The subsystem exists on the server only, so every menu (the host's too) talks to
   - Migration answers go in parts (`SendMigration`): `Client_MigrationStart` carries the view without its rows and
     their count, then `Client_MigrationRows` sends batches of about 24 KiB. The client shows the view once every row
     has arrived. A preview of 101 stations and 39 trains came to 104 KB, so on a dedicated server Preview did nothing.
-  - The monitor view goes without the rows' details (`bHasDetails` says a row has some), in unreliable parts
+  - The monitor view goes without the rows' details (`bHasDetails` says a row has some), in reliable parts
     (`SendMonitor`): `Client_MonitorStart` carries the tiles, summary and row counts, then `Client_MonitorRows` sends
     each list in batches of about 6 KiB (estimated), placed by index. The client shows the view once every row has
-    arrived; a newer view drops one still arriving, and a lost part means the next request sends the view again. The
-    engine turns an unreliable message of 8 or more packets (about 1 KB each) into a reliable one and pauses the
-    player controller's replication until it is acknowledged, so the parts stay below that. Until 0.63.1 the view went
-    in one message trimmed to 48 KiB: on the IB server a remote player's monitor lost 57 rows, and the window's
-    once-a-second request sent that much reliably every second.
+    arrived. Only one view is on its way at a time: each request also carries the serial of the last view the client
+    received in full (`GetMonitorReceivedSerial`), and the server sends nothing while a later one is still arriving.
+    So the monitor updates as fast as the connection allows, and reliable parts can't pile up.
+    - Until 0.63.1 the view went in one message trimmed to 48 KiB: on the IB server a remote player's monitor lost 57
+      rows, and the window's once-a-second request sent that much reliably every second.
+    - 0.63.1 to 0.64.1 sent the parts unreliably and dropped a view still arriving when a newer one came. On the IB
+      server (120 KB/s per player, about 70 trains) a view of 198 rows took 13 parts. A busy connection drops
+      unreliable messages, one lost part lost the whole view, and the view changes every second, so the client never
+      had a whole one and the window stayed on "Asking the server..." (2026-12-06).
   - Each request carries the hash of the view the client has (`GetMonitorHash`, 0 for none); the server sends nothing
     while it matches, so an unchanged view isn't sent again. A row's details come on request
     (`Server_RequestMonitorDetails`, keyed by `MonitorKey`, with the hash of the details held) while its More toggle is

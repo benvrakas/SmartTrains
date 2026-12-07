@@ -77,8 +77,9 @@ public:
 	void Server_RequestStation(AFGTrainStationIdentifier* Station);
 
 	// KnownHash: the hash of the monitor view this client has (0: none); nothing is sent while it is current.
+	// ReceivedSerial: the last view this client has received in full; nothing is sent while a later one is arriving.
 	UFUNCTION(Server, Unreliable)
-	void Server_RequestMonitor(uint32 KnownHash);
+	void Server_RequestMonitor(uint32 KnownHash, int32 ReceivedSerial);
 
 	// Key: the row's list and title, as MonitorKey makes it. KnownHash: the hash of the details this client has for
 	// it (0: none); nothing is sent while they are current.
@@ -102,14 +103,13 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_MigrationRows(int32 Serial, const TArray<FSTMigrationRow>& Rows);
 
-	// A monitor view comes in parts, each small enough to stay an unreliable network message: the tiles and summary
-	// with the row counts, then the consumer, supplier and train rows in batches. The client shows the view once every
-	// row has arrived. Sent by SendMonitor.
-	UFUNCTION(Client, Unreliable)
+	// A monitor view comes in parts: the tiles and summary with the row counts, then the consumer, supplier and train
+	// rows in batches. The client shows the view once every row has arrived. Sent by SendMonitor, one view at a time.
+	UFUNCTION(Client, Reliable)
 	void Client_MonitorStart(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains);
 
 	// List: 0 consumers, 1 suppliers, 2 trains. First: the place of Rows[0] in that list.
-	UFUNCTION(Client, Unreliable)
+	UFUNCTION(Client, Reliable)
 	void Client_MonitorRows(int32 Serial, uint8 List, int32 First, const TArray<FSTMonitorRow>& Rows);
 
 	UFUNCTION(Client, Unreliable)
@@ -160,6 +160,8 @@ public:
 	const TArray<FString>* GetMonitorDetails(const FString& Key) const { return mMonitorDetails.Find(Key); }
 	// Hashes of the monitor view and of a row's details as last received (0: none), for the requests.
 	uint32 GetMonitorHash() const { return mMonitorHash; }
+	// The serial of the last monitor view received in full (or dropped as not fitting), for the requests.
+	int32 GetMonitorReceivedSerial() const { return mPendingMonitorMissing > 0 ? mPendingMonitorSerial - 1 : mPendingMonitorSerial; }
 	uint32 GetMonitorDetailsHash(const FString& Key) const;
 
 	// The key of a monitor row: its list ('c' consumers, 's' suppliers, 't' trains) and its title.

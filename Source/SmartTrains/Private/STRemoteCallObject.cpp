@@ -38,8 +38,8 @@ namespace
 	// Most estimated bytes of rows in one network message. The engine refuses messages over 64 KiB.
 	constexpr int32 RowBytesPerMessage = 24 * 1024;
 
-	// Most estimated bytes of one part of a monitor view or one row's details. Sent unreliably; the engine makes a
-	// message reliable once it takes 8 packets (about 1 KB each), and the estimate counts 2 bytes per character.
+	// Most estimated bytes of one part of a monitor view or one row's details. Details go unreliably, and the engine
+	// makes a message reliable once it takes 8 packets (about 1 KB each); the estimate counts 2 bytes per character.
 	constexpr int32 MonitorBytesPerMessage = 6 * 1024;
 
 	// Estimated bytes of S on the wire: 2 per character (non-ANSI text goes as UTF-16) plus its length.
@@ -666,8 +666,12 @@ void USTRemoteCallObject::Server_RequestStation_Implementation(AFGTrainStationId
 	}
 }
 
-void USTRemoteCallObject::Server_RequestMonitor_Implementation(uint32 KnownHash)
+void USTRemoteCallObject::Server_RequestMonitor_Implementation(uint32 KnownHash, int32 ReceivedSerial)
 {
+	if (ReceivedSerial < mMonitorSerial)
+	{
+		return;
+	}
 	if (const ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController()))
 	{
 		SendMonitor(Subsystem->MakeMonitorView(), KnownHash);
@@ -752,15 +756,6 @@ void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FStr
 
 void USTRemoteCallObject::Client_MonitorStart_Implementation(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains)
 {
-	// Unreliable messages may come out of order: a view older than the one arriving is dropped.
-	if (Serial <= mPendingMonitorSerial)
-	{
-		return;
-	}
-	if (mPendingMonitorMissing > 0)
-	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("Monitor view %d dropped with %d rows missing: view %d came"), mPendingMonitorSerial, mPendingMonitorMissing, Serial);
-	}
 	mPendingMonitorSerial = Serial;
 	mPendingMonitor = Header;
 	mPendingMonitor.Consumers.SetNum(FMath::Max(Consumers, 0));

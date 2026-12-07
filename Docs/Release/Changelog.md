@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.2 (beta)
+
+- **Fixed: the Monitor stayed on "Asking the server..." on a busy server.** A view came in many small parts that
+  the network may drop, and one lost part lost the whole view. The parts are now sure to arrive, one view at a time,
+  so the Monitor updates as fast as the connection allows.
+
 ## 0.64.1 (beta)
 
 - **Log: stations that no train can dock at.** A station can go on counting a train as docked after that train has
