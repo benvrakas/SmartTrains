@@ -115,6 +115,8 @@ public:
 
 	// Called by the dock hook when Train starts docking at Station (server), so even docks of a few frames are seen.
 	void NoteDockStarted(AFGTrain* Train, AFGTrainStationIdentifier* Station);
+	// From the dock hook: a dock is over, before the train drives on.
+	void NoteDockingComplete(AFGTrain* Train);
 
 	//~ Settings, server only. Cause names the player or tool for the log.
 	FSTPlatformConfig* FindPlatformConfig(const AFGBuildableTrainPlatformCargo* Platform);
@@ -282,8 +284,6 @@ private:
 	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
 	// With Items, only the loads of those items count.
 	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items = nullptr) const;
-	// Whether the consumer the train is docked at has room now for cargo the train brought it.
-	bool CanConsumerTakeMore(const FSTTrainState& State, FString& OutWhy) const;
 	// The items the train's consumer runs short of (STLoopMath::IsRunningShort over its round trip) whose cars hold none
 	// left; OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
@@ -296,9 +296,12 @@ private:
 	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked);
 	// Holds a loop train that docked at its consumer; CheckConsumerWait lets it go.
 	void BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
-	void CheckConsumerWait(FSTTrainState& State);
-	// Ends the wait; bRelease lets the train leave now (otherwise its dock is already over).
-	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bRelease);
+	// bDockOver: its dock just ended (stand or go now); else the regular look, every ConsumerCheckSeconds.
+	void CheckConsumerWait(FSTTrainState& State, bool bDockOver = false);
+	// True if a platform at its consumer has room for half a car of what the train holds for it, or all of it.
+	bool HasConsumerRoom(const FSTTrainState& State, FString& OutWhy) const;
+	// Ends the wait; a train standing between docks finishes its stop there, and bDrive switches its autopilot on again.
+	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bDrive);
 	// The tracks of the game pathfinder's route from Train to Station, from the locomotive with the shortest one, as
 	// the game would drive it with no other train on the network. False if there is none.
 	static bool FindGameRoute(const AFGTrain* Train, const AFGBuildableRailroadStation* Station, TArray<const AFGBuildableRailroadTrack*>& OutTracks,

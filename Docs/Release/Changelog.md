@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.67.0 (beta)
+
+- **Trains wait at their consumer without staying docked.** A train waiting at its consumer, for room or for supply,
+  stayed docked the whole time, so you couldn't open the train or the station's platforms. It now unloads once, then
+  stands in the station with its autopilot off. When the factory has made room for at least half a car of its cargo
+  (or all it has left), it docks again where it stands and unloads once more. It leaves on the same rules as before,
+  and at once if another train needs the station. While docked, platforms that had room unloaded first and the rest
+  only as the factory drained them, which looked like the train unloading twice; each top-up is now its own dock.
+
 ## 0.66.0 (beta)
 
 - **When the next train comes.** The platform menu, its settings window and the station menu's SmartTrains tab now

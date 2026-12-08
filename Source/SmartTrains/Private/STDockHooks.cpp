@@ -29,6 +29,18 @@ void STDockHooks::Install()
 			Subsystem->NoteDockStarted(Locomotive->GetTrain(), Self->GetStationIdentifier());
 		}
 	});
-	UE_LOG(LogSmartTrains, Log, TEXT("Dock hook installed"));
+	// A dock over, before the train drives on: at its consumer SmartTrains may keep it standing.
+	SUBSCRIBE_METHOD_AFTER(AFGTrain::OnDockingComplete, [](AFGTrain* Self)
+	{
+		if (!Self || !Self->HasAuthority())
+		{
+			return;
+		}
+		if (ASTSubsystem* Subsystem = ASTSubsystem::Get(Self))
+		{
+			Subsystem->NoteDockingComplete(Self);
+		}
+	});
+	UE_LOG(LogSmartTrains, Log, TEXT("Dock hooks installed"));
 #endif
 }

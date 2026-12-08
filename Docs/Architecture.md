@@ -201,11 +201,16 @@ Since 0.64.0 SmartTrains decides when a loop train leaves its consumer: one rule
 
 How it works:
 
-1. When a loop train docks at its consumer (the dock hook after `AFGBuildableRailroadStation::StartDocking`, or the
-   monitor), its stay is held. `FSTPlatformAccess::SetDockStay` sets the station's copy of the docked stop's rules
-   (`mCurrentDockedWithRuleSet`) to *fully unload*, *duration and rule*, an hour from now. The timetable is not changed.
-2. Every 2 s it is looked at again, and it goes (the rules set back to *load/unload once*, duration 0) when any of
-   these holds:
+1. A loop train docks at its consumer (the dock hook after `AFGBuildableRailroadStation::StartDocking`, or the
+   monitor) and unloads once, by its stop's own rules. When the dock is over (the hook after
+   `AFGTrain::OnDockingComplete`, before the train drives on) the rule below decides: it goes, or it stays standing in
+   the station with its autopilot off (`bConsumerStanding`, saved; the timetable stop it goes on to in
+   `ConsumerNextStop`). Since 0.67.0: until then it stayed docked (the station's live rules set to *fully unload* for an
+   hour, `SetDockStay`), so players couldn't open the train or its platforms for as long as it waited.
+2. Standing, it is looked at every 2 s. When a platform has room for half a car of what the train holds for it, or all
+   of it (`HasConsumerRoom`), it docks again where it stands (`AFGTrain::Dock`, as "Docking in place") and unloads once
+   more; the rule is taken again when that dock is over. It goes (the timetable set to `ConsumerNextStop`, the leg
+   finished as on leaving, autopilot on) when any of these holds:
    - **Another train needs the station.** That is any self-driving train whose next stop is the station, or whose
      route to its next stop crosses the station's or its platforms' tracks, or any track the waiting train stands on
      (`GetBodyTracks`). That last set is walked from each car's middle to 10 m past its ends (`BodyClearance`), in
@@ -216,10 +221,10 @@ How it works:
      (`FindTrainNeeding`, `FindGameRoute`). So a train Auto Trains or a signal holds back still counts, and it works
      the same with signals and without Auto Trains. Routes are kept per train while it drives along them, at most
      4 searches per monitor pass. Trains waiting at their own consumers don't count.
-   - **The consumer has no room for what it brought** (no Demand platform of the stop has room for one more of a
-     car's item: `CanConsumerTakeMore`) **and its suppliers hold half a full load for it** (`SupplyShare`). That is
+   - **The consumer has no room for what it brought** (`HasConsumerRoom` false) **and its suppliers hold half a full
+     load for it** (`SupplyShare`). That is
      counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). A full
-     train facing a full consumer therefore stays and unloads as room appears; an emptied train waits for supply.
+     train facing a full consumer therefore stays and docks again as room appears; an emptied train waits for supply.
    - **The consumer runs short of an item the train has none left of** (`FindShortItems`) **and its suppliers hold half
      a full load of those items for it** (`GetRoundSupply` over those items). Running short means the item's platform
      runs dry before the train could be back: it holds less than the factory's top rate from it times the consumer's
@@ -232,11 +237,12 @@ How it works:
    train stood 80 min at its consumer trickling Concrete in while the factory had no Steel Ingot. With no Steel Pipe
    made, 5 of 12 trains at the Steel Pipe pickup loaded nothing, and the Heavy Modular Frame train stood 67 min at its
    consumer trickling Encased Industrial Beam in with its Steel Pipe car empty.
-3. While it waits its stay is renewed before it runs out. Without SmartTrains the stay ends after the hour only once
-   the train is fully unloaded, since the rules are *fully unload* and the duration both. A save made during the wait
-   keeps the station's rules. Every dock SmartTrains sees starts by releasing such a stay (`IsDockStayHeld`); the
-   consumer wait then sets it again if the train waits. After loading, the monitor sees the restored dock at the station
-   the train counts itself docked at (`AFGTrain::mDockedAtStation`) and takes the wait up again. Since 0.65.3.
+3. While it stands its stop isn't over: the monitor doesn't count it as undocked (`bWasDocked` stays set), so a dock
+   again where it stands is no new stop, and the autopilot check leaves it off. A save made while it stands keeps
+   `bConsumerStanding`; after loading the wait carries on. A save from 0.64.0 to 0.66.0 made during a docked wait keeps
+   the station's *fully unload* rules; every dock SmartTrains sees starts by releasing such a stay (`IsDockStayHeld`).
+   After loading, the monitor sees a restored dock at the station the train counts itself docked at
+   (`AFGTrain::mDockedAtStation`) and takes the wait up again. Since 0.65.3.
 
    Why: until 0.65.2 a dock the dock hook missed was placed at the stop before the timetable's current one. A dock
    restored from a save (Modular Stations Dock Fix re-docks the left-hand stations) doesn't move the timetable on, so
@@ -247,8 +253,8 @@ How it works:
    Heat Sink station 23 times in 53 min. Three more left their consumer as if leaving a pickup and stood over 10
    minutes on the consumer's track, heading for it.
 
-Not with **Wait for full cars**, for held or depot trains, or in observe-only mode. Log: `CONSUMER ... waits at` once
-a train is done unloading and still waits, `CONSUMER ... goes on from ... after N s: why` when it goes (Verbose for a
+Not with **Wait for full cars**, for held or depot trains, or in observe-only mode. Log: `CONSUMER ... waits at ..., standing
+with its autopilot off` once a train is done unloading and still waits, `CONSUMER ... docks again at` for each top-up, `CONSUMER ... goes on from ... after N s: why` when it goes (Verbose for a
 train that only unloaded). Fleet view: "Waiting at its consumer".
 
 The game side, read from the shipped DLL (game 1.2.5.1):

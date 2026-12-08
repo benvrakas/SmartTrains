@@ -38,8 +38,6 @@ public:
 	// transfer under way. Changes only the station's copy of the docked stop's rules, which its platforms read on every
 	// docking update, not the timetable.
 	static void SetDockStay(AFGBuildableRailroadStation* Station, bool bHold, float Seconds);
-	// Seconds of the docked train's stay at Station still to run under its rules (negative once run out).
-	static float GetDockStayLeft(const AFGBuildableRailroadStation* Station);
 	// Whether the docked train's rules at Station are the stay SetDockStay holds it with.
 	static bool IsDockStayHeld(const AFGBuildableRailroadStation* Station);
 	// The locomotive Station counts as docked (nullptr if none); while it is set, the game docks no other train there.

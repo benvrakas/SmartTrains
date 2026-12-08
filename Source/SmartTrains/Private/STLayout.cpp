@@ -103,11 +103,6 @@ void FSTPlatformAccess::SetDockStay(AFGBuildableRailroadStation* Station, bool b
 	Rules.DockForDuration = 0.f;
 }
 
-float FSTPlatformAccess::GetDockStayLeft(const AFGBuildableRailroadStation* Station)
-{
-	return IsValid(Station) ? Station->mCurrentDockedWithRuleSet.DockForDuration - Station->mCurrentDockForDuration : -1.f;
-}
-
 bool FSTPlatformAccess::IsDockStayHeld(const AFGBuildableRailroadStation* Station)
 {
 	if (!IsValid(Station))

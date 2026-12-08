@@ -196,6 +196,17 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 	for (FSTTrainState& State : mTrains)
 	{
 		State.bWasDocked = false;
+		// Saved standing at its consumer between docks: the wait carries on.
+		if (State.bConsumerStanding)
+		{
+			State.bWasDocked = true;
+			State.DockedAt = Now();
+			State.DockedStation = State.ConsumerWaitStation;
+			State.bConsumerWait = true;
+			State.ConsumerWaitSince = Now();
+			State.ConsumerCheckedAt = Now();
+			State.bConsumerWaitLogged = false;
+		}
 	}
 	UE_LOG(LogSmartTrains, Log, TEXT("Loaded: %d platform settings, %d trains, %d dock maps, %d timed trips, %d timed stays"),
 		mPlatforms.Num(), mTrains.Num(), mDockMaps.Num(), mTrips.Num(), mStays.Num());
@@ -620,11 +631,12 @@ void ASTSubsystem::MonitorTrains()
 			UE_LOG(LogSmartTrains, Verbose, TEXT("%s docked at %s without the dock hook"), *STLayout::Name(Train), *STLayout::Name(Station));
 			BeginDock(State, Station);
 		}
-		else if (!bDocked && State.bWasDocked)
+		else if (!bDocked && State.bWasDocked && !State.bConsumerStanding)
 		{
 			OnUndocked(State, State.DockedStation.Get(), Time - State.DockedAt);
 		}
-		State.bWasDocked = bDocked;
+		// Standing at its consumer between docks, its stop there isn't over.
+		State.bWasDocked = bDocked || State.bConsumerStanding;
 		if (bDocked && mPendingDockMaps.Contains(Train))
 		{
 			LearnDockMap(Train, State.DockedStation.Get());
@@ -712,7 +724,8 @@ void ASTSubsystem::MonitorTrains()
 		}
 		// A managed train with a job drives itself: autopilot off while it isn't held, parked, derailed or driven by a
 		// player is a fault, put right here.
-		if (State.bHasJob && !State.bHeld && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven() && !Train->IsDerailed())
+		if (State.bHasJob && !State.bHeld && !State.bConsumerStanding && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven()
+			&& !Train->IsDerailed())
 		{
 			UE_LOG(LogSmartTrains, Warning, TEXT("AUTOPILOT %s: off on a train with a job (job %d, stop %d); switched back on"), *STLayout::Name(Train), State.Job.Id,
 				State.Job.Leg + 1);

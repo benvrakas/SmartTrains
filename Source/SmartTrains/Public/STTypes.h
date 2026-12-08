@@ -423,10 +423,17 @@ struct SMARTTRAINS_API FSTTrainState
 	FString IdleReason;
 	// Runtime only: without a loop, it drives on to its timetable's next station and stops there, never on the line.
 	bool bStopAtStation = false;
-	// Runtime only: it is docked at its loop's consumer and SmartTrains decides when it leaves (Docs/Architecture.md,
-	// "Leaving the consumer"); where, since when, when it was last checked, and whether its wait was logged.
-	bool bConsumerWait = false;
+	// It stands in its loop's consumer station with its autopilot off between docks (Docs/Architecture.md, "Leaving the
+	// consumer"), where, and the timetable stop it goes on to.
+	UPROPERTY(SaveGame)
+	bool bConsumerStanding = false;
+	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> ConsumerWaitStation = nullptr;
+	UPROPERTY(SaveGame)
+	int32 ConsumerNextStop = INDEX_NONE;
+	// Runtime only: it is at its loop's consumer and SmartTrains decides when it leaves; since when, when it was last
+	// checked, and whether its wait was logged.
+	bool bConsumerWait = false;
 	double ConsumerWaitSince = 0.0;
 	double ConsumerCheckedAt = 0.0;
 	bool bConsumerWaitLogged = false;

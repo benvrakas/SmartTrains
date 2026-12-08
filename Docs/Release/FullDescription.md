@@ -50,8 +50,10 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Loops:** each train serving a consumer runs one loop, over and over: it loads what each supplier of its pattern has,
   then unloads what fits at the consumer, and goes round again. It never waits at a platform for more cargo or room,
   so it doesn't hold up the trains behind it; partly filled cars just mean another round. An emptied train waits at
-  its consumer until its suppliers hold at least half a load for it, instead of driving there for nothing; it leaves
-  at once if another train needs that station. Its timetable repeats by
+  its consumer until its suppliers hold at least half a load for it, instead of driving there for nothing; a full train
+  whose consumer has no room waits there too and docks again as the factory makes room. It waits standing in the
+  station with its autopilot off, not docked, so you can open the train and the platforms; it leaves at once if another
+  train needs that station. Its timetable repeats by
   itself. The Mods menu setting **Wait for full cars** (off by default) makes it wait at suppliers until its cars are
   full and at the consumer until they are empty.
 - **How many trains each consumer gets:** what its factory uses at most, its theoretical rate from the belts and
