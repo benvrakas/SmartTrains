@@ -95,16 +95,20 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		const double* Rate = (Config->Role == ESTRole::Supply ? Rates->Out : Rates->In).Find(First);
 		View.RatePerMinute = Rate ? static_cast<float>(*Rate / (STNames::IsFluid(First) ? 1000.0 : 1.0)) : -1.f;
 	}
-	auto IsPlatformItem = [Config](const UClass* Item)
+	TArray<UClass*> PlatformItems;
+	for (const FSTItemRule& Rule : Config->Items)
 	{
-		return Item && Config->Items.ContainsByPredicate([Item](const FSTItemRule& Rule) { return Rule.Item.Get() == Item; });
-	};
+		if (Rule.Item)
+		{
+			PlatformItems.AddUnique(Rule.Item.Get());
+		}
+	}
 	if (Config->Role == ESTRole::Demand)
 	{
 		View.Loops = Consumer ? Consumer->Trains.Num() : 0;
 		for (const FSTLoopSource& Source : Consumer ? Consumer->Sources : TArray<FSTLoopSource>())
 		{
-			if (!mSuppliers.IsValidIndex(Source.Supplier) || !IsPlatformItem(Source.Item.Get()))
+			if (!mSuppliers.IsValidIndex(Source.Supplier) || !PlatformItems.Contains(Source.Item.Get()))
 			{
 				continue;
 			}
@@ -119,36 +123,13 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	}
 	else if (Config->Role == ESTRole::Supply)
 	{
-		for (const FSTConsumer& Each : mConsumers)
+		View.Links = FindLoopsTaking(Identifier, &PlatformItems);
+		TSet<FString> Consumers;
+		for (const FSTSourceView& Link : View.Links)
 		{
-			bool bTakes = false;
-			for (const FSTLoopSource& Source : Each.Sources)
-			{
-				if (!mSuppliers.IsValidIndex(Source.Supplier) || mSuppliers[Source.Supplier].Station.Get() != Identifier || !IsPlatformItem(Source.Item.Get()))
-				{
-					continue;
-				}
-				bTakes = true;
-				FSTSourceView& Link = View.Links.AddDefaulted_GetRef();
-				Link.Station = STLayout::Name(Each.Station.Get());
-				Link.Item = Source.Item.Get();
-				Link.Seconds = EstimateTravelSeconds(Identifier, Each.Station.Get());
-				Link.Taken = static_cast<float>(Source.Taken);
-				Link.Trains = Each.Trains.Num();
-				Link.AtDepot = Each.AtDepot;
-				for (const FSTLoopSlot& EachSlot : Each.Slots)
-				{
-					const int32 ItemIndex = EachSlot.Items.IndexOfByKey(Source.Item);
-					if (ItemIndex != INDEX_NONE && EachSlot.ItemRates.IsValidIndex(ItemIndex) && EachSlot.ItemRates[ItemIndex] > 0.0)
-					{
-						Link.Rate = static_cast<float>(EachSlot.ItemRates[ItemIndex]);
-						break;
-					}
-				}
-			}
-			View.Loops += bTakes ? 1 : 0;
+			Consumers.Add(Link.Station);
 		}
-		View.Links.Sort([](const FSTSourceView& A, const FSTSourceView& B) { return A.Taken > B.Taken; });
+		View.Loops = Consumers.Num();
 	}
 	if (Config->Role == ESTRole::Demand)
 	{
@@ -165,27 +146,7 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 			}
 		}
 	}
-	for (const FSTTrainState& State : mTrains)
-	{
-		if (!State.bManaged || !State.bHasJob || !State.Job.Legs.IsValidIndex(State.Job.Leg) || State.Job.Legs[State.Job.Leg].Station != Identifier)
-		{
-			continue;
-		}
-		for (const FSTCarWork& Work : State.Job.Legs[State.Job.Leg].Work)
-		{
-			if (Work.Platform == Platform)
-			{
-				View.Lines.Add(FString::Printf(TEXT("Next: %s, %s %s %s"), *STLayout::Name(State.Train), *STLayout::DescribeVehicle(State.Train, Work.Car),
-					Work.bLoad ? TEXT("loads") : TEXT("unloads"), *STNames::Item(Work.Item)));
-				const float Seconds = SecondsToStop(State);
-				if (View.NextTrain.IsEmpty() || (Seconds >= 0.f && (View.NextSeconds < 0.f || Seconds < View.NextSeconds)))
-				{
-					View.NextTrain = STLayout::Name(State.Train);
-					View.NextSeconds = Seconds;
-				}
-			}
-		}
-	}
+	View.Arrivals = FindArrivals(Identifier, Platform);
 	if (const TArray<FString>* History = Identifier ? mHistory.Find(const_cast<AFGTrainStationIdentifier*>(Identifier)) : nullptr)
 	{
 		for (const FString& Line : *History)
@@ -325,6 +286,8 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			Each.Taken = static_cast<float>(Source.Taken);
 		}
 	}
+	View.Loops = FindLoopsTaking(Station, nullptr);
+	View.Arrivals = FindArrivals(Station, nullptr);
 	for (const FSTSupplier& Supplier : mSuppliers)
 	{
 		if (Supplier.Station.Get() == Station)

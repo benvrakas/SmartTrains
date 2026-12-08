@@ -552,4 +552,122 @@ void USTPanel::SetLines(UTextBlock* Text, const TArray<FString>& Lines)
 	Text->SetVisibility(Lines.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
+FString USTPanel::DescribeWhen(const FSTArrivalView& Arrival)
+{
+	return STStyle::ArrivalWhen(Arrival.Seconds, Arrival.After);
+}
+
+TArray<FString> USTPanel::DescribeNextTrains(const TArray<FSTArrivalView>& Arrivals)
+{
+	TArray<FString> Lines;
+	const FSTArrivalView* Docked = Arrivals.FindByPredicate([](const FSTArrivalView& Each) { return Each.Seconds == 0.f; });
+	const FSTArrivalView* Next = Arrivals.FindByPredicate([](const FSTArrivalView& Each) { return Each.Seconds != 0.f; });
+	if (Docked)
+	{
+		Lines.Add(FString::Printf(TEXT("Docked now: %s"), *Docked->Train));
+	}
+	if (Next)
+	{
+		Lines.Add(FString::Printf(TEXT("Next train: %s, %s"), *Next->Train, *DescribeWhen(*Next)));
+	}
+	if (Lines.Num() == 0)
+	{
+		Lines.Add(TEXT("No train is due here."));
+	}
+	return Lines;
+}
+
+void USTPanel::FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key)
+{
+	const int32 Shown = FMath::Min(Arrivals.Num(), Max);
+	FString NewKey = FString::Printf(TEXT("%d;"), Arrivals.Num());
+	for (int32 Index = 0; Index < Shown; ++Index)
+	{
+		const FSTArrivalView& Arrival = Arrivals[Index];
+		NewKey += Arrival.Train + TEXT("|") + DescribeWhen(Arrival) + TEXT("|") + Arrival.Doing + TEXT(";");
+	}
+	if (NewKey == Key)
+	{
+		return;
+	}
+	Key = NewKey;
+	Box->ClearChildren();
+	for (int32 Index = 0; Index < Shown; ++Index)
+	{
+		const FSTArrivalView& Arrival = Arrivals[Index];
+		UVerticalBox* Row = MakeCard(Box, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
+		UHorizontalBox* Line = MakeHBox(Row);
+		UTextBlock* Name = MakeTinted(Line, FText::FromString(Arrival.Train), 10, STStyle::Text, true, true);
+		SetFill(Name);
+		SetVAlignCenter(Name);
+		UTextBlock* When = MakeTinted(Line, FText::FromString(DescribeWhen(Arrival)), 9, Arrival.Seconds == 0.f ? STStyle::Good : STStyle::Muted, Arrival.Seconds == 0.f, false,
+			FMargin(6.f, 0.f, 0.f, 0.f));
+		SetVAlignCenter(When);
+		MakeTinted(Row, FText::FromString(Arrival.Doing), 9, STStyle::Muted, false, true, FMargin(0.f, 1.f, 0.f, 0.f));
+	}
+	if (Arrivals.Num() > Shown)
+	{
+		MakeTinted(Box, FText::FromString(FString::Printf(TEXT("and %d more"), Arrivals.Num() - Shown)), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+	}
+}
+
+void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Links, bool bLoops, FString& Key)
+{
+	FString NewKey = bLoops ? TEXT("l") : TEXT("s");
+	for (const FSTSourceView& Link : Links)
+	{
+		NewKey += Link.Station + GetNameSafe(Link.Item.Get()) + FString::Printf(TEXT("%.0f:%.2f:%.2f:%d:%d;"), Link.Seconds, Link.Rate, Link.Taken, Link.Trains, Link.AtDepot);
+	}
+	if (NewKey == Key)
+	{
+		return;
+	}
+	Key = NewKey;
+	Box->ClearChildren();
+	for (const FSTSourceView& Link : Links)
+	{
+		UVerticalBox* Row = MakeCard(Box, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
+		UHorizontalBox* Line = MakeHBox(Row);
+		SetIcon(MakeIcon(Line, 20.f), Link.Item.Get());
+		UTextBlock* Name = MakeTinted(Line, FText::FromString(Link.Station), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
+		SetFill(Name);
+		SetVAlignCenter(Name);
+		FString Right;
+		if (bLoops)
+		{
+			Right = FString::Printf(TEXT("%d %s"), Link.Trains, Link.Trains == 1 ? TEXT("train") : TEXT("trains"));
+			if (Link.AtDepot > 0)
+			{
+				Right += FString::Printf(TEXT(", %d at a depot"), Link.AtDepot);
+			}
+		}
+		else
+		{
+			Right = Link.Seconds >= 0.f ? FString::Printf(TEXT("%s away"), *STStyle::Duration(Link.Seconds)) : FString();
+		}
+		UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
+		SetVAlignCenter(Side);
+		FString Detail;
+		if (bLoops)
+		{
+			Detail = FString::Printf(TEXT("%s: takes %.2f car loads/min from here"), *STNames::Item(Link.Item.Get()), Link.Taken);
+			if (Link.Rate > 0.f)
+			{
+				Detail += FString::Printf(TEXT(", uses at most %.2f"), Link.Rate);
+			}
+			if (Link.Seconds >= 0.f)
+			{
+				Detail += FString::Printf(TEXT("; %s away"), *STStyle::Duration(Link.Seconds));
+			}
+		}
+		else
+		{
+			Detail = Link.Rate >= 0.f
+				? FString::Printf(TEXT("%s: the loop takes %.2f car loads/min of the %.2f made there"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate)
+				: FString::Printf(TEXT("%s: the loop takes %.2f car loads/min"), *STNames::Item(Link.Item.Get()), Link.Taken);
+		}
+		MakeTinted(Row, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(26.f, 1.f, 0.f, 0.f));
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

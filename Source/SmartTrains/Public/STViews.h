@@ -105,6 +105,28 @@ struct SMARTTRAINS_API FSTSourceView
 	int32 AtDepot = 0;
 };
 
+// A train due at a station or platform: docked there now, on its way, or due after other stops of its job.
+USTRUCT()
+struct SMARTTRAINS_API FSTArrivalView
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Train;
+
+	// Until it docks here: 0 docked now, -1 not known (it stops at After first and how long isn't known). [s]
+	UPROPERTY()
+	float Seconds = -1.f;
+
+	// The station it stops at before this one, empty when it is docked here or on its way here.
+	UPROPERTY()
+	FString After;
+
+	// What it does here: "loads Silica", "unloads Coal, Iron Ore".
+	UPROPERTY()
+	FString Doing;
+};
+
 // What the server sends a player's menu about one platform (Docs/Architecture.md, "UI").
 USTRUCT()
 struct SMARTTRAINS_API FSTPlatformView
@@ -157,12 +179,9 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	TArray<FSTSourceView> Links;
 
-	// The next train to work here, empty if none, and its arrival, -1 if not known (0 docked). [s]
+	// Trains due to load or unload at this platform: docked first, then soonest first, those with no time last.
 	UPROPERTY()
-	FString NextTrain;
-
-	UPROPERTY()
-	float NextSeconds = -1.f;
+	TArray<FSTArrivalView> Arrivals;
 
 	// Last edit number of this player the server had applied when it made the view.
 	UPROPERTY()
@@ -330,6 +349,14 @@ struct SMARTTRAINS_API FSTStationView
 
 	UPROPERTY()
 	TArray<FSTSourceView> Supplies;
+
+	// A supplier: each loop taking one of its items (as FSTPlatformView::Links for a supply platform).
+	UPROPERTY()
+	TArray<FSTSourceView> Loops;
+
+	// Trains due to load or unload at any of its platforms, as FSTPlatformView::Arrivals.
+	UPROPERTY()
+	TArray<FSTArrivalView> Arrivals;
 
 	UPROPERTY()
 	int32 AppliedEdit = 0;

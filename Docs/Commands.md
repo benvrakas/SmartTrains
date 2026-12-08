@@ -19,7 +19,7 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 
 ## Platforms (look at a freight or fluid platform)
 
-- `/st platform`: shows the platform's role, its items with stock and traced rate, the next train and recent stops.
+- `/st platform`: shows the platform's role, its items with stock and traced rate, the trains due there, the loops taking from it (supply) or its suppliers (demand), and recent stops.
 - `/st platform supply Iron Plate`: picked up by managed trains. Several items: `supply Iron Plate, Screw`.
 - `/st platform demand Coal`: managed trains deliver it here. Several items make an item group: the car beside the
   platform carries one of them.

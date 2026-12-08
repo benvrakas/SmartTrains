@@ -158,9 +158,9 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	UVerticalBox* B = MakeVBox(Stats, FMargin(4.f, 0.f, 0.f, 0.f));
 	SetFill(B);
 	mStatLoops = MakeStat(B, LOCTEXT("PlatformLoops", "loops"));
+	mNext = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Text, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
 	mLinksLabel = MakeLabel(mMain, LOCTEXT("LinksLabel", "Loops taking from here"));
 	mLinks = MakeVBox(mMain);
-	mNext = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Text, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
 	mLines = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 	mEditedBy = MakeTinted(mMain, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
@@ -260,14 +260,15 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 	mStatRate.Value->GetParent()->GetParent()->SetVisibility(bWorks ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mStatLoops.Value->GetParent()->GetParent()->SetVisibility(bWorks ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	RefreshLinks(*View, bWorks);
-	mNext->SetText(View->NextTrain.IsEmpty() ? FText::GetEmpty() : FText::FromString(View->NextSeconds == 0.f ? FString::Printf(TEXT("Docked now: %s"), *View->NextTrain)
-		: FString::Printf(TEXT("Next train: %s%s"), *View->NextTrain, View->NextSeconds > 0.f ? *FString::Printf(TEXT(" in %s"), *STStyle::Duration(View->NextSeconds)) : TEXT(""))));
-	mNext->SetVisibility(View->NextTrain.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	// The train docked here and the next one due, for any role trains come to (Sink included).
+	const bool bNext = bWorks || View->Arrivals.Num() > 0;
+	SetLines(mNext, DescribeNextTrains(View->Arrivals));
+	mNext->SetVisibility(bNext ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	// Only the reason a consumer gets no train (its problem), not the history.
 	TArray<FString> Notes;
 	for (const FString& Line : View->Lines)
 	{
-		if (!Line.StartsWith(TEXT("Recent: ")) && !Line.StartsWith(TEXT("Next: ")) && !Line.StartsWith(TEXT("Its station's loop")))
+		if (!Line.StartsWith(TEXT("Recent: ")) && !Line.StartsWith(TEXT("Its station's loop")))
 		{
 			Notes.Add(Line);
 		}
@@ -282,60 +283,7 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 void USTPlatformPanel::RefreshLinks(const FSTPlatformView& View, bool bWorks)
 {
 	const bool bSupply = View.Role == ESTRole::Supply;
-	FString Key = bSupply ? TEXT("s") : TEXT("d");
-	for (const FSTSourceView& Link : View.Links)
-	{
-		Key += Link.Station + GetNameSafe(Link.Item.Get()) + FString::Printf(TEXT("%.0f:%.2f:%.2f:%d:%d;"), Link.Seconds, Link.Rate, Link.Taken, Link.Trains, Link.AtDepot);
-	}
-	if (Key != mLinksKey)
-	{
-		mLinksKey = Key;
-		mLinks->ClearChildren();
-		for (const FSTSourceView& Link : View.Links)
-		{
-			UVerticalBox* Row = MakeCard(mLinks, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
-			UHorizontalBox* Line = MakeHBox(Row);
-			SetIcon(MakeIcon(Line, 20.f), Link.Item.Get());
-			UTextBlock* Name = MakeTinted(Line, FText::FromString(Link.Station), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
-			SetFill(Name);
-			SetVAlignCenter(Name);
-			FString Right;
-			if (Link.Trains >= 0)
-			{
-				Right = FString::Printf(TEXT("%d %s"), Link.Trains, Link.Trains == 1 ? TEXT("train") : TEXT("trains"));
-				if (Link.AtDepot > 0)
-				{
-					Right += FString::Printf(TEXT(", %d at a depot"), Link.AtDepot);
-				}
-			}
-			else if (Link.Seconds >= 0.f)
-			{
-				Right = FString::Printf(TEXT("%s away"), *STStyle::Duration(Link.Seconds));
-			}
-			UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
-			SetVAlignCenter(Side);
-			FString Detail;
-			if (bSupply)
-			{
-				Detail = FString::Printf(TEXT("%s: takes %.2f car loads/min from this station"), *STNames::Item(Link.Item.Get()), Link.Taken);
-				if (Link.Rate > 0.f)
-				{
-					Detail += FString::Printf(TEXT(", uses at most %.2f"), Link.Rate);
-				}
-				if (Link.Seconds >= 0.f)
-				{
-					Detail += FString::Printf(TEXT("; %s away"), *STStyle::Duration(Link.Seconds));
-				}
-			}
-			else
-			{
-				Detail = Link.Rate >= 0.f
-					? FString::Printf(TEXT("%s: the loop takes %.2f car loads/min of the %.2f it makes"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate)
-					: FString::Printf(TEXT("%s: the loop takes %.2f car loads/min"), *STNames::Item(Link.Item.Get()), Link.Taken);
-			}
-			MakeTinted(Row, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(26.f, 1.f, 0.f, 0.f));
-		}
-	}
+	FillLinkCards(mLinks, View.Links, bSupply, mLinksKey);
 	mLinksLabel->SetText(FText::FromString((bSupply ? FString(TEXT("Loops taking from here")) : FString(TEXT("Supplied from"))).ToUpper()));
 	const bool bShow = bWorks && View.Links.Num() > 0;
 	mLinksLabel->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);

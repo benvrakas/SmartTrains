@@ -68,6 +68,19 @@ namespace STStyle
 		const int32 Minutes = FMath::RoundToInt(Seconds / 60.0);
 		return Minutes < 60 ? FString::Printf(TEXT("%d min"), Minutes) : FString::Printf(TEXT("%d h %d min"), Minutes / 60, Minutes % 60);
 	}
+
+	FString ArrivalWhen(float Seconds, const FString& After)
+	{
+		if (Seconds == 0.f)
+		{
+			return TEXT("docked now");
+		}
+		if (Seconds > 0.f)
+		{
+			return FString::Printf(TEXT("in %s"), *Duration(Seconds));
+		}
+		return After.IsEmpty() ? FString(TEXT("on its way")) : FString::Printf(TEXT("after its stop at %s"), *After);
+	}
 }
 
 int32 USTLogo::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,

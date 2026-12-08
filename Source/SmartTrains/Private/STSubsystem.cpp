@@ -19,6 +19,7 @@
 #include "STLayout.h"
 #include "STTrace.h"
 #include "STTravel.h"
+#include "UI/STStyle.h"
 #include "HAL/IConsoleManager.h"
 #include "RailroadNavigation.h"
 #include "Subsystem/SubsystemActorManager.h"
@@ -1582,6 +1583,16 @@ TArray<FString> ASTSubsystem::DescribePlatform(const AFGBuildableTrainPlatformCa
 	for (int32 Index = 0; Index < View.Items.Num() && Index < View.ItemLines.Num(); ++Index)
 	{
 		Lines.Add(FString::Printf(TEXT("  %s: %s"), *STNames::Item(View.Items[Index].Item), *View.ItemLines[Index]));
+	}
+	for (const FSTArrivalView& Arrival : View.Arrivals)
+	{
+		Lines.Add(FString::Printf(TEXT("  Due: %s, %s: %s"), *Arrival.Train, *STStyle::ArrivalWhen(Arrival.Seconds, Arrival.After), *Arrival.Doing));
+	}
+	for (const FSTSourceView& Link : View.Links)
+	{
+		Lines.Add(View.Role == ESTRole::Supply
+			? FString::Printf(TEXT("  Loop of %s: %d trains, takes %.2f car loads/min of %s from here"), *Link.Station, Link.Trains, Link.Taken, *STNames::Item(Link.Item.Get()))
+			: FString::Printf(TEXT("  Supplied from %s: the loop takes %.2f car loads/min of %s"), *Link.Station, Link.Taken, *STNames::Item(Link.Item.Get())));
 	}
 	for (const FString& Line : View.Lines)
 	{

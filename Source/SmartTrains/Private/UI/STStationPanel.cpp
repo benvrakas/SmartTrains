@@ -44,6 +44,8 @@ namespace
 	constexpr float BarButtonMaxWidth = 120.f;
 	// How long the Autodetect all button shows its result. [s]
 	constexpr double BarResultSeconds = 8.0;
+	// Most due trains the station panel lists.
+	constexpr int32 MaxArrivals = 6;
 }
 
 void USTStationPanel::BuildContent(UVerticalBox* Root)
@@ -58,6 +60,9 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	mSink = MakeButton(Root, LOCTEXT("SinkStationMake", "Make it a Sink station"), [this]() { ClickSink(); }, FMargin(0.f, 6.f, 0.f, 0.f));
 	mSinkHint = MakeTinted(Root, LOCTEXT("SinkStationHint", "Cargo trains no longer need (left over after switching loops, any item or fluid) is deleted here as they dock and counts for AWESOME Sink points. Nothing needs to be connected."),
 		10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
+	mArrivalsLabel = MakeLabel(Root, LOCTEXT("ArrivalsLabel", "Trains due"));
+	mArrivals = MakeVBox(Root);
+	mNoArrivals = MakeTinted(Root, LOCTEXT("NoArrivals", "No train is due here."), 10, STStyle::Muted);
 
 	mConsumer = MakeCard(Root, STStyle::Header, FMargin(10.f, 8.f), FMargin(0.f, 8.f, 0.f, 0.f));
 	UHorizontalBox* Top = MakeHBox(mConsumer);
@@ -110,8 +115,12 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	}
 	mPriorityHint = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
-	mSourcesLabel = MakeLabel(Root, LOCTEXT("SuppliedFrom", "Supplied from"));
+	mSuppliedLabel = MakeLabel(Root, LOCTEXT("SuppliedFrom", "Supplied from"));
+	mSupplied = MakeVBox(Root);
+	mSourcesLabel = MakeLabel(Root, LOCTEXT("Offers", "Offers"));
 	mSources = MakeVBox(Root);
+	mLoopsLabel = MakeLabel(Root, LOCTEXT("LoopsTaking", "Loops taking from here"));
+	mLoops = MakeVBox(Root);
 }
 
 AFGTrainStationIdentifier* USTStationPanel::GetStation() const
@@ -130,6 +139,26 @@ bool USTStationPanel::OnShown()
 	// The game reuses menu widgets: the priority shown is the next readout's.
 	mPriority = ESTPriority::Medium;
 	bSinkArmed = false;
+	// Nor the trains and loops of the station shown before (the set-up bar has none of these lists).
+	for (UVerticalBox* List : {mArrivals.Get(), mSupplied.Get(), mSources.Get(), mLoops.Get()})
+	{
+		if (List)
+		{
+			List->ClearChildren();
+			List->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	for (UTextBlock* Text : {mArrivalsLabel.Get(), mNoArrivals.Get(), mSuppliedLabel.Get(), mSourcesLabel.Get(), mLoopsLabel.Get()})
+	{
+		if (Text)
+		{
+			Text->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	mArrivalsKey.Reset();
+	mSuppliedKey.Reset();
+	mSourcesKey.Reset();
+	mLoopsKey.Reset();
 	return true;
 }
 
@@ -344,36 +373,52 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 			: LOCTEXT("PriorityMedium", "Shares the trains High loops leave with the other Medium loops, by need."));
 	}
 
-	// Its suppliers (a consumer) or what it offers (a supplier).
-	const TArray<FSTSourceView>& Sources = View->bConsumer ? View->Suppliers : View->Supplies;
-	FString SourcesKey = View->bConsumer ? TEXT("c") : TEXT("s");
-	for (const FSTSourceView& Source : Sources)
+	// Trains due here, for every station SmartTrains sends trains to.
+	const bool bUsed = View->bConsumer || View->Supplies.Num() > 0 || bAllSink || View->Arrivals.Num() > 0;
+	FillArrivalCards(mArrivals, View->Arrivals, MaxArrivals, mArrivalsKey);
+	mArrivalsLabel->SetVisibility(bUsed ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mArrivals->SetVisibility(bUsed && View->Arrivals.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mNoArrivals->SetVisibility(bUsed && View->Arrivals.Num() == 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+
+	// A consumer's suppliers, as on its demand platforms.
+	FillLinkCards(mSupplied, View->Suppliers, false, mSuppliedKey);
+	const bool bSupplied = View->bConsumer && View->Suppliers.Num() > 0;
+	mSuppliedLabel->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mSupplied->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+
+	// What a supplier offers, item by item.
+	FString SourcesKey;
+	for (const FSTSourceView& Source : View->Supplies)
 	{
-		SourcesKey += Source.Station + GetNameSafe(Source.Item.Get()) + FString::Printf(TEXT("%.0f:%.2f:%.2f;"), Source.Seconds, Source.Rate, Source.Taken);
+		SourcesKey += GetNameSafe(Source.Item.Get()) + FString::Printf(TEXT("%.2f:%.2f;"), Source.Rate, Source.Taken);
 	}
 	if (SourcesKey != mSourcesKey)
 	{
 		mSourcesKey = SourcesKey;
 		mSources->ClearChildren();
-		for (const FSTSourceView& Source : Sources)
+		for (const FSTSourceView& Source : View->Supplies)
 		{
 			UVerticalBox* Row = MakeCard(mSources, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
 			UHorizontalBox* Line = MakeHBox(Row);
 			SetIcon(MakeIcon(Line, 20.f), Source.Item.Get());
-			UTextBlock* Name = MakeTinted(Line, FText::FromString(View->bConsumer ? Source.Station : STNames::Item(Source.Item)), 10, STStyle::Text, false, true,
-				FMargin(6.f, 0.f, 0.f, 0.f));
+			UTextBlock* Name = MakeTinted(Line, FText::FromString(STNames::Item(Source.Item)), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
 			SetFill(Name);
 			SetVAlignCenter(Name);
-			const FString Right = View->bConsumer ? STStyle::Duration(Source.Seconds)
-				: Source.Rate >= 0.f ? FString::Printf(TEXT("loops take %.2f of %.2f"), Source.Taken, Source.Rate) : FString::Printf(TEXT("loops take %.2f"), Source.Taken);
+			const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f, loops take %.2f"), Source.Rate, Source.Taken)
+				: FString::Printf(TEXT("loops take %.2f"), Source.Taken);
 			UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
 			SetVAlignCenter(Side);
 		}
 	}
-	mSourcesLabel->SetText(FText::FromString((View->bConsumer ? FString(TEXT("Supplied from")) : FString(TEXT("Offers"))).ToUpper()));
-	const bool bSources = Sources.Num() > 0;
-	mSourcesLabel->SetVisibility(bSources ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	mSources->SetVisibility(bSources ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	const bool bOffers = View->Supplies.Num() > 0;
+	mSourcesLabel->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mSources->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+
+	// The loops taking from a supplier, as on its supply platforms.
+	FillLinkCards(mLoops, View->Loops, true, mLoopsKey);
+	const bool bLoops = View->Loops.Num() > 0;
+	mLoopsLabel->SetVisibility(bLoops ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mLoops->SetVisibility(bLoops ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void USTStationSetupBar::BuildContent(UVerticalBox* Root)

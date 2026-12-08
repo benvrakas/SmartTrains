@@ -157,6 +157,15 @@ public:
 	void FillTrainLayout(const FSTTrainState* State, FSTTrainView& View) const;
 	// Seconds until State's train gets to its current stop: 0 docked there, -1 if not known.
 	float SecondsToStop(const FSTTrainState& State) const;
+	// Seconds until State's train docks for its job's leg Leg: 0 docked there, -1 if not known. OutAfter: the stop it makes
+	// first, empty when Leg is its current stop.
+	float SecondsToLeg(const FSTTrainState& State, int32 Leg, FString& OutAfter) const;
+	// Trains whose jobs load or unload at Station (only at Platform, when given), each at its next visit there; docked
+	// first, then soonest first, those with no time last.
+	TArray<FSTArrivalView> FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
+	// The loops taking Items from Station, one row per loop and item, most taken first (FSTPlatformView::Links). Null
+	// Items: any item.
+	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
 	FSTStationView MakeStationView(const AFGTrainStationIdentifier* Station, int32 AppliedEdit) const;
 
 	//~ Readouts for chat and the migration report.

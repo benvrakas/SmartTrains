@@ -254,11 +254,10 @@ void USTPlatformLauncher::Refresh(USTRemoteCallObject* RCO)
 	mLoops.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("LauncherLoopsSupply", "loops take from here") : LOCTEXT("LauncherLoopsDemand", "trains on its loop"));
 	ShowItems(View->Role == ESTRole::Off || View->Role == ESTRole::Sink ? TArray<FSTItemRule>() : View->Items);
 	mPaste->SetIsEnabled(RCO->HasClipboard(View->bFluid));
-	// One line: the next train here.
-	const FString Next = View->NextTrain.IsEmpty() ? FString() : View->NextSeconds == 0.f ? FString::Printf(TEXT("Docked now: %s"), *View->NextTrain)
-		: FString::Printf(TEXT("Next: %s%s"), *View->NextTrain, View->NextSeconds > 0.f ? *FString::Printf(TEXT(" in %s"), *STStyle::Duration(View->NextSeconds)) : TEXT(""));
-	mStatus->SetText(FText::FromString(Next));
-	mStatus->SetVisibility(Next.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	// The train docked here and the next one due, as in the settings window.
+	const bool bNext = bWorks || View->Arrivals.Num() > 0;
+	SetLines(mStatus, DescribeNextTrains(View->Arrivals));
+	mStatus->SetVisibility(bNext ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void USTPlatformLauncher::ShowItems(const TArray<FSTItemRule>& Items)

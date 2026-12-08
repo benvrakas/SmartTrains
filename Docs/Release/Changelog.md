@@ -2,10 +2,17 @@
 
 ## 0.66.0 (beta)
 
-- **Platform settings list the loops behind the number.** A supply platform now shows every loop taking its items
-  from the station: the consumer, how many trains its loop has (and how many wait at a depot), how many car loads a
-  minute it takes from this station, the most its factory uses, and how far away it is. A demand platform lists where
-  its items come from: each supplier, how far away it is, and how much the loop takes of what it makes.
+- **When the next train comes.** The platform menu, its settings window and the station menu's SmartTrains tab now
+  show the train docked there and the next one due, with how long until it arrives. A supply platform shows the next
+  train that loads at that platform, so platforms of one station can differ when different loops use them. A train
+  due after other stops counts those stops' travel and usual stays; one that first goes back to its consumer, where
+  it may wait for supply, is shown as "after its stop at" that station. The station tab lists up to six due trains
+  with what each loads or unloads there.
+- **The loops behind the numbers.** A supply platform, and the station tab of any supplier, now list every loop
+  taking from the station: the consumer, how many trains its loop has (and how many wait at a depot), how many car
+  loads a minute it takes from here, the most its factory uses, and how far away it is. A demand platform lists where
+  its items come from, in the same cards as the station's "Supplied from". A station that both consumes and supplies
+  shows both.
 - **The rename button says it needs a second click.** After the first click it reads "Click again: rename to ...",
   like Autodetect all platforms beside it.
 

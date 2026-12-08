@@ -119,6 +119,17 @@ protected:
 	static void SetFill(UWidget* Child, float Fill = 1.f);
 	static void SetVAlignCenter(UWidget* Child);
 
+	//~ Shared readouts of the station and platform views (UI/STPanel.cpp), so every menu says them the same way.
+	// When a due train gets here: "docked now", "in 4 min", "after its stop at X", "on its way".
+	static FString DescribeWhen(const struct FSTArrivalView& Arrival);
+	// One line each for the train docked here and the next one due: "Docked now: X", "Next train: Y, in 4 min".
+	static TArray<FString> DescribeNextTrains(const TArray<FSTArrivalView>& Arrivals);
+	// Fills Box with a card per due train (at most Max), rebuilding only when the rows changed since Key.
+	void FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key);
+	// Fills Box with a card per link: bLoops, loops taking from a supplier (consumer, trains, take); else a consumer's
+	// suppliers (travel time, take of what they make). Rebuilt only when the rows changed since Key.
+	void FillLinkCards(UVerticalBox* Box, const TArray<struct FSTSourceView>& Links, bool bLoops, FString& Key);
+
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	// Shows the server's last message for a few seconds, red if it is an error.

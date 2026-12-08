@@ -650,11 +650,21 @@ second after it opens, to check that.
   take). Sinks have no item list. The item picker lists the items on the platform first, then every item that
   available recipes make plus raw resources, of the platform's form. Copy / Paste use the player's SmartTrains
   clipboard (below), and under them "Copy to the station's other platforms" gives every platform of its kind in the
-  station these settings once; all three carry role and items. Under the two numbers (most rate, loops) it lists
-  `FSTPlatformView::Links`, one card each: for Supply every consumer loop taking one of its items from its station
-  (trains, depot trains, what that loop takes from the station, the consumer's most use, travel time); for Demand
-  every supplier of its items to its station's loop (travel time, what the loop takes of what it makes). The take is
-  per station and item (`FSTLoopSource::Taken`), so two supply platforms of one item at a station show the same.
+  station these settings once; all three carry role and items. Under the two numbers (most rate, loops) come the
+  train docked there and the next one due, then `FSTPlatformView::Links`, one card each: for Supply every consumer
+  loop taking one of its items from its station (`FindLoopsTaking`: trains, depot trains, what that loop takes from
+  the station, the consumer's most use, travel time); for Demand every supplier of its items to its station's loop
+  (travel time, what the loop takes of what it makes). The take is per station and item (`FSTLoopSource::Taken`), so
+  two supply platforms of one item at a station show the same.
+- **Trains due** (`FindArrivals`, `SecondsToLeg`). Every managed train whose job loads or unloads at the station (at
+  the platform, for a platform view) counts once, at its next visit there: a loop's legs wrap round, other jobs end
+  with their last leg. The time is what is left of its current stay (or its way to its current stop and that whole
+  stay), then each further leg's travel (`EstimateTravelSeconds`) and stay (`EstimateStaySeconds`). A loop's consumer
+  on the way, the current stop included, ends the estimate: the train may wait there for its suppliers' stock
+  ("Leaving the consumer"), so it shows "after its stop at" the consumer instead of a time that would be wrong. Depot
+  and held trains have no time either. Sorted docked, then soonest, then untimed by stops away. One set of texts and
+  cards serves every menu (`USTPanel::DescribeWhen`, `DescribeNextTrains`, `FillArrivalCards`, `FillLinkCards`):
+  the launcher and the settings window show the docked and next train as lines, the station tab up to six cards.
 - **Clipboard** (`STClipboardHooks.cpp`). Each player has two slots on the server, freight and fluid
   (`USTRemoteCallObject::mFreightClipboard` / `mFluidClipboard`), as the game keeps one clipboard entry per building
   kind. The panel's Copy / Paste and the game's copy/paste-settings both use them: SML hooks after

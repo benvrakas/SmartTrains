@@ -35,6 +35,9 @@ namespace STStyle
 
 	// "45 s", "3 min", "1 h 10 min"; "-" below 0.
 	FString Duration(double Seconds);
+
+	// When a due train (FSTArrivalView) gets here: "docked now", "in 4 min", "after its stop at X", "on its way".
+	FString ArrivalWhen(float Seconds, const FString& After);
 }
 
 // The SmartTrains mark: a hexagon round a locomotive front, drawn at whatever size its slot gives it.

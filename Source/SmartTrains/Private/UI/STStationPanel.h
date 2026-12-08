@@ -81,15 +81,43 @@ protected:
 	// Edit number of the last priority click; older readouts don't undo it.
 	int32 mPriorityEdit = 0;
 
+	// Trains due here (FillArrivalCards), or a line saying none is.
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mArrivalsLabel;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mArrivals;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mNoArrivals;
+
+	// A consumer's suppliers (FillLinkCards).
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mSuppliedLabel;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mSupplied;
+
+	// What a supplier offers, item by item.
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mSourcesLabel;
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mSources;
 
-	// What the strip and the source rows were built for.
+	// The loops taking from a supplier (FillLinkCards).
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mLoopsLabel;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mLoops;
+
+	// What the strip and each list were built for.
 	FString mStripKey;
 	FString mSourcesKey;
+	FString mArrivalsKey;
+	FString mSuppliedKey;
+	FString mLoopsKey;
 
 	UPROPERTY()
 	TObjectPtr<USTButton> mRename;

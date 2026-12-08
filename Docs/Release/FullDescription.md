@@ -11,8 +11,9 @@ gets follows how much it needs compared with the rest of your network. You don't
 
 ### How it works
 
-- **Platforms:** open a freight or fluid platform: the SmartTrains panel beside it shows its role, items, rate and the
-  next train; **Settings** opens the editor.
+- **Platforms:** open a freight or fluid platform: the SmartTrains panel beside it shows its role, items, rate, the
+  train docked there and the next one due, with when it arrives; **Settings** opens the editor, which also lists the
+  loops taking from a supply platform and where a demand platform's items come from.
   - **Supply:** managed trains pick items up here.
   - **Demand:** managed trains deliver here. Several items on one platform make an item group: the car beside it
     carries one of them.
@@ -29,7 +30,8 @@ gets follows how much it needs compared with the rest of your network. You don't
   **Rename station from its factory** names it from what the factory makes, its map area, a number and its most per
   minute, e.g. "Grass Fields Modular Frame Out 1 (288)". Each shows what it would do first; click again to do it.
   `/st setup all` does every station; the name format and words are yours (`/st setup format`, `/st setup words`).
-- **Station menu:** its **SmartTrains** tab shows the station's platforms, its loop and its suppliers.
+- **Station menu:** its **SmartTrains** tab shows the station's platforms, the trains due there and what each loads
+  or unloads, its loop and its suppliers, and the loops taking from it.
 - **Priority:** a consumer station's SmartTrains tab has **Low**, **Medium** and **High**, for when there aren't enough trains
   for every factory: High takes trains from other loops until it has enough for its factory's full input, Low waits
   until every Medium and High loop has.
