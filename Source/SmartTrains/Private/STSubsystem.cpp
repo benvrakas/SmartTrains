@@ -48,6 +48,9 @@ namespace
 	constexpr int32 TripRecentCount = 8;
 	// A self-driving error is logged once it has lasted this long; shorter ones are the game re-routing. [s]
 	constexpr double SelfDrivingErrorLogSeconds = 5.0;
+	// A loop train standing this slowly in the station it left counts as about to leave it (Docs/Architecture.md,
+	// "One line"). [cm/s]
+	constexpr float LineStandSpeed = 50.f;
 	// How often the loops are checked (CheckLoops). [s]
 	constexpr float LoopCheckSeconds = 5.f;
 
@@ -206,6 +209,13 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 			State.ConsumerWaitSince = Now();
 			State.ConsumerCheckedAt = Now();
 			State.bConsumerWaitLogged = false;
+		}
+		// Saved waiting on one line for a free station: the wait carries on.
+		if (State.bLineWait)
+		{
+			State.LineWaitSince = Now();
+			State.bLineWaitLogged = false;
+			State.bLineWaitWarned = false;
 		}
 	}
 	UE_LOG(LogSmartTrains, Log, TEXT("Loaded: %d platform settings, %d trains, %d dock maps, %d timed trips, %d timed stays"),
@@ -645,6 +655,17 @@ void ASTSubsystem::MonitorTrains()
 		{
 			CheckConsumerWait(State);
 		}
+		// On one line: waiting for a free station, or standing in the station it left about to go on to a taken one
+		// (a new job, or a dock over the hook didn't see; Docs/Architecture.md, "One line").
+		if (State.bLineWait)
+		{
+			CheckLineWait(State);
+		}
+		else if (!mSettings.bObserveOnly && State.bHasJob && State.Job.Kind == ESTJobKind::Loop && !State.bConsumerWait && !bDocked && !State.bWasDocked
+			&& Train->IsSelfDrivingEnabled() && State.LastStation && STLayout::GetTrainSpeed(Train) < LineStandSpeed && STLayout::IsTrainAt(Train, State.LastStation))
+		{
+			BeginLineWaitIfTaken(State, State.LastStation, State.Job.Leg);
+		}
 		if (mSettings.bObserveOnly || !TimeTable)
 		{
 			continue;
@@ -724,7 +745,7 @@ void ASTSubsystem::MonitorTrains()
 		}
 		// A managed train with a job drives itself: autopilot off while it isn't held, parked, derailed or driven by a
 		// player is a fault, put right here.
-		if (State.bHasJob && !State.bHeld && !State.bConsumerStanding && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven()
+		if (State.bHasJob && !State.bHeld && !State.bConsumerStanding && !State.bLineWait && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven()
 			&& !Train->IsDerailed())
 		{
 			UE_LOG(LogSmartTrains, Warning, TEXT("AUTOPILOT %s: off on a train with a job (job %d, stop %d); switched back on"), *STLayout::Name(Train), State.Job.Id,

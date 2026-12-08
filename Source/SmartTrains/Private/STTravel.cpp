@@ -1,4 +1,5 @@
 #include "STTravel.h"
+#include "Algo/Reverse.h"
 #include "Buildables/FGBuildableRailroadStation.h"
 #include "Buildables/FGBuildableRailroadTrack.h"
 #include "FGRailroadTrackConnectionComponent.h"
@@ -268,6 +269,100 @@ void FSTTravel::Search(UFGRailroadTrackConnectionComponent* Exit, const TMap<UFG
 			}
 		}
 	}
+}
+
+TArray<const AFGBuildableRailroadTrack*> FSTTravel::FindWay(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool bPushPull)
+{
+	TArray<const AFGBuildableRailroadTrack*> Way;
+	UFGRailroadTrackConnectionComponent* FromPlatform = nullptr;
+	UFGRailroadTrackConnectionComponent* FromFar = nullptr;
+	UFGRailroadTrackConnectionComponent* ToPlatform = nullptr;
+	UFGRailroadTrackConnectionComponent* ToFar = nullptr;
+	float Length = 0.f;
+	if (From == To || !GetStationEnds(From, FromPlatform, FromFar, Length) || !GetStationEnds(To, ToPlatform, ToFar, Length))
+	{
+		return Way;
+	}
+	// Dijkstra over track exits as in Search, keeping for each exit the entrance it was reached through.
+	struct FEntry
+	{
+		float Distance;
+		UFGRailroadTrackConnectionComponent* Exit;
+		bool operator<(const FEntry& Other) const { return Distance < Other.Distance; }
+	};
+	TMap<UFGRailroadTrackConnectionComponent*, float> Best;
+	// Per exit: the entrance of its track, and the exit the train left the track before through.
+	TMap<UFGRailroadTrackConnectionComponent*, UFGRailroadTrackConnectionComponent*> Came;
+	TMap<UFGRailroadTrackConnectionComponent*, UFGRailroadTrackConnectionComponent*> Prev;
+	TArray<FEntry> Heap;
+	for (UFGRailroadTrackConnectionComponent* Exit : { FromFar, bPushPull ? FromPlatform : nullptr })
+	{
+		if (Exit)
+		{
+			Heap.HeapPush({0.f, Exit});
+			Best.Add(Exit, 0.f);
+		}
+	}
+	UFGRailroadTrackConnectionComponent* Arrived = nullptr;
+	UFGRailroadTrackConnectionComponent* ArrivedFrom = nullptr;
+	int32 Visited = 0;
+	while (Heap.Num() > 0 && Visited < 400000 && !Arrived)
+	{
+		FEntry Entry;
+		Heap.HeapPop(Entry);
+		const float* Known = Best.Find(Entry.Exit);
+		if (!Known || *Known < Entry.Distance)
+		{
+			continue;
+		}
+		++Visited;
+		if (Entry.Exit->GetTrailingSignal() && !Entry.Exit->GetFacingSignal())
+		{
+			continue;
+		}
+		for (UFGRailroadTrackConnectionComponent* Entrance : Entry.Exit->GetConnections())
+		{
+			if (!Entrance)
+			{
+				continue;
+			}
+			if (Entrance == ToPlatform || (bPushPull && Entrance == ToFar))
+			{
+				Arrived = Entrance;
+				ArrivedFrom = Entry.Exit;
+				break;
+			}
+			AFGBuildableRailroadTrack* Track = Entrance->GetTrack();
+			UFGRailroadTrackConnectionComponent* Next = Entrance->GetOpposite();
+			if (!Track || !Next)
+			{
+				continue;
+			}
+			const float Distance = Entry.Distance + Track->GetLength();
+			float& Recorded = Best.FindOrAdd(Next, TNumericLimits<float>::Max());
+			if (Distance < Recorded)
+			{
+				Recorded = Distance;
+				Came.Add(Next, Entrance);
+				Prev.Add(Next, Entry.Exit);
+				Heap.HeapPush({Distance, Next});
+			}
+		}
+	}
+	if (!Arrived)
+	{
+		return Way;
+	}
+	Way.Add(Arrived->GetTrack());
+	for (UFGRailroadTrackConnectionComponent* Exit = ArrivedFrom; Exit; Exit = Prev.FindRef(Exit))
+	{
+		if (UFGRailroadTrackConnectionComponent* Entrance = Came.FindRef(Exit))
+		{
+			Way.Add(Entrance->GetTrack());
+		}
+	}
+	Algo::Reverse(Way);
+	return Way;
 }
 
 float FSTTravel::GetDistance(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool* bReversing, bool bPushPull) const

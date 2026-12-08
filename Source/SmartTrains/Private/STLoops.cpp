@@ -18,6 +18,7 @@
 #include "SmartTrains.h"
 #include "STBridges.h"
 #include "STLayout.h"
+#include "STTravel.h"
 #include "STLoopMath.h"
 #include "STStationSetup.h"
 #include "STSubsystem.h"
@@ -1398,6 +1399,14 @@ AFGTrain* ASTSubsystem::FindTrainNeeding(const AFGTrainStationIdentifier* Statio
 	{
 		return nullptr;
 	}
+	// A train waiting on one line for this station to be free, its own stop.
+	for (const FSTTrainState& Other : mTrains)
+	{
+		if (Other.bLineWait && Other.Train != Docked && IsValid(Other.Train) && Other.LineWaitFor.Num() > 0 && Other.LineWaitFor[0].Get() == Station)
+		{
+			return Other.Train;
+		}
+	}
 	const double Time = Now();
 	// A new monitor pass: a new search budget, and routes of trains gone forgotten.
 	if (mRouteSearchesAt != Time)
@@ -1492,9 +1501,19 @@ void ASTSubsystem::BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdenti
 void ASTSubsystem::NoteDockingComplete(AFGTrain* Train)
 {
 	FSTTrainState* State = Train ? FindTrainState(Train) : nullptr;
-	if (State && State->bConsumerWait)
+	if (!State)
+	{
+		return;
+	}
+	if (State->bConsumerWait)
 	{
 		CheckConsumerWait(*State, true);
+	}
+	// Going on: to a station on one line with this one only once it is free (Docs/Architecture.md, "One line").
+	if (!State->bConsumerWait && State->bHasJob && State->Job.Kind == ESTJobKind::Loop && State->Job.Legs.IsValidIndex(State->Job.Leg)
+		&& State->DockedStation.IsValid() && State->Job.Legs[State->Job.Leg].Station == State->DockedStation.Get())
+	{
+		BeginLineWaitIfTaken(*State, State->DockedStation.Get(), (State->Job.Leg + 1) % State->Job.Legs.Num());
 	}
 }
 
@@ -1767,10 +1786,372 @@ void ASTSubsystem::EndConsumerWait(FSTTrainState& State, const FString& Why, boo
 		State.bWasDocked = false;
 		OnUndocked(State, Station, Now() - State.DockedAt);
 	}
-	if (bDrive && !State.bHeld && !State.bDepot && State.Phase != ESTTrainPhase::Parked && !Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled())
+	if (bDrive && !State.bHeld && !State.bDepot && State.Phase != ESTTrainPhase::Parked && !Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled()
+		&& !BeginLineWaitIfTaken(State, Station, State.Job.Leg))
 	{
 		Train->SetSelfDrivingEnabled(true);
 	}
+}
+
+//~ One line (Docs/Architecture.md, "One line")
+
+namespace
+{
+	// A pair's one-line check is worked out again after this long. [s]
+	constexpr double LineCheckSeconds = 600.0;
+	// Another station doing the same work counts only if it is no further than this many times its own, plus LineSlackSeconds.
+	constexpr float LineFarther = 2.f;
+	constexpr float LineSlackSeconds = 60.f;
+	// A wait this long is logged as a warning, once. [s]
+	constexpr double LineWarnSeconds = 600.0;
+
+	// The station the leg is the loop's stop at: its planned one while it goes to another.
+	AFGTrainStationIdentifier* PlannedOf(const FSTJobLeg& Leg)
+	{
+		return Leg.PlannedStation ? Leg.PlannedStation.Get() : Leg.Station.Get();
+	}
+}
+
+bool ASTSubsystem::IsOneLine(const AFGTrain* Train, const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To)
+{
+	if (!From || !To || From == To)
+	{
+		return false;
+	}
+	const bool bPushPull = IsPushPull(Train);
+	const FString Key = FString::Printf(TEXT("%p>%p:%d"), From, To, bPushPull ? 1 : 0);
+	const double Time = Now();
+	if (const FLineCheck* Known = mLineChecks.Find(Key); Known && Time - Known->At < LineCheckSeconds)
+	{
+		return Known->bOneLine;
+	}
+	TArray<const void*> There;
+	TArray<const void*> Back;
+	for (const AFGBuildableRailroadTrack* Track : FSTTravel::FindWay(From, To, bPushPull))
+	{
+		There.Add(Track);
+	}
+	for (const AFGBuildableRailroadTrack* Track : FSTTravel::FindWay(To, From, bPushPull))
+	{
+		Back.Add(Track);
+	}
+	TSet<const void*> Own;
+	for (const AFGTrainStationIdentifier* Station : { From, To })
+	{
+		for (const AFGBuildableRailroadTrack* Track : GetStationTracks(Station))
+		{
+			Own.Add(Track);
+		}
+	}
+	FLineCheck& Check = mLineChecks.FindOrAdd(Key);
+	const bool bWas = Check.At > 0.0 && Check.bOneLine;
+	Check.bOneLine = STLoopMath::IsOneLine(There, Back, Own);
+	Check.At = Time;
+	if (Check.bOneLine && !bWas)
+	{
+		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s and %s are on one line (%d tracks between, no place to pass)%s"), *STLayout::Name(From), *STLayout::Name(To),
+			There.Num(), bPushPull ? TEXT(" for push-pull trains") : TEXT(""));
+	}
+	return Check.bOneLine;
+}
+
+bool ASTSubsystem::IsStationFree(const AFGTrainStationIdentifier* Station, const AFGTrain* Self, FString* OutWho) const
+{
+	const TSet<const AFGBuildableRailroadTrack*> Tracks = GetStationTracks(Station);
+	for (TActorIterator<AFGTrain> It(GetWorld()); It; ++It)
+	{
+		const AFGTrain* Each = *It;
+		if (!IsValid(Each) || Each == Self)
+		{
+			continue;
+		}
+		for (const AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Each))
+		{
+			if (Vehicle && Tracks.Contains(Vehicle->GetTrackPosition().Track.Get()))
+			{
+				if (OutWho)
+				{
+					*OutWho = FString::Printf(TEXT("%s stands in it"), *STLayout::Name(Each));
+				}
+				return false;
+			}
+		}
+		const AFGRailroadTimeTable* TimeTable = Each->GetTimeTable();
+		const bool bHeading = Each->IsSelfDrivingEnabled() && !Each->IsDocked() && TimeTable && TimeTable->IsValidStop(TimeTable->GetCurrentStop())
+			&& TimeTable->GetStop(TimeTable->GetCurrentStop()).Station.Get() == Station;
+		if (bHeading)
+		{
+			if (OutWho)
+			{
+				*OutWho = FString::Printf(TEXT("%s is on its way there"), *STLayout::Name(Each));
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ASTSubsystem::MakeSameWork(const AFGTrain* Train, const FSTJobLeg& Leg, AFGTrainStationIdentifier* Station, FSTJobLeg& OutLeg) const
+{
+	OutLeg = Leg;
+	OutLeg.Station = Station;
+	if (!Station || !CanServe(Train, Station) || Leg.Work.Num() == 0)
+	{
+		return false;
+	}
+	const TArray<TArray<AFGRailroadVehicle*>> Maps = GetDockMaps(Train, Station);
+	if (Maps.Num() == 0)
+	{
+		return false;
+	}
+	const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station->GetStation());
+	for (FSTCarWork& Work : OutLeg.Work)
+	{
+		const int32 Position = Maps[0].IndexOfByKey(Work.Car.Get());
+		AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
+		const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
+		if (!Config || Config->Role != (Work.bLoad ? ESTRole::Supply : ESTRole::Demand) || !Config->FindRule(Work.Item.Get()))
+		{
+			return false;
+		}
+		Work.Platform = Cargo;
+	}
+	return true;
+}
+
+TArray<AFGTrainStationIdentifier*> ASTSubsystem::GetLineStops(const FSTTrainState& State, const AFGTrainStationIdentifier* From, int32 Leg)
+{
+	TArray<AFGTrainStationIdentifier*> Stops;
+	const AFGTrain* Train = State.Train;
+	if (!State.bHasJob || !State.Job.Legs.IsValidIndex(Leg) || !From)
+	{
+		return Stops;
+	}
+	const FSTJobLeg& Planned = State.Job.Legs[Leg];
+	AFGTrainStationIdentifier* Own = PlannedOf(Planned);
+	if (!IsOneLine(Train, From, Own))
+	{
+		return Stops;
+	}
+	Stops.Add(Own);
+	// Others doing the same work: pickups among the suppliers, a delivery among the consumers.
+	TArray<AFGTrainStationIdentifier*> Others;
+	const bool bLoads = Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
+	const bool bUnloads = Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad; });
+	if (bLoads)
+	{
+		for (const FSTSupplier& Supplier : mSuppliers)
+		{
+			Others.AddUnique(Supplier.Station.Get());
+		}
+	}
+	if (bUnloads)
+	{
+		for (const FSTConsumer& Consumer : mConsumers)
+		{
+			Others.AddUnique(Consumer.Station.Get());
+		}
+	}
+	const bool bPushPull = IsPushPull(Train);
+	const float OwnTravel = EstimateTravelSeconds(From, Own, bPushPull);
+	TArray<TPair<float, AFGTrainStationIdentifier*>> Found;
+	for (AFGTrainStationIdentifier* Other : Others)
+	{
+		FSTJobLeg Same;
+		const float Travel = Other ? EstimateTravelSeconds(From, Other, bPushPull) : -1.f;
+		if (!Other || Other == Own || Other == From || Travel < 0.f || (OwnTravel >= 0.f && Travel > OwnTravel * LineFarther + LineSlackSeconds)
+			|| !MakeSameWork(Train, Planned, Other, Same) || !IsOneLine(Train, From, Other))
+		{
+			continue;
+		}
+		Found.Add(TPair<float, AFGTrainStationIdentifier*>(Travel, Other));
+	}
+	Found.StableSort([](const TPair<float, AFGTrainStationIdentifier*>& A, const TPair<float, AFGTrainStationIdentifier*>& B) { return A.Key < B.Key; });
+	for (const TPair<float, AFGTrainStationIdentifier*>& Each : Found)
+	{
+		Stops.Add(Each.Value);
+	}
+	return Stops;
+}
+
+AFGTrainStationIdentifier* ASTSubsystem::PickLineStop(const FSTTrainState& State, const TArray<AFGTrainStationIdentifier*>& Stops, FString& OutWhy) const
+{
+	TArray<bool> Free;
+	TArray<bool> WantedEarlier;
+	TArray<FString> Taken;
+	const double Since = State.bLineWait ? State.LineWaitSince : Now();
+	for (AFGTrainStationIdentifier* Stop : Stops)
+	{
+		FString Who;
+		Free.Add(IsStationFree(Stop, State.Train, &Who));
+		// Trains waiting longer for it go first.
+		const FSTTrainState* Earlier = mTrains.FindByPredicate([&](const FSTTrainState& Other)
+		{
+			return &Other != &State && Other.bLineWait && IsValid(Other.Train) && Other.LineWaitSince < Since
+				&& Other.LineWaitFor.ContainsByPredicate([Stop](const TWeakObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Stop; });
+		});
+		WantedEarlier.Add(Earlier != nullptr);
+		if (!Free.Last())
+		{
+			Taken.Add(FString::Printf(TEXT("%s (%s)"), *STLayout::Name(Stop), *Who));
+		}
+		else if (Earlier)
+		{
+			Taken.Add(FString::Printf(TEXT("%s (%s waits for it longer)"), *STLayout::Name(Stop), *STLayout::Name(Earlier->Train)));
+		}
+	}
+	OutWhy = FString::Join(Taken, TEXT(", "));
+	const int32 Pick = STLoopMath::PickFreeStop(Free, WantedEarlier);
+	return Stops.IsValidIndex(Pick) ? Stops[Pick] : nullptr;
+}
+
+bool ASTSubsystem::BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIdentifier* From, int32 Leg)
+{
+	AFGTrain* Train = State.Train;
+	if (!State.bManaged || mSettings.bObserveOnly || State.bHeld || State.bDepot || State.bLineWait || !State.bHasJob || State.Job.Kind != ESTJobKind::Loop
+		|| !State.Job.Legs.IsValidIndex(Leg) || !From || !IsValid(Train) || Train->IsPlayerDriven())
+	{
+		return false;
+	}
+	const TArray<AFGTrainStationIdentifier*> Stops = GetLineStops(State, From, Leg);
+	if (Stops.Num() == 0)
+	{
+		return false;
+	}
+	FString Why;
+	AFGTrainStationIdentifier* Pick = PickLineStop(State, Stops, Why);
+	if (Pick && Pick == State.Job.Legs[Leg].Station)
+	{
+		return false;
+	}
+	State.bLineWait = true;
+	State.LineWaitSince = Now();
+	State.LineWaitFor.Reset();
+	for (AFGTrainStationIdentifier* Stop : Stops)
+	{
+		State.LineWaitFor.Add(Stop);
+	}
+	State.bLineWaitLogged = false;
+	State.bLineWaitWarned = false;
+	if (Train->IsSelfDrivingEnabled())
+	{
+		Train->SetSelfDrivingEnabled(false);
+	}
+	UE_LOG(LogSmartTrains, Verbose, TEXT("LINE %s stops in %s before going on to %s: %s"), *STLayout::Name(Train), *STLayout::Name(From),
+		Pick ? *FString::Printf(TEXT("%s instead"), *STLayout::Name(Pick)) : TEXT("a free station"), Why.IsEmpty() ? TEXT("its stop is another's") : *Why);
+	UpdateTrainName(State);
+	return true;
+}
+
+void ASTSubsystem::CheckLineWait(FSTTrainState& State)
+{
+	AFGTrain* Train = State.Train;
+	if (!IsValid(Train))
+	{
+		State.bLineWait = false;
+		State.LineWaitFor.Reset();
+		return;
+	}
+	if (Train->IsPlayerDriven() || Train->IsSelfDrivingEnabled())
+	{
+		EndLineWait(State, TEXT("a player drives it or switched its autopilot on"), false);
+		return;
+	}
+	if (State.bHeld || State.bDepot || State.Phase == ESTTrainPhase::Parked || !State.bHasJob)
+	{
+		EndLineWait(State, TEXT("it was held, parked or has no job"), false);
+		return;
+	}
+	if (State.Job.Kind != ESTJobKind::Loop)
+	{
+		EndLineWait(State, TEXT("its job is no loop now"), true);
+		return;
+	}
+	// Its dock is over but not yet counted (the job moves on to the next leg when it is).
+	if (Train->IsDocked() || State.bWasDocked)
+	{
+		return;
+	}
+	AFGTrainStationIdentifier* From = State.LastStation.Get();
+	if (!From || !STLayout::IsTrainAt(Train, From))
+	{
+		EndLineWait(State, TEXT("it doesn't stand in the station it left"), true);
+		return;
+	}
+	const int32 Leg = State.Job.Leg;
+	const TArray<AFGTrainStationIdentifier*> Stops = GetLineStops(State, From, Leg);
+	if (Stops.Num() == 0)
+	{
+		EndLineWait(State, TEXT("its next stop isn't on one line with this station now"), true);
+		return;
+	}
+	State.LineWaitFor.Reset();
+	for (AFGTrainStationIdentifier* Stop : Stops)
+	{
+		State.LineWaitFor.Add(Stop);
+	}
+	FString Why;
+	AFGTrainStationIdentifier* Pick = PickLineStop(State, Stops, Why);
+	const double Waited = Now() - State.LineWaitSince;
+	if (!Pick)
+	{
+		if (!State.bLineWaitLogged)
+		{
+			State.bLineWaitLogged = true;
+			UE_LOG(LogSmartTrains, Log, TEXT("LINE %s waits in %s, standing with its autopilot off, until a station for its next stop is free on the one line: %s"),
+				*STLayout::Name(Train), *STLayout::Name(From), *Why);
+		}
+		if (!State.bLineWaitWarned && Waited >= LineWarnSeconds)
+		{
+			State.bLineWaitWarned = true;
+			UE_LOG(LogSmartTrains, Warning, TEXT("LINE %s has waited %.0f s in %s for %s. If every station on this line holds a train that waits for another of them, the line has as many trains as stations: it needs at least one station more than the trains running on it."),
+				*STLayout::Name(Train), Waited, *STLayout::Name(From), *Why);
+		}
+		return;
+	}
+	FSTJobLeg& Current = State.Job.Legs[Leg];
+	if (Pick != Current.Station)
+	{
+		FSTJobLeg Same;
+		if (!MakeSameWork(Train, Current, Pick, Same))
+		{
+			EndLineWait(State, FString::Printf(TEXT("%s can't do its stop's work after all"), *STLayout::Name(Pick)), true);
+			return;
+		}
+		AFGTrainStationIdentifier* Own = PlannedOf(Current);
+		Same.PlannedStation = Pick == Own ? nullptr : Own;
+		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s goes to %s for stop %d of job %d%s"), *STLayout::Name(Train), *STLayout::Name(Pick), Leg + 1, State.Job.Id,
+			Pick == Own ? TEXT(", its own station again") : *FString::Printf(TEXT(" instead of %s (%s)"), *STLayout::Name(Own), *Why));
+		Current = MoveTemp(Same);
+		State.Job.Summary = SummarizeLegs(State.Job.Legs);
+		WriteJob(State, TEXT("a free station on one line"));
+	}
+	EndLineWait(State, FString::Printf(TEXT("%s is free"), *STLayout::Name(Pick)), true);
+}
+
+void ASTSubsystem::EndLineWait(FSTTrainState& State, const FString& Why, bool bDrive)
+{
+	if (!State.bLineWait)
+	{
+		return;
+	}
+	AFGTrain* Train = State.Train;
+	State.bLineWait = false;
+	State.LineWaitFor.Reset();
+	const double Waited = Now() - State.LineWaitSince;
+	if (State.bLineWaitLogged)
+	{
+		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
+	}
+	else
+	{
+		UE_LOG(LogSmartTrains, Verbose, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
+	}
+	if (bDrive && IsValid(Train) && State.bHasJob && !State.bHeld && !State.bDepot && State.Phase != ESTTrainPhase::Parked && !Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled())
+	{
+		Train->SetSelfDrivingEnabled(true);
+	}
+	UpdateTrainName(State);
 }
 
 bool ASTSubsystem::HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const
@@ -1984,7 +2365,8 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		{
 			const FSTJobLeg& X = A.Legs[Leg];
 			const FSTJobLeg& Y = B.Legs[Leg];
-			if (X.Station != Y.Station || X.Work.Num() != Y.Work.Num() || X.SkipCars != Y.SkipCars)
+			// A stop made at another station on one line is still the loop's stop (Docs/Architecture.md, "One line").
+			if (PlannedOf(X) != Y.Station || X.Work.Num() != Y.Work.Num() || X.SkipCars != Y.SkipCars)
 			{
 				return false;
 			}
@@ -2268,7 +2650,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		TimeTable->SetStops(Stops);
 	}
 	TimeTable->SetCurrentStop(0);
-	if (!Train->IsSelfDrivingEnabled() && !State.bHeld)
+	if (!Train->IsSelfDrivingEnabled() && !State.bHeld && !State.bLineWait)
 	{
 		Train->SetSelfDrivingEnabled(true);
 	}
@@ -2526,7 +2908,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Idle += State.bHasJob ? 0 : 1;
 		FSTMonitorRow& Row = View.Trains.AddDefaulted_GetRef();
 		Row.Title = STLayout::Name(State.Train);
-		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait ? TEXT("Waiting at its consumer") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
+		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait ? TEXT("Waiting at its consumer") : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
 		Row.Severity = !State.bHasJob && !State.bHeld ? 1 : 0;
 		Row.Columns.Add(State.LoopConsumer ? STLayout::Name(State.LoopConsumer.Get()) : FString(TEXT("-")));
 		Row.Details.Add(DescribeWork(State));

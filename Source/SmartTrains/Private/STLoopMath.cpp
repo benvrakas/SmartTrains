@@ -315,3 +315,47 @@ bool STLoopMath::IsPickupCovered(double Held, double PlatformCapacity, double Pl
 	const double Need = PerSecond < 0.0 ? PlatformCapacity : FMath::Min(PlatformCapacity, Room + PerSecond * FMath::Max(0.0, Seconds));
 	return Held >= Need;
 }
+
+bool STLoopMath::IsOneLine(const TArray<const void*>& There, const TArray<const void*>& Back, const TSet<const void*>& Own)
+{
+	TSet<const void*> A;
+	TSet<const void*> B;
+	for (const void* Track : There)
+	{
+		if (Track && !Own.Contains(Track))
+		{
+			A.Add(Track);
+		}
+	}
+	for (const void* Track : Back)
+	{
+		if (Track && !Own.Contains(Track))
+		{
+			B.Add(Track);
+		}
+	}
+	if (There.Num() == 0 || Back.Num() == 0 || A.Num() != B.Num())
+	{
+		return false;
+	}
+	for (const void* Track : A)
+	{
+		if (!B.Contains(Track))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+int32 STLoopMath::PickFreeStop(const TArray<bool>& Free, const TArray<bool>& WantedEarlier)
+{
+	for (int32 Index = 0; Index < Free.Num(); ++Index)
+	{
+		if (Free[Index] && !(WantedEarlier.IsValidIndex(Index) && WantedEarlier[Index]))
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}

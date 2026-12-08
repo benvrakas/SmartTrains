@@ -63,4 +63,13 @@ namespace STLoopMath
 	// consumer platform when it arrives in Seconds. The platform holds PlatformHeld of PlatformCapacity and its
 	// factory takes at most PerSecond from it (below 0: not known, so the platform may be empty by then).
 	bool IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds);
+
+	// One line (Docs/Architecture.md, "One line"): whether two trains going between two stations opposite ways have no
+	// place to pass: There and Back, the tracks of the ways from the one to the other and back, are the same tracks once
+	// the stations' own (Own) are left out. False when either way is empty.
+	bool IsOneLine(const TArray<const void*>& There, const TArray<const void*>& Back, const TSet<const void*>& Own);
+
+	// The stop a train leaving for one of Candidates (its own first) takes: the first that is free (Free) and that no
+	// train waiting longer for it wants (WantedEarlier); INDEX_NONE to stay where it is.
+	int32 PickFreeStop(const TArray<bool>& Free, const TArray<bool>& WantedEarlier);
 }

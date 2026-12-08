@@ -85,6 +85,9 @@ tests are compiled only where `WITH_DEV_AUTOMATION_TESTS` is on, so not into the
 | `SmartTrains.Loops.Split` | Trains split in proportion to need by largest remainder; every train is given out; with enough trains even a tiny need gets one. |
 | `SmartTrains.Loops.Unserved` | With fewer trains than consumers the largest needs get one each, ties to the lower index; the rest are unserved. |
 | `SmartTrains.Loops.Suppliers` | An item comes from the nearest supplier with spare rate, then the next nearest; an unknown rate takes all that is left; what nobody has goes to the nearest. |
+| `SmartTrains.Lines.OneLine` | Ways there and back over the same tracks are one line; double track or a passing loop used one way only isn't; the stations' own tracks don't count. |
+| `SmartTrains.Lines.PickFreeStop` | Its own stop when free, else the next free one; a train waiting longer goes first. |
+| `SmartTrains.Lines.Water*`, `SmartTrains.Lines.LadderEightTrains` | The one-line rule in a simulation of loop trains on push-pull lines (Architecture.md, "One line"): no stall and no train docking where another stands with fewer trains than stations; a stall without the rule, and with as many trains as stations. |
 | `SmartTrains.Setup.ShareOutByRate` | Platforms feeding the same machines share items by car loads per minute; a set-up platform counts and is left alone. |
 | `SmartTrains.Setup.ShareOutLanes` | Platforms reaching different inputs of the same machines get different items: the most used item where the most belts go. |
 | `SmartTrains.Setup.BeltMaxFlow` | The belt network's maximum flow and its narrowest cut (two belts after a merge). |

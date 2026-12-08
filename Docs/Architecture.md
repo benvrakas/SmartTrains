@@ -191,6 +191,55 @@ A train left without a loop is only stopped (autopilot off, `Park`) where it is 
 empty. Otherwise it drives on to its timetable's next station and is stopped when it docks there (`StopAtStation`,
 `bStopAtStation`). 0.54.0's "waits for a free Sink" stopped trains where they stood, out on the line.
 
+### One line
+
+Push-pull lines: stations at the two ends of one track with no place to pass, such as the water line on the IB server
+(In 1 and In 2 at one end, Out 1 and Out 2 at the other, one 100 m track between). Two trains going opposite ways
+between two such stations can never pass. A loop train whose next stop is taken would drive out and meet the train in
+it, which needs to come out the same way; no traffic logic (Auto Trains or signals) can untangle that. So a loop train
+goes on to a station on one line with the one it leaves only once that station is free, and takes another station
+doing the same work if its own is taken. With fewer trains than stations, a station is always free, and the free one
+walks round the line, like the teeth of a harmonic drive.
+
+- **One line** (`IsOneLine`, `STLoopMath::IsOneLine`): the ways from one station to the other and back
+  (`FSTTravel::FindWay`, shortest by track length, push-pull trains may back out and arrive from the far end) run over
+  the same tracks once the two stations' own tracks are left out. Double track, or a passing loop the two ways use
+  differently, is a place to pass, and the rule doesn't apply: the train drives on and Auto Trains or the signals hold
+  it where it can wait. Kept per pair for 10 min; `LINE A and B are on one line` is logged the first time.
+- **Free** (`IsStationFree`): no other train's vehicle stands on the station's or its platforms' tracks, and no other
+  self-driving train that isn't docked has it as its next stop (on its way there, or held back by Auto Trains or a
+  signal). A train docked elsewhere with it as its next stop hasn't taken it yet. A train standing with its autopilot
+  off hasn't taken it either.
+- **The same work** (`MakeSameWork`, `GetLineStops`): another supplier (for a pickup) or consumer (for its delivery)
+  on one line with the station it leaves, where every car working at the stop stands beside a Supply (or Demand)
+  platform of its item, no more than twice as far as its own plus 60 s. Its own comes first, the others by travel
+  time.
+- **Which** (`PickLineStop`, `STLoopMath::PickFreeStop`): the first free one that no train waiting longer wants. A
+  train waits in turn.
+- **When** (`BeginLineWaitIfTaken`): as its dock ends (the hook after `AFGTrain::OnDockingComplete`, before the train
+  drives on), as it goes on from waiting at its consumer (`EndConsumerWait`), and from the monitor for a loop train
+  standing in the station it left with its autopilot on (a new job written there, or a dock the hook missed).
+- **Waiting** (`bLineWait`, saved; `CheckLineWait` every monitor pass): it stands in its station with its autopilot
+  off until one is free. Its stop is then made at that station (`FSTJobLeg::PlannedStation` keeps its own;
+  `UpdateTrainJob` counts the stop as its loop's own) and its timetable written again; the next time round it tries
+  its own first again. A train waiting for a station counts as needing it, so a train waiting at its consumer there
+  goes on (`FindTrainNeeding`, its own station only). A stop made at another consumer is that round's consumer:
+  the train unloads and may wait there as at its own.
+- A line with as many trains as stations can't move: every station holds a train waiting for another. The rule keeps
+  them standing in stations; after 10 min a warning names the stations. A line needs at least one station more than
+  the trains running on it (three trains on the water line's four stations).
+- Only loop trains. Deliver and Sink trips choose their station themselves.
+- Log: `LINE <train> waits in <station> ... until a station for its next stop is free on the one line: <stations and
+  what takes them>`, `LINE <train> goes to <station> for stop N of job J instead of <its own> (...)`, `LINE <train>
+  goes on from <station> after N s: <why>`. Fleet view: "Waiting for a free station".
+
+Tested offline (`SmartTrains.Lines.*`): a simulation of loop trains on such lines with the traffic side reduced to one
+direction on the line at a time, random stays and consumer waits. Three trains on the water line (two loops on In 1, one
+on In 2, two sharing Out 1) run 4 h without a stall; the same trains each driving to their own stops stall (two trains
+swap ends); four trains stall with the rule too, standing in stations; eight trains on a ladder of five plus five
+stations with two items run. Auto Trains' own simulations (`AutoTrains.Sim.*`, branch at-pushpull) dispatch the same
+way and show its planner moving them on the water line, ladders, passing loops and a wye.
+
 ### Leaving the consumer
 
 Since 0.64.0 SmartTrains decides when a loop train leaves its consumer: one rule for a full train and an emptied one

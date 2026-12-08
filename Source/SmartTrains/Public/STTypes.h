@@ -222,6 +222,11 @@ struct SMARTTRAINS_API FSTJobLeg
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGRailroadVehicle>> SkipCars;
 
+	// The loop's own station for this stop while the train goes to another doing the same work, because its own was
+	// taken on one line (Docs/Architecture.md, "One line"); null otherwise.
+	UPROPERTY(SaveGame)
+	TObjectPtr<AFGTrainStationIdentifier> PlannedStation = nullptr;
+
 	// Items loaded (bLoad) or unloaded here, each once.
 	TArray<UClass*> GetItems(bool bWantLoad) const;
 	// Total planned or moved amount of the loads or unloads here.
@@ -439,6 +444,16 @@ struct SMARTTRAINS_API FSTTrainState
 	double ConsumerWaitSince = 0.0;
 	double ConsumerCheckedAt = 0.0;
 	bool bConsumerWaitLogged = false;
+	// It stands in a station with its autopilot off until a station for its next stop is free on the one line between
+	// them (Docs/Architecture.md, "One line").
+	UPROPERTY(SaveGame)
+	bool bLineWait = false;
+	// Runtime only: since when, the stations it may go on to (its own first), and whether the wait and a long wait were
+	// logged.
+	double LineWaitSince = 0.0;
+	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> LineWaitFor;
+	bool bLineWaitLogged = false;
+	bool bLineWaitWarned = false;
 };
 
 // Which vehicle stood beside each platform of a station the last time a train docked there.

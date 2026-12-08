@@ -19,6 +19,10 @@ public:
 	// arriving at To from its far end, station building first, which only a train with a locomotive at each end can dock.
 	float GetDistance(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool* bReversing = nullptr, bool bPushPull = false) const;
 
+	// The tracks of the shortest way a train drives from From to To, as the search above goes (the stations' own tracks
+	// included where it passes them); empty if there is none. bPushPull as in GetDistance.
+	static TArray<const AFGBuildableRailroadTrack*> FindWay(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool bPushPull);
+
 	// Number of source stations searched at least once.
 	int32 GetSearchedCount() const { return mRows.Num(); }
 	// For SmartTrains.CheckTravel: both stations' ends as the search sees them, and from which end of From each end of

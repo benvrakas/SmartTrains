@@ -25,6 +25,7 @@ the console.
 | `LOOP <train>: round n done` | A loop came round to its first stop again. |
 | `JOB n ... DONE` | A Deliver or Sink job ended. |
 | `TRIP A -> B took x s (estimate was y s ...)` | Travel time learning; big differences mean the speed estimate is off. |
+| `LINE ...` | One line (push-pull): two stations with no place to pass, a train waiting in its station for a free one, going to another doing the same work, going on. A warning after 10 min of waiting means the line has as many trains as stations. |
 | `PARK` | A train without a loop got its autopilot switched off where it stands, with the reason. |
 | `WOULD JOB` | Observe-only mode: the job it would have given. |
 | `FLEET ...` | Once a minute: managed trains moving loaded or empty, docked, standing, switching patterns, without a loop. |

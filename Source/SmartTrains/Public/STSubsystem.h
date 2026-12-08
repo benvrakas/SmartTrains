@@ -291,8 +291,8 @@ private:
 	// below 0 if not known.
 	double GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
-	// tracks or the tracks under Docked (GetBodyTracks); Docked and trains waiting at their consumers left out. Null if
-	// none.
+	// tracks or the tracks under Docked (GetBodyTracks), or a train waiting for Station to be free on one line;
+	// Docked and trains waiting at their consumers left out. Null if none.
 	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked);
 	// Holds a loop train that docked at its consumer; CheckConsumerWait lets it go.
 	void BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
@@ -302,6 +302,36 @@ private:
 	bool HasConsumerRoom(const FSTTrainState& State, FString& OutWhy) const;
 	// Ends the wait; a train standing between docks finishes its stop there, and bDrive switches its autopilot on again.
 	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bDrive);
+	//~ One line (Docs/Architecture.md, "One line"): a loop train goes on to a station on one line with the one it
+	// leaves only once that station is free.
+	// Whether From and To are on one line for Train: the ways there and back run over the same tracks, so two trains
+	// going opposite ways between them can't pass. Kept per pair for a while.
+	bool IsOneLine(const AFGTrain* Train, const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To);
+	// True if no train but Self stands in Station or is on its way there (self-driving, not docked, its next stop);
+	// OutWho names the one that takes it.
+	bool IsStationFree(const AFGTrainStationIdentifier* Station, const AFGTrain* Self, FString* OutWho = nullptr) const;
+	// Leg's work at Station instead: OutLeg with Station's platforms beside the same cars, each giving (load) or taking
+	// (unload) the same item. False if a car has no such platform there.
+	bool MakeSameWork(const AFGTrain* Train, const FSTJobLeg& Leg, AFGTrainStationIdentifier* Station, FSTJobLeg& OutLeg) const;
+	// The stations leg Leg may be done at, leaving From: its own first, then by travel time the others on one line with
+	// From doing the same work, about as far. Empty when its own isn't on one line with From.
+	TArray<AFGTrainStationIdentifier*> GetLineStops(const FSTTrainState& State, const AFGTrainStationIdentifier* From, int32 Leg);
+	// Of Stops, the one to go to now: the first free one no train waiting longer wants; null to wait. OutWhy says what
+	// takes the others.
+	AFGTrainStationIdentifier* PickLineStop(const FSTTrainState& State, const TArray<AFGTrainStationIdentifier*>& Stops, FString& OutWhy) const;
+	// A loop train about to drive on from From toward leg Leg: true if it must first wait for a free station (it then
+	// stands with its autopilot off, bLineWait), or go to another station than the leg names.
+	bool BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIdentifier* From, int32 Leg);
+	// Every monitor pass while it waits: it goes to the first free station, its leg made there if that isn't the leg's.
+	void CheckLineWait(FSTTrainState& State);
+	// Ends the wait; bDrive switches its autopilot on again.
+	void EndLineWait(FSTTrainState& State, const FString& Why, bool bDrive);
+	struct FLineCheck
+	{
+		bool bOneLine = false;
+		double At = 0.0;
+	};
+	TMap<FString, FLineCheck> mLineChecks;
 	// The tracks of the game pathfinder's route from Train to Station, from the locomotive with the shortest one, as
 	// the game would drive it with no other train on the network. False if there is none.
 	static bool FindGameRoute(const AFGTrain* Train, const AFGBuildableRailroadStation* Station, TArray<const AFGBuildableRailroadTrack*>& OutTracks,
