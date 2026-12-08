@@ -232,9 +232,20 @@ How it works:
    train stood 80 min at its consumer trickling Concrete in while the factory had no Steel Ingot. With no Steel Pipe
    made, 5 of 12 trains at the Steel Pipe pickup loaded nothing, and the Heavy Modular Frame train stood 67 min at its
    consumer trickling Encased Industrial Beam in with its Steel Pipe car empty.
-3. While it waits its stay is renewed before it runs out, so if SmartTrains stops (removed, or a bug) the train leaves
-   within the hour on its own. A save made during the wait keeps the station's rules; after loading, the monitor sees
-   the dock and takes the wait up again.
+3. While it waits its stay is renewed before it runs out. Without SmartTrains the stay ends after the hour only once
+   the train is fully unloaded, since the rules are *fully unload* and the duration both. A save made during the wait
+   keeps the station's rules. Every dock SmartTrains sees starts by releasing such a stay (`IsDockStayHeld`); the
+   consumer wait then sets it again if the train waits. After loading, the monitor sees the restored dock at the station
+   the train counts itself docked at (`AFGTrain::mDockedAtStation`) and takes the wait up again. Since 0.65.3.
+
+   Why: until 0.65.2 a dock the dock hook missed was placed at the stop before the timetable's current one. A dock
+   restored from a save (Modular Stations Dock Fix re-docks the left-hand stations) doesn't move the timetable on, so
+   the train was placed at its last pickup. SmartTrains never took its wait up nor released the stay, and a consumer
+   that couldn't take all its cargo held it for good. On the IB server on 2026-12-08, 8 of 33 trains docked at load
+   were placed at the wrong station. Five were still docked when the log ended, with no departure logged since
+   2026-12-07 07:08 UTC; one was the Heat Sink factory's train, so the five Cooling System trains loaded nothing at the
+   Heat Sink station 23 times in 53 min. Three more left their consumer as if leaving a pickup and stood over 10
+   minutes on the consumer's track, heading for it.
 
 Not with **Wait for full cars**, for held or depot trains, or in observe-only mode. Log: `CONSUMER ... waits at` once
 a train is done unloading and still waits, `CONSUMER ... goes on from ... after N s: why` when it goes (Verbose for a

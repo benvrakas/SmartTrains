@@ -108,6 +108,16 @@ float FSTPlatformAccess::GetDockStayLeft(const AFGBuildableRailroadStation* Stat
 	return IsValid(Station) ? Station->mCurrentDockedWithRuleSet.DockForDuration - Station->mCurrentDockForDuration : -1.f;
 }
 
+bool FSTPlatformAccess::IsDockStayHeld(const AFGBuildableRailroadStation* Station)
+{
+	if (!IsValid(Station))
+	{
+		return false;
+	}
+	const FTrainDockingRuleSet& Rules = Station->mCurrentDockedWithRuleSet;
+	return Rules.DockingDefinition == ETrainDockingDefinition::TDD_FullyLoadUnload && Rules.IsDurationAndRule && Rules.DockForDuration > 0.f;
+}
+
 AFGLocomotive* FSTPlatformAccess::GetDockingLocomotive(const AFGBuildableRailroadStation* Station)
 {
 	return IsValid(Station) ? Station->mDockingLocomotive.Get() : nullptr;

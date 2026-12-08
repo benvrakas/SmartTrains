@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.3 (beta)
+
+- **Fixed: trains docked when the game was saved could stay docked for good after loading.** SmartTrains read such a
+  train as standing at its last pickup instead of its consumer. It never released its wait at the consumer, so a
+  consumer that couldn't take all its cargo held it there through every restart. Trains that did leave were sent back
+  to the station they had just left and stood on its track. SmartTrains now reads the station the train is docked at,
+  and releases any wait it left on a station from before.
+
 ## 0.65.2 (beta)
 
 - **Fixed: a factory short of one input could stall its supply chain for good.** A train waiting at its consumer

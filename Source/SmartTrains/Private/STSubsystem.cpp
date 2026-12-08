@@ -599,12 +599,14 @@ void ASTSubsystem::MonitorTrains()
 		}
 		AFGRailroadTimeTable* TimeTable = Train->GetTimeTable();
 		const bool bDocked = Train->IsDocked();
-		// Docks are normally begun by the dock hook (NoteDockStarted); this catches any it missed. The game moved the
-		// timetable on when it docked, so the stop it docked at is the one before the current.
+		// Docks are normally begun by the dock hook (NoteDockStarted); this catches any it missed, such as docks restored
+		// from a save. The station the train counts itself docked at; without one, the stop before the timetable's current,
+		// since the game moves the timetable on when a train docks.
 		if (bDocked && !State.bWasDocked)
 		{
-			AFGTrainStationIdentifier* Station = nullptr;
-			if (TimeTable && TimeTable->GetNumStops() > 0)
+			const AFGBuildableRailroadStation* DockedAt = FSTPlatformAccess::GetDockedAtStation(Train);
+			AFGTrainStationIdentifier* Station = DockedAt ? DockedAt->GetStationIdentifier() : nullptr;
+			if (!Station && TimeTable && TimeTable->GetNumStops() > 0)
 			{
 				const int32 Current = TimeTable->GetCurrentStop();
 				Station = TimeTable->GetStop((Current == 0 ? TimeTable->GetNumStops() : Current) - 1).Station;
@@ -1006,6 +1008,14 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	if (State.LastStation && State.LastDepartureAt > 0.0)
 	{
 		LearnTrip(State.LastStation, Station, Now() - State.LastDepartureAt);
+	}
+	// A dock starts without SmartTrains' stay; a stay left from before (a save made during a consumer wait) is released
+	// here, and the consumer wait below sets it again if the train waits.
+	AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
+	if (!mSettings.bObserveOnly && FSTPlatformAccess::IsDockStayHeld(Building))
+	{
+		FSTPlatformAccess::SetDockStay(Building, false, 0.f);
+		UE_LOG(LogSmartTrains, Warning, TEXT("%s docked at %s under a stay left from before; released"), *STLayout::Name(Train), *STLayout::Name(Station));
 	}
 	if (!State.bHasJob || State.Job.Legs.Num() == 0)
 	{
