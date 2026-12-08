@@ -28,7 +28,8 @@ gets follows how much it needs compared with the rest of your network. You don't
   the station menu. **Autodetect** (per platform, or **Autodetect all platforms** under the station's name) follows
   the belts and pipes to the machines and sets each platform's role and item; the item a platform holds wins.
   **Rename station from its factory** names it from what the factory makes, its map area, a number and its most per
-  minute, e.g. "Grass Fields Modular Frame Out 1 (288)". Each shows what it would do first; click again to do it.
+  minute, e.g. "Grass Fields Modular Frame Out 1 (288)". A station unloading one item also names what its factory
+  makes from it, e.g. "Rocky Desert Nitric Acid Silica In 1 (150)". Each shows what it would do first; click again to do it.
   `/st setup all` does every station; the name format and words are yours (`/st setup format`, `/st setup words`).
 - **Station menu:** its **SmartTrains** tab shows the station's platforms, the trains due there and what each loads
   or unloads, its loop and its suppliers, and the loops taking from it.

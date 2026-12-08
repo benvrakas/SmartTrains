@@ -59,7 +59,10 @@ namespace STSetup
 	// The game's map area at Location ("Grass Fields"), or empty; OutSource says how it was found.
 	FString GetMapArea(const UWorld* World, const FVector& Location, FString& OutSource);
 
-	// Fills Format's {area}, {product}, {role}, {n} and {rate}; empty ones drop out with their brackets.
+	// Format with {for} filled: what the factory behind a one-item unloading station makes, or empty.
+	FString WithFor(const FString& Format, const FString& For);
+
+	// Fills Format's {area}, {product}, {role}, {n} and {rate}; {for} and empty ones drop out with their brackets.
 	FString FormatName(const FString& Format, const FString& Area, const FString& Product, const FString& Role, int32 Number, const FString& Rate);
 
 	// The number for {n}: the one CurrentName already has if no other station took it, else the smallest from 1 whose

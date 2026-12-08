@@ -40,8 +40,9 @@ Setting a role switches the platform to load (supply) or unload (demand and sink
 - `/st setup apply`: sets it up like that. `/st setup apply keepname` sets the platforms and keeps the name.
 - `/st setup all`: the same for every station, as a report in the server's `Saved/SmartTrains/StationSetup-*.csv`
   and the log (`SETUP` lines). `/st setup all apply [keepname]` applies it everywhere (admin only).
-- `/st setup format <text>`: how names are built, per world. `{area}`, `{product}`, `{role}`, `{n}` and `{rate}` are
-  filled in; empty ones drop out with their brackets. Default: `{area} {product} {role} {n} ({rate})`.
+- `/st setup format <text>`: how names are built, per world. `{area}`, `{product}`, `{for}`, `{role}`, `{n}` and
+  `{rate}` are filled in; empty ones drop out with their brackets. `{for}` is what the factory makes from the one item
+  a station unloads. Default: `{area} {product} {for} {role} {n} ({rate})`.
 - `/st setup words <loads> <unloads several items> <unloads one item> [both] [sink]`: the words for `{role}` (`-`
   for none), and the `{product}` of a station whose cargo platforms are all Sinks (`-` keeps its name). Default
   `Out In In`, no word for a station that does both, `Sink`. Example: `/st setup words SRC RSC SNK - SINK`.

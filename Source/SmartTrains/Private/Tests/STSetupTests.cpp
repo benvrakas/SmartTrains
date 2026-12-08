@@ -8,12 +8,13 @@
 #include "STMigration.h"
 #include "STMinCostFlow.h"
 #include "STStationSetup.h"
+#include "STTypes.h"
 #include "Tests/STTestItems.h"
 
 namespace
 {
 	constexpr EAutomationTestFlags SetupTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
-	const TCHAR* DefaultFormat = TEXT("{area} {product} {role} {n} ({rate})");
+	const FString DefaultFormat = FSTNamingConfig().Format;
 }
 
 // Names fill the format, drop empty values with their brackets, and format rates like the game's numbers.
@@ -28,6 +29,10 @@ bool FSTSetupFormatTest::RunTest(const FString& Parameters)
 		FString(TEXT("Modular Frame (288)")));
 	TestEqual(TEXT("a leading separator goes"), STSetup::FormatName(TEXT("{area} - {product}"), FString(), TEXT("Rotor"), FString(), 0, FString()),
 		FString(TEXT("Rotor")));
+	TestEqual(TEXT("{for} filled"), STSetup::FormatName(STSetup::WithFor(DefaultFormat, TEXT("Silica")), TEXT("Rocky Desert"), TEXT("Nitric Acid"), TEXT("In"), 1, TEXT("150")),
+		FString(TEXT("Rocky Desert Nitric Acid Silica In 1 (150)")));
+	TestEqual(TEXT("{for} empty drops out"), STSetup::FormatName(STSetup::WithFor(DefaultFormat, FString()), TEXT("Rocky Desert"), TEXT("Nitric Acid"), TEXT("In"), 1, FString()),
+		FString(TEXT("Rocky Desert Nitric Acid In 1")));
 	TestEqual(TEXT("small rate keeps a decimal"), STSetup::FormatRate(7.5), FString(TEXT("7.5")));
 	TestEqual(TEXT("whole small rate has none"), STSetup::FormatRate(2.0), FString(TEXT("2")));
 	TestEqual(TEXT("no rate"), STSetup::FormatRate(0.0), FString());
@@ -52,6 +57,9 @@ bool FSTSetupNumberTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("first free number"), STSetup::PickNumber(DefaultFormat, Area, Product, Role, TEXT("Train Station 7"), Taken), 2);
 	TestEqual(TEXT("keeps its own number"), STSetup::PickNumber(DefaultFormat, Area, Product, Role, TEXT("Grass Fields Caterium Ingot Out 5 (100)"), Taken), 5);
 	TestEqual(TEXT("its number taken by another: next free"), STSetup::PickNumber(DefaultFormat, Area, Product, Role, TEXT("Grass Fields Caterium Ingot Out 3 (90)"), Taken), 2);
+	const FString ForSilica = STSetup::WithFor(DefaultFormat, TEXT("Silica"));
+	TestFalse(TEXT("other {for}"), STSetup::MatchesName(TEXT("Rocky Desert Nitric Acid Silica In 1 (150)"), STSetup::WithFor(DefaultFormat, TEXT("Rubber")), TEXT("Rocky Desert"), TEXT("Nitric Acid"), TEXT("In"), 1));
+	TestTrue(TEXT("same {for}"), STSetup::MatchesName(TEXT("Rocky Desert Nitric Acid Silica In 1 (150)"), ForSilica, TEXT("Rocky Desert"), TEXT("Nitric Acid"), TEXT("In"), 1));
 	TestEqual(TEXT("no {n}: no number"), STSetup::PickNumber(TEXT("{area} {product}"), Area, Product, Role, FString(), Taken), 0);
 	return true;
 }

@@ -1340,9 +1340,14 @@ FString STSetup::FormatRate(double PerMinute)
 	return FText::AsNumber(FMath::RoundToInt64(PerMinute)).ToString();
 }
 
+FString STSetup::WithFor(const FString& Format, const FString& For)
+{
+	return Format.Replace(TEXT("{for}"), *For, ESearchCase::IgnoreCase);
+}
+
 FString STSetup::FormatName(const FString& Format, const FString& Area, const FString& Product, const FString& Role, int32 Number, const FString& Rate)
 {
-	FString Name = Format;
+	FString Name = WithFor(Format, FString());
 	Name.ReplaceInline(TEXT("{area}"), *Area, ESearchCase::IgnoreCase);
 	Name.ReplaceInline(TEXT("{product}"), *Product, ESearchCase::IgnoreCase);
 	Name.ReplaceInline(TEXT("{role}"), *Role, ESearchCase::IgnoreCase);
@@ -1480,11 +1485,14 @@ void STSetup::NameStation(const ASTSubsystem& Subsystem, STMigration::FStationPr
 	FString AreaSource;
 	const FString Area = GetMapArea(Building->GetWorld(), Building->GetActorLocation(), AreaSource);
 	const FString Product = STNames::Item(bOneInput ? Factory.InputItem : Factory.Product);
+	// {for}: what the factory makes from the one item it unloads.
+	const bool bFor = bOneInput && !bSupply && Factory.bManufactured && Factory.Product && Factory.Product != Factory.InputItem;
+	const FString Format = WithFor(Naming.Format, bFor ? STNames::Item(Factory.Product) : FString());
 	// A station that only unloads shows a rate only for its one item: the factory's output rate isn't what it takes in.
 	const double NameRate = bOneInput ? Factory.InputRate : (bDemand && !bSupply ? 0.0 : Factory.Rate);
 	const FString Old = StationNameOf(Station);
-	const int32 Number = PickNumber(Naming.Format, Area, Product, Role, Old, Taken);
-	Proposal.NewName = FormatName(Naming.Format, Area, Product, Role, Number, FormatRate(NameRate));
+	const int32 Number = PickNumber(Format, Area, Product, Role, Old, Taken);
+	Proposal.NewName = FormatName(Format, Area, Product, Role, Number, FormatRate(NameRate));
 	Taken.Add(Proposal.NewName);
 	TArray<FString> Parts;
 	if (bOneInput)
@@ -1846,7 +1854,7 @@ bool ASTSubsystem::SetNaming(const TArray<FString>& Words, const FString& Cause,
 		const FString Format = FString::Join(Rest, TEXT(" ")).TrimQuotes();
 		if (!Format.Contains(TEXT("{product}")))
 		{
-			OutMessage = TEXT("The format needs {product}; also {area}, {role}, {n} and {rate}, e.g. {area} {product} {role} {n} ({rate}).");
+			OutMessage = TEXT("The format needs {product}; also {area}, {for}, {role}, {n} and {rate}, e.g. {area} {product} {for} {role} {n} ({rate}).");
 			return false;
 		}
 		mNaming.Format = Format;
@@ -1869,10 +1877,11 @@ bool ASTSubsystem::SetNaming(const TArray<FString>& Words, const FString& Cause,
 		OutMessage = TEXT("Use /st setup format <text>, /st setup words <loads> <unloads several> <unloads one> [both] [sink] (- for none), or /st setup default.");
 		return false;
 	}
-	OutMessage = FString::Printf(TEXT("Station names: %s; {role}: loads %s, unloads several items %s, unloads one item %s, both %s; all Sink platforms: %s. Example: %s"),
+	OutMessage = FString::Printf(TEXT("Station names: %s; {role}: loads %s, unloads several items %s, unloads one item %s, both %s; all Sink platforms: %s. Examples: %s; %s"),
 		*mNaming.Format, *mNaming.SupplyWord, *mNaming.FactoryWord, *mNaming.ConsumerWord, mNaming.MixedWord.IsEmpty() ? TEXT("(none)") : *mNaming.MixedWord,
 		mNaming.SinkWord.IsEmpty() ? TEXT("name kept") : *mNaming.SinkWord,
-		*STSetup::FormatName(mNaming.Format, TEXT("Grass Fields"), TEXT("Modular Frame"), mNaming.FactoryWord, 1, TEXT("288")));
+		*STSetup::FormatName(mNaming.Format, TEXT("Grass Fields"), TEXT("Modular Frame"), mNaming.FactoryWord, 1, TEXT("288")),
+		*STSetup::FormatName(STSetup::WithFor(mNaming.Format, TEXT("Silica")), TEXT("Rocky Desert"), TEXT("Nitric Acid"), mNaming.ConsumerWord, 1, TEXT("150")));
 	UE_LOG(LogSmartTrains, Log, TEXT("SETUP naming: %s (%s)"), *OutMessage, *Cause);
 	return true;
 }

@@ -13,6 +13,9 @@
   loads a minute it takes from here, the most its factory uses, and how far away it is. A demand platform lists where
   its items come from, in the same cards as the station's "Supplied from". A station that both consumes and supplies
   shows both.
+- **Stations unloading one item name what it is for.** "Rocky Desert Nitric Acid In 1" becomes "Rocky Desert Nitric
+  Acid Silica In 1": the item, then what the factory makes from it. Names change when you rename a station or run
+  `/st setup all`. A custom name format gets it with the new `{for}` word (`/st setup format`).
 - **The rename button says it needs a second click.** After the first click it reads "Click again: rename to ...",
   like Autodetect all platforms beside it.
 

@@ -168,6 +168,11 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 	const UWorld* World = GetWorld();
 	mClockBase = Saved - (World ? World->GetTimeSeconds() : 0.0);
 	UE_LOG(LogSmartTrains, Log, TEXT("Clock continues at %.0f s%s"), Saved, mClockAtSave > 0.0 ? TEXT("") : TEXT(" (save without a clock: latest saved train time)"));
+	// The default format before 0.66.0, without {for}.
+	if (mNaming.Format == TEXT("{area} {product} {role} {n} ({rate})"))
+	{
+		mNaming.Format = FSTNamingConfig().Format;
+	}
 	if (mLoopsVersion < 1)
 	{
 		// Jobs from before 0.50.0 are trips of the old dispatcher: dropped; the loop plan gives every train its loop.

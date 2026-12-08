@@ -425,8 +425,10 @@ window's Rename stations); never automatic.
 - **Autodetect all platforms** (station menu, `USTStationSetupBar`, `Server_AutodetectStation`,
   `ASTSubsystem::AutodetectStation`): `ProposeStation` with `bRedoAll` (every cargo platform proposed afresh, as a
   platform's own Autodetect does for one), then `ApplyProposal` without renaming. The first click arms the button.
-- **Name** (`NameStation`): `FSTNamingConfig` (saved per world): `Format` with `{area}`, `{product}`, `{role}`,
-  `{n}`, `{rate}`; `{role}` from `SupplyWord` (only loads), `FactoryWord` (unloads several items: a factory's inputs),
+- **Name** (`NameStation`): `FSTNamingConfig` (saved per world): `Format` with `{area}`, `{product}`, `{for}`,
+  `{role}`, `{n}`, `{rate}`; `{for}` (`WithFor`, 0.66.0): what the factory makes from the one item a station only
+  unloads ("Rocky Desert Nitric Acid Silica In 1"), empty otherwise or when it makes nothing; a saved format equal to
+  the old default `{area} {product} {role} {n} ({rate})` becomes the new default on load. `{role}` from `SupplyWord` (only loads), `FactoryWord` (unloads several items: a factory's inputs),
   `ConsumerWord` (unloads one item), `MixedWord` (both). `{rate}`: the one item's use for a station unloading one
   item, none for one unloading several (the factory's output isn't what it takes in; 0.22.1), else the product's
   rate. Empty values drop out with their brackets (`FormatName`).
@@ -436,7 +438,7 @@ window's Rename stations); never automatic.
     The texture learns the map's scale and offset when its capture actor starts; if the first lookup finds nothing,
     `InitMapAreaTexture` is called once and the lookup tried again (dedicated servers, `SETUP map areas` log line).
   - **Number** (`PickNumber`): the number the station's name already has, if no other station has it; else the
-    smallest from 1 that no other station's name has for the same area, product and role, with any rate
+    smallest from 1 that no other station's name has for the same area, product, {for} and role, with any rate
     (`MatchesName`). Setting up again keeps names stable while only the rate changes.
 - **Preview and apply:** the set-up bar under the station name (first tab of the station menu) has Rename station
   (`Server_SetUpStation` mode 0 previews the name, 1 renames). The lines come back in `FSTStationView::SetupLines`;
