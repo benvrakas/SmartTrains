@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.69.0 (beta)
+
+- **Push-pull lines take turns.** On a stretch of track with no place to pass, such as a water line with two stations
+  at each end of one track, a train now heads for a station only once that station is free: no train stands in it
+  and none is on its way there. If its own station is taken it goes to another doing the same job (the other water
+  station at that end), and if none is free it waits in the station it is in with its autopilot off. Trains waiting
+  longer go first, so with three trains on four stations the free station walks round the line in turn. Before, two
+  trains could each head for the station the other stood in, meet on the single track and stop for good.
+- This only applies where the way there and back is the same track. Double track or a passing loop works as before,
+  with Auto Trains or your signals keeping the trains apart. It works with or without Auto Trains.
+- A line needs at least one station more than the trains on it can use. With as many trains as stations nothing can
+  move; the trains wait in their stations and the log warns after 10 minutes.
+
 ## 0.68.0 (beta)
 
 - **Trains don't flip between loops.** A train given a new loop now keeps it for at least one round trip of that loop.
