@@ -400,6 +400,8 @@ struct SMARTTRAINS_API FSTTrainState
 	FString LastWrittenName;
 	// Runtime only: one key per stop SmartTrains last wrote (station, rules, skipped cars), to skip rewriting the same.
 	TArray<FString> WrittenStopKeys;
+	// Runtime only: when it was given its loop's consumer; within one round trip of that it isn't moved again.
+	double LoopSince = 0.0;
 	// Runtime only: docking state at the last check, when the current dock began, and where.
 	bool bWasDocked = false;
 	double DockedAt = 0.0;

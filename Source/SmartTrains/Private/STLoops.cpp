@@ -732,6 +732,29 @@ void ASTSubsystem::AssignTrains()
 		}
 		return false;
 	};
+	// Given its consumer less than a round trip ago: it stays there, so a train isn't moved back and forth between loops
+	// (before 0.68.0 one went Nitric Acid, Heavy Oil Residue, Nitric Acid in 7 min and sank its Heavy Oil Residue).
+	auto Settling = [this](const FSTTrainState* State)
+	{
+		const FSTConsumer* Consumer = State->LoopSince > 0.0 ? FindConsumer(State->LoopConsumer.Get()) : nullptr;
+		return Consumer && Now() - State->LoopSince < Consumer->RoundTrip;
+	};
+	// Share of its cars' room its cargo fills, 0..1.
+	auto FillOf = [this](const FSTTrainState* State)
+	{
+		double Sum = 0.0;
+		int32 Cars = 0;
+		for (AFGFreightWagon* Car : GetCars(State->Train))
+		{
+			++Cars;
+			for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
+			{
+				const double Capacity = STLayout::GetCarCapacity(Car, Held.Key);
+				Sum += Capacity > 0.0 ? Held.Value / Capacity : 0.0;
+			}
+		}
+		return Cars > 0 ? Sum / Cars : 0.0;
+	};
 	// The targets: all trains that fit some consumer, split by need over the consumers some train fits.
 	TArray<double> Needs;
 	TArray<uint8> Tiers;
@@ -779,7 +802,7 @@ void ASTSubsystem::AssignTrains()
 		for (const FSTTrainState* State : Available)
 		{
 			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
-			if (bResplit || Index == INDEX_NONE || Current[Index] <= Targets[Index] || Keeps(State))
+			if (bResplit || Index == INDEX_NONE || Current[Index] <= Targets[Index] || Keeps(State) || Settling(State))
 			{
 				continue;
 			}
@@ -818,11 +841,19 @@ void ASTSubsystem::AssignTrains()
 		// Each train keeps its consumer while it fits there and the consumer isn't over its target, and a train carrying
 		// that loop's cargo keeps it anyway (Keeps): moved loaded, it has to get rid of that cargo first (switching
 		// patterns), which costs far more than a round over target. The next split moves it once it has delivered.
+		// The fullest trains keep their places first, so the emptiest move (they have least to get rid of).
+		TArray<FSTTrainState*> Fullest = Available;
+		TMap<const FSTTrainState*, double> Fill;
+		for (const FSTTrainState* State : Fullest)
+		{
+			Fill.Add(State, FillOf(State));
+		}
+		Fullest.StableSort([&Fill](const FSTTrainState& A, const FSTTrainState& B) { return Fill.FindRef(&A) > Fill.FindRef(&B); });
 		TArray<FSTTrainState*> Free;
-		for (FSTTrainState* State : Available)
+		for (FSTTrainState* State : Fullest)
 		{
 			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
-			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() < Targets[Index] || Keeps(State)))
+			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() < Targets[Index] || Keeps(State) || Settling(State)))
 			{
 				On[Index].Add(State);
 			}
@@ -919,6 +950,7 @@ void ASTSubsystem::AssignTrains()
 			After = On[Index].Contains(State) ? mConsumers[Index].Station.Get() : nullptr;
 		}
 		State->LoopConsumer = After;
+		State->LoopSince = Before != After ? Now() : State->LoopSince;
 		State->IdleReason = After ? FString() : Fits.FindRef(State).Num() == 0 ? FString(TEXT("its cars line up with no consumer's pattern"))
 			: FString(TEXT("no consumer it fits has a known need"));
 		if (Before != After)

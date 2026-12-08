@@ -134,6 +134,11 @@ made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, D
   Cooling System In 1, 8 trains for a target of 3 on 2026-12-03, 4 of them in a gridlock of 16 around it). A consumer
   over its target with a train that may move and fits a consumer short of its own also starts a new split ("SPLIT
   again" log line); otherwise the split runs only when its inputs change.
+  Since 0.68.0 the fullest trains keep their places first (`FillOf`, share of their cars' room filled), so the emptiest
+  move; and a train given its consumer less than that consumer's round trip ago stays (`LoopSince`, `Settling`), in the
+  split and in the "SPLIT again" check. Why: on the IB server on 2026-12-08 a one-car fluid train went Nitric Acid,
+  Heavy Oil Residue, Nitric Acid in 7 min; moved back still holding 2,023 m3 of Heavy Oil Residue its full consumer
+  couldn't take, it tried four consumers and sank 1,960 m3 after 11 min.
 
 ### Switching patterns
 

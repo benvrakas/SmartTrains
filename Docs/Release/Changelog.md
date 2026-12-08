@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.68.0 (beta)
+
+- **Trains don't flip between loops.** A train given a new loop now keeps it for at least one round trip of that loop.
+  One train went from Nitric Acid to Heavy Oil Residue and back within 7 minutes.
+- **The emptiest train moves.** When a consumer has more trains than it needs, the ones with the least cargo move to
+  other loops and the fullest stay. A train moved while still loaded has to get rid of its cargo first, sometimes into
+  a sink: that train sank almost a full car of Heavy Oil Residue.
+
 ## 0.67.0 (beta)
 
 - **Trains wait at their consumer without staying docked.** A train waiting at its consumer, for room or for supply,
