@@ -227,7 +227,9 @@ walks round the line, like the teeth of a harmonic drive.
   the train unloads and may wait there as at its own.
 - A line with as many trains as stations can't move: every station holds a train waiting for another. The rule keeps
   them standing in stations; after 10 min a warning names the stations. A line needs at least one station more than
-  the trains running on it (three trains on the water line's four stations).
+  the trains running on it can use (three trains on the water line's four stations). Only stations doing the same
+  work count: three trains of one consumer whose two pickups give an item the other consumer doesn't take have three
+  stations, not four.
 - Only loop trains. Deliver and Sink trips choose their station themselves.
 - Log: `LINE <train> waits in <station> ... until a station for its next stop is free on the one line: <stations and
   what takes them>`, `LINE <train> goes to <station> for stop N of job J instead of <its own> (...)`, `LINE <train>
