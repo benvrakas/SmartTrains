@@ -53,6 +53,8 @@ private:
 
 	// Rebuilds the item rows if the item list changed, then updates all texts.
 	void RefreshEditor();
+	// Rebuilds the loop or supplier cards when the view's rows change; shown only for Supply and Demand.
+	void RefreshLinks(const struct FSTPlatformView& View, bool bWorks);
 	void RebuildItemRows();
 
 	void OpenPicker();
@@ -83,6 +85,16 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNext;
+
+	// Supply: the loops taking its items from its station; Demand: its items' suppliers. One card each.
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mLinksLabel;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mLinks;
+
+	// What the cards were built for.
+	FString mLinksKey;
 
 	// The "Items" heading, hidden with the item list where a role has no items (Off, Sink).
 	UPROPERTY()

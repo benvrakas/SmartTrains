@@ -96,6 +96,13 @@ struct SMARTTRAINS_API FSTSourceView
 
 	UPROPERTY()
 	float Taken = 0.f;
+
+	// Trains on the consumer's loop and how many of them wait at a depot, -1 where the row isn't a loop.
+	UPROPERTY()
+	int32 Trains = -1;
+
+	UPROPERTY()
+	int32 AtDepot = 0;
 };
 
 // What the server sends a player's menu about one platform (Docs/Architecture.md, "UI").
@@ -144,6 +151,11 @@ struct SMARTTRAINS_API FSTPlatformView
 	// Loops taking from it (Supply) or trains on its station's loop (Demand).
 	UPROPERTY()
 	int32 Loops = 0;
+
+	// Supply: each loop taking one of its items from its station (Station is the consumer, Taken that loop's take from
+	// this station, Rate the consumer's most use of the item). Demand: each supplier of its items to its station's loop.
+	UPROPERTY()
+	TArray<FSTSourceView> Links;
 
 	// The next train to work here, empty if none, and its arrival, -1 if not known (0 docked). [s]
 	UPROPERTY()

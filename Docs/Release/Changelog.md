@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.66.0 (beta)
+
+- **Platform settings list the loops behind the number.** A supply platform now shows every loop taking its items
+  from the station: the consumer, how many trains its loop has (and how many wait at a depot), how many car loads a
+  minute it takes from this station, the most its factory uses, and how far away it is. A demand platform lists where
+  its items come from: each supplier, how far away it is, and how much the loop takes of what it makes.
+- **The rename button says it needs a second click.** After the first click it reads "Click again: rename to ...",
+  like Autodetect all platforms beside it.
+
 ## 0.65.3 (beta)
 
 - **Fixed: trains docked when the game was saved could stay docked for good after loading.** SmartTrains read such a

@@ -419,7 +419,7 @@ window's Rename stations); never automatic.
 - **Set-up bar layout**: the bar sits in the name plate's box, which takes its width from its widest child, so its two
   buttons ask for at most 120 px each (`USTButton::SetFitToSlot`, a size box's max desired width) and share whatever
   the menu gives them; their text stays on one line and ends in "..." (full text in the tooltip). A long "Rename to:
-  ..." widened the menu past its frame (0.23.0). The bar shows no message line (it covered the menu below): the
+  ..." (now "Click again: rename to ...", the same two clicks Autodetect all asks for) widened the menu past its frame (0.23.0). The bar shows no message line (it covered the menu below): the
   Autodetect button shows "Done: N platforms changed" or the error for 8 s; the SmartTrains section further down
   shows the full message.
 - **Autodetect all platforms** (station menu, `USTStationSetupBar`, `Server_AutodetectStation`,
@@ -650,7 +650,11 @@ second after it opens, to check that.
   take). Sinks have no item list. The item picker lists the items on the platform first, then every item that
   available recipes make plus raw resources, of the platform's form. Copy / Paste use the player's SmartTrains
   clipboard (below), and under them "Copy to the station's other platforms" gives every platform of its kind in the
-  station these settings once; all three carry role and items.
+  station these settings once; all three carry role and items. Under the two numbers (most rate, loops) it lists
+  `FSTPlatformView::Links`, one card each: for Supply every consumer loop taking one of its items from its station
+  (trains, depot trains, what that loop takes from the station, the consumer's most use, travel time); for Demand
+  every supplier of its items to its station's loop (travel time, what the loop takes of what it makes). The take is
+  per station and item (`FSTLoopSource::Taken`), so two supply platforms of one item at a station show the same.
 - **Clipboard** (`STClipboardHooks.cpp`). Each player has two slots on the server, freight and fluid
   (`USTRemoteCallObject::mFreightClipboard` / `mFluidClipboard`), as the game keeps one clipboard entry per building
   kind. The panel's Copy / Paste and the game's copy/paste-settings both use them: SML hooks after

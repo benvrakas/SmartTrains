@@ -95,20 +95,60 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		const double* Rate = (Config->Role == ESTRole::Supply ? Rates->Out : Rates->In).Find(First);
 		View.RatePerMinute = Rate ? static_cast<float>(*Rate / (STNames::IsFluid(First) ? 1000.0 : 1.0)) : -1.f;
 	}
+	auto IsPlatformItem = [Config](const UClass* Item)
+	{
+		return Item && Config->Items.ContainsByPredicate([Item](const FSTItemRule& Rule) { return Rule.Item.Get() == Item; });
+	};
 	if (Config->Role == ESTRole::Demand)
 	{
 		View.Loops = Consumer ? Consumer->Trains.Num() : 0;
+		for (const FSTLoopSource& Source : Consumer ? Consumer->Sources : TArray<FSTLoopSource>())
+		{
+			if (!mSuppliers.IsValidIndex(Source.Supplier) || !IsPlatformItem(Source.Item.Get()))
+			{
+				continue;
+			}
+			const FSTSupplier& Supplier = mSuppliers[Source.Supplier];
+			FSTSourceView& Link = View.Links.AddDefaulted_GetRef();
+			Link.Station = STLayout::Name(Supplier.Station.Get());
+			Link.Item = Source.Item.Get();
+			Link.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Identifier);
+			Link.Rate = static_cast<float>(Supplier.Rate);
+			Link.Taken = static_cast<float>(Source.Taken);
+		}
 	}
 	else if (Config->Role == ESTRole::Supply)
 	{
 		for (const FSTConsumer& Each : mConsumers)
 		{
-			const bool bTakes = Each.Sources.ContainsByPredicate([&](const FSTLoopSource& Source)
+			bool bTakes = false;
+			for (const FSTLoopSource& Source : Each.Sources)
 			{
-				return mSuppliers.IsValidIndex(Source.Supplier) && mSuppliers[Source.Supplier].Station.Get() == Identifier && Source.Item.Get() == First;
-			});
+				if (!mSuppliers.IsValidIndex(Source.Supplier) || mSuppliers[Source.Supplier].Station.Get() != Identifier || !IsPlatformItem(Source.Item.Get()))
+				{
+					continue;
+				}
+				bTakes = true;
+				FSTSourceView& Link = View.Links.AddDefaulted_GetRef();
+				Link.Station = STLayout::Name(Each.Station.Get());
+				Link.Item = Source.Item.Get();
+				Link.Seconds = EstimateTravelSeconds(Identifier, Each.Station.Get());
+				Link.Taken = static_cast<float>(Source.Taken);
+				Link.Trains = Each.Trains.Num();
+				Link.AtDepot = Each.AtDepot;
+				for (const FSTLoopSlot& EachSlot : Each.Slots)
+				{
+					const int32 ItemIndex = EachSlot.Items.IndexOfByKey(Source.Item);
+					if (ItemIndex != INDEX_NONE && EachSlot.ItemRates.IsValidIndex(ItemIndex) && EachSlot.ItemRates[ItemIndex] > 0.0)
+					{
+						Link.Rate = static_cast<float>(EachSlot.ItemRates[ItemIndex]);
+						break;
+					}
+				}
+			}
 			View.Loops += bTakes ? 1 : 0;
 		}
+		View.Links.Sort([](const FSTSourceView& A, const FSTSourceView& B) { return A.Taken > B.Taken; });
 	}
 	if (Config->Role == ESTRole::Demand)
 	{

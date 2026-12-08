@@ -211,7 +211,7 @@ void USTStationPanel::ShowSetUp(const TArray<FString>& Lines, uint8 Ready)
 	mSetupReady = bNew ? 1 : 0;
 	if (bNew)
 	{
-		mRename->SetText(FText::Format(LOCTEXT("RenameTo", "Rename to: {0}"), FText::FromString(NewName)));
+		mRename->SetText(FText::Format(LOCTEXT("RenameTo", "Click again: rename to {0}"), FText::FromString(NewName)));
 	}
 	else if (Ready == 1 && First.EndsWith(TEXT("(unchanged)")))
 	{
