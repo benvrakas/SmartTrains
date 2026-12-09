@@ -264,8 +264,8 @@ How it works:
    `ConsumerNextStop`). Since 0.67.0: until then it stayed docked (the station's live rules set to *fully unload* for an
    hour, `SetDockStay`), so players couldn't open the train or its platforms for as long as it waited.
 2. Standing, it is looked at every 2 s. When a platform has room for half a car of what the train holds for it, or all
-   of it (`HasConsumerRoom`), it docks again where it stands (`AFGTrain::Dock`, as "Docking in place") and unloads once
-   more; the rule is taken again when that dock is over. It goes (the timetable set to `ConsumerNextStop`, the leg
+   of it (`HasConsumerRoom`), it docks again where it stands (`DockAgain`, see "Docking again where it stands" below)
+   and unloads once more; the rule is taken again when that dock is over. If it can't, it goes with its cargo. It goes (the timetable set to `ConsumerNextStop`, the leg
    finished as on leaving, autopilot on) when any of these holds:
    - **Another train needs the station.** That is any self-driving train whose next stop is the station, or whose
      route to its next stop crosses the station's or its platforms' tracks, or any track the waiting train stands on
@@ -353,6 +353,29 @@ would mean "everything".
   `UpdateReadyToDock`, which sets ready to dock when the next connection ahead belongs to a station that `CanDock`s the
   multiple-unit master, its distance is within `DOCK_DISTANCE` of `DOCK_STOP_OFFSET` and the speed is below
   `DOCK_SPEED`. Trains standing too far out of the platforms (not ready) leave and come back.
+- **Docking again where it stands (0.69.1)**: the train standing at its consumer (above) is docked again by the
+  game's own autopilot. 0.67.0 called `AFGTrain::Dock()` on a train that was ready to dock. A standing train never
+  is: on the IB server on 2026-12-08/09 that happened 0 times in 8 h against thousands of failures, and a coal train
+  stood about 6 h with room at its turbofuel factory. From the server DLL:
+  - `AFGTrain::UpdateReadyToDock` runs only at the end of `AFGTrain::TickAtc`, and only while the automatic control has
+    a path. `AdvanceTargetPoints` fails without one, and `ClearPath` returns early.
+  - `SetSelfDrivingEnabled` clears the path whenever it changes. Switching autopilot off also clears the
+    multiple-unit master, and `TickAtc` runs only for a train that has one.
+  - `OnDockingComplete` sets the docking state back to none, and `Dock()` also needs `mAtcData.CurrentConnection`
+    (the station's track connection).
+
+  `DockAgain` therefore does what arriving does:
+  1. It sets the timetable to the consumer stop (the one before `ConsumerNextStop`).
+  2. It switches autopilot on.
+  3. It makes the locomotive whose forward connection is the station's, within `DOCK_DISTANCE` of `DOCK_STOP_OFFSET`,
+     the master.
+  4. It gives the automatic control a path of that one connection with the station
+     (`FSTPlatformAccess::DockWhereItStands`, follow-path state). `TickSelfDriving_FollowPath` checks that the
+     path's station is the timetable stop's.
+
+  The next railroad tick finds it ready, and the follow-path state docks it itself. `ConsumerRedockAt` marks the
+  autopilot as SmartTrains'. When the dock is over, a train that stays has its autopilot switched off again. Not
+  docked within 10 s, or no locomotive at the stop point: it goes on with its cargo.
 - **No way back (0.58.2, wider in 0.64.0)**: no job starts at the station the train last left before it has docked
   anywhere else (`IsJustLeft`). Standing in it, past its stop point, the game never reverses the train, so it stood
   there for good: 7 trains did on 2026-12-03. Already on its way out, it had to turn round through junctions other

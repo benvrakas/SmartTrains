@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.69.1 (beta)
+
+- **Fixed: trains standing at their consumer never docked again.** Since 0.67.0 a train waiting at its consumer stands
+  there with its autopilot off and should dock again as the factory makes room. It never did: the game only lets a
+  train dock while its autopilot drives it toward the station. So a train whose factory had room stood there for
+  good, and the factory ran dry (on the IB server a coal train stood about 6 hours while the turbofuel factory it
+  fed, and the power it made, ran out). Now SmartTrains has the game's autopilot dock the train where it stands, as
+  if it had just arrived. If the game doesn't dock it within 10 s, or no locomotive stands at the station's stop
+  point, the train goes on with its cargo instead of standing.
+
 ## 0.69.0 (beta)
 
 - **Push-pull lines take turns.** On a stretch of track with no place to pass, such as a water line with two stations
