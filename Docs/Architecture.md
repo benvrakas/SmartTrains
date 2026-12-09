@@ -863,7 +863,8 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   done) both read those filters through `UFGInventoryComponent::GetRelevantStackIndexes`. So narrowing them keeps the
   transfer and its end in step, and a car holding other items leaves when its own are done.
 - **What:** a Supply platform in load mode, or a Demand platform in unload mode, keeps only its items. That is the
-  game's filter (empty means any item) narrowed to them. If none are left, the transfer is blocked as Freight Car
+  game's filter narrowed to them. The game writes a stop without an item filter as `[UFGItemDescriptor]`, so an
+  entry matches its subclasses (an exact match blocked every such train in 0.70.0-0.70.3). If none are left, the transfer is blocked as Freight Car
   Control's skip does: the filter set to `UFGNoneDescriptor`, `mTransferBlockedByNoneFilter` on, and the fully
   load/unload rule off so the train isn't held.
 - **Wrong way (0.70.1):** a Supply platform in unload mode, or a Demand or Sink platform in load mode, is blocked

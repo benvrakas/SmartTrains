@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70.4 (beta)
+
+- **Trains you run yourself move cargo again at Smart Trains platforms.** Since 0.70.0 a train whose timetable stop
+  has no item filter (any train with your own timetable, such as a push-pull water shuttle) moved nothing at a
+  platform set up in Smart Trains: it docked, waited and left empty. The game marks "any item" with a filter entry
+  the check didn't recognise, so it took the stop as allowing none of the platform's items. Now such a train moves
+  the platform's own items as intended. Smart Trains' own trains weren't affected.
+
 ## 0.70.3 (beta)
 
 - **Getting into a waiting train no longer sends it off.** A train waiting at its consumer for supply, or for a free

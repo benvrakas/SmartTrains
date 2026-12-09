@@ -290,7 +290,12 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	TArray<TSubclassOf<UFGItemDescriptor>> Kept;
 	for (const TSubclassOf<UFGItemDescriptor>& Item : Allowed)
 	{
-		if (Filter.Num() == 0 || Filter.Contains(Item))
+		// The game's "any item" filter is the base UFGItemDescriptor class, so an entry matches its subclasses.
+		const bool bPasses = Filter.Num() == 0 || Filter.ContainsByPredicate([&Item](const TSubclassOf<UFGItemDescriptor>& Entry)
+		{
+			return Entry && Item->IsChildOf(Entry);
+		});
+		if (bPasses)
 		{
 			Kept.Add(Item);
 		}
