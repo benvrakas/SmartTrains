@@ -256,24 +256,29 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	{
 		return;
 	}
-	const bool bLoad = Platform->GetIsInLoadMode();
-	if (Config->Role != (bLoad ? ESTRole::Supply : ESTRole::Demand))
+	if (Config->Role == ESTRole::Off)
 	{
 		return;
 	}
+	const bool bLoad = Platform->GetIsInLoadMode();
+	// A supplier never takes cargo in and a consumer or sink never gives it out, whatever switched the platform's mode.
+	const bool bOwnWay = bLoad ? Config->Role == ESTRole::Supply : STNames::Unloads(Config->Role);
 	TArray<TSubclassOf<UFGItemDescriptor>> Allowed;
-	for (const FSTItemRule& Rule : Config->Items)
+	if (bOwnWay)
 	{
-		// An any-item rule takes everything.
-		if (!Rule.Item)
+		for (const FSTItemRule& Rule : Config->Items)
+		{
+			// An any-item rule takes everything.
+			if (!Rule.Item)
+			{
+				return;
+			}
+			Allowed.AddUnique(Rule.Item);
+		}
+		if (Allowed.Num() == 0)
 		{
 			return;
 		}
-		Allowed.AddUnique(Rule.Item);
-	}
-	if (Allowed.Num() == 0)
-	{
-		return;
 	}
 	const TSubclassOf<UFGItemDescriptor> Nothing = UFGNoneDescriptor::StaticClass();
 	TArray<TSubclassOf<UFGItemDescriptor>>& Filter = bLoad ? Platform->mLoadItemFilter : Platform->mUnloadItemFilter;
@@ -320,8 +325,9 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	}
 	if (Refused.Num() > 0)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
-			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), *STNames::Settings(Config->Role, Config->Items));
+		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s%s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
+			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), *STNames::Settings(Config->Role, Config->Items),
+			bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train") : TEXT(", which never takes cargo from a train"));
 	}
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70.1 (beta)
+
+- **Platforms never move cargo the wrong way.** A Supply platform no longer takes cargo from a train, and a Demand or
+  Sink platform no longer gives cargo to one, even when Freight Car Control's per-car Load or Unload (or a player)
+  switches the platform's mode. In 0.70.0 the item check stepped aside there, so a forced Unload at a Supply platform
+  could still dump anything onto it. Freight Car Control's Skip and Platform modes work as before.
+- **`/st clear` reaches up to 1000 m** (was 500 m).
+
 ## 0.70.0 (beta)
 
 - **Platforms only take their own items.** A Supply platform now loads only the items it is set to, and a Demand

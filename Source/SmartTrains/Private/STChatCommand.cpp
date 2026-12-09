@@ -210,7 +210,7 @@ namespace
 	}
 
 	// Largest radius /st clear takes. [m]
-	constexpr double ClearMaxRadius = 500.0;
+	constexpr double ClearMaxRadius = 1000.0;
 	// Most items taken off one belt line in one go.
 	constexpr int32 ClearMaxItemsPerChain = 100000;
 

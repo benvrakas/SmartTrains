@@ -859,13 +859,18 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   game's filter (empty means any item) narrowed to them. If none are left, the transfer is blocked as Freight Car
   Control's skip does: the filter set to `UFGNoneDescriptor`, `mTransferBlockedByNoneFilter` on, and the fully
   load/unload rule off so the train isn't held.
-- **Left alone:** sinks, any-item rules, a platform whose mode doesn't match its role, filters already blocked, and
+- **Wrong way (0.70.1):** a Supply platform in unload mode, or a Demand or Sink platform in load mode, is blocked
+  outright. SmartTrains sets each platform's mode from its role, so only something else switches it: Freight Car
+  Control's per-car Load or Unload (it switches the platform's mode for the dock), or a player. Before 0.70.1 the check
+  stepped aside there, and a forced Unload at a Supply platform put whatever the car held on it.
+- **Left alone:** Off platforms, sinks and any-item rules in their own direction, filters already blocked, and
   observe-only.
 - **Why:** on the IB server platforms held mixed goods from earlier versions, which jammed the belts into their
   factories. Planning (dock maps, Freight Car Control skips) keeps cars at their platforms. Nothing checked the transfer
   itself, so any mistake there, or a hand-driven train, put wrong goods on a platform.
 - **Freight Car Control** has only per-car modes (Load, Unload, Skip, Platform) and no item lists, so it has no such
-  check. Its skip uses the same filters, and the two hooks combine: a blocked filter is left as it is.
+  check. Its skip uses the same filters, and the two hooks combine: a blocked filter is left as it is. Its Platform
+  mode is narrowed like any dock; its Load or Unload against a platform's role is blocked (wrong way, above).
 
 ## Dock maps
 
