@@ -65,13 +65,15 @@ Setting a role switches the platform to load (supply) or unload (demand and sink
   its job.
 - `/st emptycars`: deletes all cargo in the freight cars of the train you drive or look at (admin only, no undo).
   `/st emptycars all confirm` does it for every managed train. Logged as `EMPTY <train> by <player>: removed ...`.
-- `/st clear <radius m> [platforms] [confirm]`: deletes what belts, lifts, splitters, mergers, load balancers and pipes
-  (pumps, valves, junctions) within that many metres of you hold (admin only, no undo, at most 1000 m).
+- `/st clear <radius m> [confirm]`: deletes everything held within that many metres of you (admin only, no undo, at
+  most 1000 m): belts and lifts, splitters, mergers and load balancers, train platforms, storage containers, machines,
+  generators and every other building's inventory, and pipes, pumps, valves, junctions and fluid buffers.
   - Without `confirm` it only counts what it would delete.
+  - Kept: power shards and Somersloops in their slots, and the Space Elevator, HUB, MAM, AWESOME Sink and Shop, and
+    portals.
   - A belt empties along its whole belt line, up to the next machine, splitter or merger.
   - A pipe network wholly inside the radius is flushed, fluid type and all; one reaching outside has only its pieces
     inside emptied.
-  - With `platforms`, freight and fluid platforms are emptied too.
   - Logged as `CLEAR preview|done by <player> within <r> m of <place>: ...`.
 
 ## Migration (see Migration.md)

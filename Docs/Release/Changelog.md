@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.70.2 (beta)
+
+- **`/st clear` empties every inventory in range.** In 0.70.0 and 0.70.1 it found belts but no splitters, mergers, load
+  balancers or pipes: it measured distance from each building's own bounds, and in 1.0 those buildings have none. It now
+  measures along belts and pipes and from each building's place. It also empties train platforms, storage containers,
+  machines, generators, fluid buffers and every other building's inventory. Power shards, Somersloops, the Space
+  Elevator, HUB, MAM, AWESOME Sink and Shop and portals are left alone. The `platforms` word is gone: platforms are
+  always included.
+
 ## 0.70.1 (beta)
 
 - **Platforms never move cargo the wrong way.** A Supply platform no longer takes cargo from a train, and a Demand or
