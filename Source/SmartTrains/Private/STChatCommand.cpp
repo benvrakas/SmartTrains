@@ -1,5 +1,15 @@
 #include "STChatCommand.h"
+#include "Buildables/FGBuildableConveyorAttachment.h"
+#include "Buildables/FGBuildableConveyorBase.h"
+#include "Buildables/FGBuildablePipeline.h"
+#include "Buildables/FGBuildablePipelineAttachment.h"
 #include "Buildables/FGBuildableRailroadStation.h"
+#include "FGConveyorChainActor.h"
+#include "FGConveyorItem.h"
+#include "FGFluidIntegrantInterface.h"
+#include "FGInventoryComponent.h"
+#include "FGPipeConnectionComponent.h"
+#include "FGPipeSubsystem.h"
 #include "Buildables/FGBuildableTrainPlatformCargo.h"
 #include "Command/CommandSender.h"
 #include "EngineUtils.h"
@@ -199,6 +209,188 @@ namespace
 		return Word.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Word.Equals(TEXT("yes"), ESearchCase::IgnoreCase) || Word.Equals(TEXT("true"), ESearchCase::IgnoreCase);
 	}
 
+	// Largest radius /st clear takes. [m]
+	constexpr double ClearMaxRadius = 500.0;
+	// Most items taken off one belt line in one go.
+	constexpr int32 ClearMaxItemsPerChain = 100000;
+
+	// What /st clear found (bApply false) or emptied.
+	struct FClearCount
+	{
+		int32 BeltLines = 0;
+		int64 BeltItems = 0;
+		int32 Attachments = 0;
+		int64 AttachmentItems = 0;
+		int32 Pipes = 0;
+		double Fluid = 0.0;
+		int32 Platforms = 0;
+		int64 PlatformItems = 0;
+	};
+
+	bool IsWithin(const AActor* Actor, const FVector& Center, double Radius)
+	{
+		return Actor && Actor->GetComponentsBoundingBox(true).ComputeSquaredDistanceToPoint(Center) <= Radius * Radius;
+	}
+
+	int64 CountItems(const UFGInventoryComponent* Inventory)
+	{
+		int64 Count = 0;
+		if (Inventory)
+		{
+			TArray<FInventoryStack> Stacks;
+			Inventory->GetInventoryStacks(Stacks);
+			for (const FInventoryStack& Stack : Stacks)
+			{
+				Count += Stack.NumItems;
+			}
+		}
+		return Count;
+	}
+
+	int32 PipeNetwork(IFGFluidIntegrantInterface* Integrant)
+	{
+		for (const UFGPipeConnectionComponent* Connection : Integrant->GetPipeConnections())
+		{
+			if (Connection && Connection->GetPipeNetworkID() != INDEX_NONE)
+			{
+				return Connection->GetPipeNetworkID();
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	// Empties belts and lifts (their whole belt line, up to the next machine, splitter or merger), splitters, mergers
+	// and load balancers, and pipes, pumps, valves and junctions within Radius of Center; with bPlatforms also freight and
+	// fluid platforms. bApply false only counts. A pipe network wholly inside is flushed with its fluid type.
+	FClearCount ClearAround(UWorld* World, const FVector& Center, double Radius, bool bPlatforms, bool bApply)
+	{
+		FClearCount Count;
+		TSet<AFGConveyorChainActor*> Chains;
+		for (TActorIterator<AFGBuildableConveyorBase> It(World); It; ++It)
+		{
+			if (!IsWithin(*It, Center, Radius))
+			{
+				continue;
+			}
+			if (AFGConveyorChainActor* Chain = It->GetConveyorChainActor())
+			{
+				Chains.Add(Chain);
+			}
+			else if (bApply)
+			{
+				It->EmptyBelt();
+			}
+		}
+		for (AFGConveyorChainActor* Chain : Chains)
+		{
+			++Count.BeltLines;
+			if (!bApply)
+			{
+				Count.BeltItems += Chain->GetNumActualItems();
+				continue;
+			}
+			for (int32 Taken = 0; Taken < ClearMaxItemsPerChain; ++Taken)
+			{
+				int32 Index = INDEX_NONE;
+				const FConveyorBeltItem* Item = Chain->FindItemClosestToOffset(0.f, TNumericLimits<float>::Max(), false, Index);
+				if (!Item || Index == INDEX_NONE)
+				{
+					break;
+				}
+				Chain->Factory_RemoveItemAt(Index, Item->Item.GetItemClass());
+				++Count.BeltItems;
+			}
+		}
+		for (TActorIterator<AFGBuildableConveyorAttachment> It(World); It; ++It)
+		{
+			UFGInventoryComponent* Buffer = IsWithin(*It, Center, Radius) ? It->GetBufferInventory() : nullptr;
+			if (!Buffer)
+			{
+				continue;
+			}
+			++Count.Attachments;
+			Count.AttachmentItems += CountItems(Buffer);
+			if (bApply)
+			{
+				Buffer->Empty();
+			}
+		}
+		// Pipes: each network's pieces inside and in all.
+		TMap<int32, TArray<AActor*>> Inside;
+		TMap<int32, int32> Total;
+		auto NotePipe = [&](AActor* Actor)
+		{
+			IFGFluidIntegrantInterface* Integrant = Cast<IFGFluidIntegrantInterface>(Actor);
+			if (!Integrant)
+			{
+				return;
+			}
+			const int32 Network = PipeNetwork(Integrant);
+			++Total.FindOrAdd(Network);
+			if (IsWithin(Actor, Center, Radius))
+			{
+				Inside.FindOrAdd(Network).Add(Actor);
+				const FFluidBox* Box = Integrant->GetFluidBox();
+				Count.Fluid += Box ? Box->Content : 0.0;
+				++Count.Pipes;
+			}
+		};
+		for (TActorIterator<AFGBuildablePipeline> It(World); It; ++It)
+		{
+			NotePipe(*It);
+		}
+		for (TActorIterator<AFGBuildablePipelineAttachment> It(World); It; ++It)
+		{
+			NotePipe(*It);
+		}
+		AFGPipeSubsystem* Pipes = bApply ? AFGPipeSubsystem::Get(World) : nullptr;
+		for (const TPair<int32, TArray<AActor*>>& Each : Inside)
+		{
+			if (!Pipes)
+			{
+				break;
+			}
+			if (Each.Key != INDEX_NONE && Each.Value.Num() == Total.FindRef(Each.Key))
+			{
+				Pipes->FlushPipeNetwork(Each.Key);
+				continue;
+			}
+			for (AActor* Actor : Each.Value)
+			{
+				Pipes->FlushIntegrant(Actor);
+			}
+		}
+		if (bPlatforms)
+		{
+			for (TActorIterator<AFGBuildableTrainPlatformCargo> It(World); It; ++It)
+			{
+				UFGInventoryComponent* Inventory = IsWithin(*It, Center, Radius) ? It->GetInventory() : nullptr;
+				if (!Inventory)
+				{
+					continue;
+				}
+				++Count.Platforms;
+				Count.PlatformItems += CountItems(Inventory);
+				if (bApply)
+				{
+					Inventory->Empty();
+				}
+			}
+		}
+		return Count;
+	}
+
+	FString DescribeClear(const FClearCount& Count, bool bPlatforms)
+	{
+		FString Text = FString::Printf(TEXT("%d belt lines (%lld items), %d splitters, mergers and load balancers (%lld items), %d pipes, pumps, valves and junctions (%.0f m3)"),
+			Count.BeltLines, Count.BeltItems, Count.Attachments, Count.AttachmentItems, Count.Pipes, Count.Fluid);
+		if (bPlatforms)
+		{
+			Text += FString::Printf(TEXT(", %d platforms (%lld items, fluids in litres)"), Count.Platforms, Count.PlatformItems);
+		}
+		return Text;
+	}
+
 	const TCHAR* Help[] = {
 		TEXT("/st status | jobs | fit"),
 		TEXT("/st monitor [text]   (consumers, suppliers and trains of the loop plan; text prints it in chat)"),
@@ -215,6 +407,7 @@ namespace
 		TEXT("/st testcopy [session name] | /st backup"),
 		TEXT("/st settings | /st set <setting> <value>   (the server's settings; changing them is admin only)"),
 		TEXT("/st emptycars | /st emptycars all confirm   (deletes the cargo of the train you drive or look at, or of every managed train; admin only)"),
+		TEXT("/st clear <radius m> [platforms] [confirm]   (deletes what belts, lifts, splitters, mergers, load balancers and pipes around you hold; platforms too with platforms; admin only)"),
 	};
 }
 
@@ -333,6 +526,40 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 		}
 		const int32 Removed = Subsystem->EmptyTrainCars(Train, Who);
 		Sender->SendChatMessage(FString::Printf(TEXT("Emptied the freight cars of %s (%d items and m3 deleted)."), *STLayout::Name(Train), Removed));
+		return EExecutionStatus::COMPLETED;
+	}
+	if (Verb == TEXT("clear"))
+	{
+		if (!Allowed(Sender, *Subsystem, STAccess::EChange::Network, TEXT("clear belts and pipes")))
+		{
+			return EExecutionStatus::UNCOMPLETED;
+		}
+		const AFGPlayerController* Controller = Sender ? Sender->GetPlayer() : nullptr;
+		const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+		const double Radius = Arguments.Num() > 1 ? FCString::Atod(*Arguments[1]) : 0.0;
+		if (!Pawn || Radius <= 0.0 || Radius > ClearMaxRadius)
+		{
+			Sender->SendChatMessage(FString::Printf(TEXT("Use /st clear <radius in metres, up to %.0f> [platforms] [confirm], standing in the factory."), ClearMaxRadius), FLinearColor::Red);
+			return EExecutionStatus::BAD_ARGUMENTS;
+		}
+		bool bPlatforms = false;
+		bool bConfirm = false;
+		for (int32 Index = 2; Index < Arguments.Num(); ++Index)
+		{
+			bPlatforms |= Arguments[Index].Equals(TEXT("platforms"), ESearchCase::IgnoreCase);
+			bConfirm |= Arguments[Index].Equals(TEXT("confirm"), ESearchCase::IgnoreCase);
+		}
+		const FVector Center = Pawn->GetActorLocation();
+		const FClearCount Count = ClearAround(World, Center, Radius * 100.0, bPlatforms, bConfirm);
+		const FString Described = DescribeClear(Count, bPlatforms);
+		UE_LOG(LogSmartTrains, Log, TEXT("CLEAR %s by %s within %.0f m of %s: %s"), bConfirm ? TEXT("done") : TEXT("preview"), *Who, Radius, *Center.ToCompactString(), *Described);
+		if (!bConfirm)
+		{
+			Sender->SendChatMessage(FString::Printf(TEXT("Within %.0f m: %s. Belts empty along their whole line, up to the next machine, splitter or merger. This deletes it all, with no undo: add confirm to do it."),
+				Radius, *Described), FLinearColor::Red);
+			return EExecutionStatus::COMPLETED;
+		}
+		Sender->SendChatMessage(FString::Printf(TEXT("Cleared within %.0f m: %s."), Radius, *Described));
 		return EExecutionStatus::COMPLETED;
 	}
 	if (Verb == TEXT("jobs"))

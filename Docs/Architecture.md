@@ -845,6 +845,28 @@ The view goes to `USTMonitorWindow` (Overview, Consumers, Suppliers and Trains t
 `Server_RequestMonitor` / `Client_Monitor` once a second while the window is open. `/st monitor text` and the server
 console print the same report, logged as `MONITOR` lines every 5 minutes while trains are managed.
 
+## Transfer check
+
+Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAccess::InstallTransferCheck`,
+`LimitTransfer`).
+
+- **Where:** a hook after `AFGBuildableTrainPlatformCargo::EvaluateRuleSet`. That is where the game fills the
+  platform's `mLoadItemFilter` and `mUnloadItemFilter` from the docked train's stop rules. `TransferInventory` and the
+  load/unload settings (`UpdateLoadSettings`, `UpdateUnloadSettings`: what is left to move, so when the transfer is
+  done) both read those filters through `UFGInventoryComponent::GetRelevantStackIndexes`. So narrowing them keeps the
+  transfer and its end in step, and a car holding other items leaves when its own are done.
+- **What:** a Supply platform in load mode, or a Demand platform in unload mode, keeps only its items. That is the
+  game's filter (empty means any item) narrowed to them. If none are left, the transfer is blocked as Freight Car
+  Control's skip does: the filter set to `UFGNoneDescriptor`, `mTransferBlockedByNoneFilter` on, and the fully
+  load/unload rule off so the train isn't held.
+- **Left alone:** sinks, any-item rules, a platform whose mode doesn't match its role, filters already blocked, and
+  observe-only.
+- **Why:** on the IB server platforms held mixed goods from earlier versions, which jammed the belts into their
+  factories. Planning (dock maps, Freight Car Control skips) keeps cars at their platforms. Nothing checked the transfer
+  itself, so any mistake there, or a hand-driven train, put wrong goods on a platform.
+- **Freight Car Control** has only per-car modes (Load, Unload, Skip, Platform) and no item lists, so it has no such
+  check. Its skip uses the same filters, and the two hooks combine: a blocked filter is left as it is.
+
 ## Dock maps
 
 `GetDockMaps` returns the vehicle beside each platform for every way the train may dock:

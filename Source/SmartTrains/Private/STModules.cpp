@@ -36,6 +36,7 @@ void USTGameInstanceModule::DispatchLifecycleEvent(ELifecyclePhase Phase)
 		STClipboardHooks::Install();
 		STDockHooks::Install();
 		FSTPlatformAccess::InstallSignalHook();
+		FSTPlatformAccess::InstallTransferCheck();
 		STDepots::ResolveVanillaAssets();
 		TArray<UWidgetBlueprintHookData*> Hooks;
 		STUIHooks::Register(this, Hooks);

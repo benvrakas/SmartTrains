@@ -102,6 +102,11 @@ supplier's platforms line up with the cars that load there.
   train's loop, which consumers a train fits, and every consumer's pattern with its trains.
 - **Empty cars** (`/st emptycars`, admin): deletes the cargo of the train you drive or look at;
   `/st emptycars all confirm` empties every managed train.
+- **Clear a factory** (`/st clear <radius m> [platforms] confirm`, admin): deletes what belts, lifts, splitters,
+  mergers, load balancers and pipes around you hold (and platforms, with `platforms`), to clear out wrong goods.
+  Without `confirm` it only counts them.
+- **Platforms only take their own items.** A Supply platform loads only its items and a Demand platform unloads only
+  its items, whatever train docks there, so a car holding something else keeps it.
 - **Hold / Resume** in a managed train's locomotive menu: a held train stops and gets no loop until Resume.
 - **Manage new trains** (Mods menu, off by default): new trains with freight cars and no timetable are managed 30 s
   after you last added a car.

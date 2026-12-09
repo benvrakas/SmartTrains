@@ -35,6 +35,11 @@ public:
 	static void GuardConnection(class AFGBuildableRailroadSignal* Signal, class UFGRailroadTrackConnectionComponent* Connection);
 	// Keeps held signals at stop when their block changes (server only; not in editor builds).
 	static void InstallSignalHook();
+	// Hard check on car-platform transfers (server only; not in editor builds): a Supply platform loads only its items
+	// and a Demand platform unloads only its items, whatever train docks (Docs/Architecture.md, "Transfer check").
+	static void InstallTransferCheck();
+	// Narrows Platform's load or unload filter to its SmartTrains items, or blocks the transfer if none are left.
+	static void LimitTransfer(AFGBuildableTrainPlatformCargo* Platform);
 
 	// The stay of the train docked at Station (Docs/Architecture.md, "Leaving the consumer"). bHold: it stays until
 	// released, unloading as room appears, for at most Seconds more; otherwise it leaves once its platforms finish the

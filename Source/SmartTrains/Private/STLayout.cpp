@@ -23,7 +23,9 @@
 #include "Resources/FGItemDescriptor.h"
 #include "SmartTrains.h"
 #include "STDepotSignal.h"
+#include "STSubsystem.h"
 #include "STTypes.h"
+#include "Resources/FGNoneDescriptor.h"
 
 EFreightCargoType FSTPlatformAccess::GetCargoType(const AFGBuildableTrainPlatformCargo* Platform)
 {
@@ -220,6 +222,107 @@ void FSTPlatformAccess::InstallSignalHook()
 	});
 	UE_LOG(LogSmartTrains, Log, TEXT("Signal hold hook installed"));
 #endif
+}
+
+void FSTPlatformAccess::InstallTransferCheck()
+{
+#if WITH_EDITOR
+	UE_LOG(LogSmartTrains, Log, TEXT("Editor build: transfer check not installed"));
+#else
+	static bool bInstalled = false;
+	if (bInstalled)
+	{
+		return;
+	}
+	bInstalled = true;
+	// The game sets the platform's load and unload item filters for a docked car here; its transfer and its check for a
+	// finished transfer both read them.
+	SUBSCRIBE_METHOD_AFTER(AFGBuildableTrainPlatformCargo::EvaluateRuleSet, [](AFGBuildableTrainPlatformCargo* Self)
+	{
+		if (Self && Self->HasAuthority())
+		{
+			LimitTransfer(Self);
+		}
+	});
+	UE_LOG(LogSmartTrains, Log, TEXT("Transfer check installed"));
+#endif
+}
+
+void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
+{
+	const ASTSubsystem* Subsystem = ASTSubsystem::Get(Platform);
+	const FSTPlatformConfig* Config = Subsystem && !Subsystem->GetSettings().bObserveOnly ? Subsystem->FindPlatformConfig(Platform) : nullptr;
+	if (!Config)
+	{
+		return;
+	}
+	const bool bLoad = Platform->GetIsInLoadMode();
+	if (Config->Role != (bLoad ? ESTRole::Supply : ESTRole::Demand))
+	{
+		return;
+	}
+	TArray<TSubclassOf<UFGItemDescriptor>> Allowed;
+	for (const FSTItemRule& Rule : Config->Items)
+	{
+		// An any-item rule takes everything.
+		if (!Rule.Item)
+		{
+			return;
+		}
+		Allowed.AddUnique(Rule.Item);
+	}
+	if (Allowed.Num() == 0)
+	{
+		return;
+	}
+	const TSubclassOf<UFGItemDescriptor> Nothing = UFGNoneDescriptor::StaticClass();
+	TArray<TSubclassOf<UFGItemDescriptor>>& Filter = bLoad ? Platform->mLoadItemFilter : Platform->mUnloadItemFilter;
+	// Already blocked (Freight Car Control's skip, or a timetable rule of none).
+	if (Filter.Contains(Nothing))
+	{
+		return;
+	}
+	TArray<TSubclassOf<UFGItemDescriptor>> Kept;
+	for (const TSubclassOf<UFGItemDescriptor>& Item : Allowed)
+	{
+		if (Filter.Num() == 0 || Filter.Contains(Item))
+		{
+			Kept.Add(Item);
+		}
+	}
+	// What the side giving holds that the platform doesn't take, for the log.
+	const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Platform->mDockedRailroadVehicle);
+	const UFGInventoryComponent* From = bLoad ? Platform->GetInventory() : (Car ? Car->GetFreightInventory() : nullptr);
+	TSet<FString> Refused;
+	if (From)
+	{
+		TArray<FInventoryStack> Stacks;
+		From->GetInventoryStacks(Stacks);
+		for (const FInventoryStack& Stack : Stacks)
+		{
+			const TSubclassOf<UFGItemDescriptor> Item = Stack.Item.GetItemClass();
+			if (Item && !Kept.Contains(Item))
+			{
+				Refused.Add(UFGItemDescriptor::GetItemName(Item).ToString());
+			}
+		}
+	}
+	if (Kept.Num() == 0)
+	{
+		Filter.Reset();
+		Filter.Add(Nothing);
+		Platform->mTransferBlockedByNoneFilter = true;
+		Platform->mHasFullyLoadUnloadRule = false;
+	}
+	else
+	{
+		Filter = Kept;
+	}
+	if (Refused.Num() > 0)
+	{
+		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
+			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), *STNames::Settings(Config->Role, Config->Items));
+	}
 }
 
 void FSTPlatformAccess::CountConnections(const AFGBuildableTrainPlatformCargo* Platform, int32& OutInputs, int32& OutOutputs)

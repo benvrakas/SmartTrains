@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.70.0 (beta)
+
+- **Platforms only take their own items.** A Supply platform now loads only the items it is set to, and a Demand
+  platform unloads only its items, whatever train docks there, managed or not. Before, a car docked at the wrong
+  platform (from a bug, a leftover, or a hand-driven train) moved anything it held. That left mixed goods on platforms
+  that then jammed the belts into the factory. A car holding something else keeps it; the log says so (`TRANSFER`
+  lines). Sink platforms and platforms set to take any item are unchanged.
+- **`/st clear <radius> [platforms] confirm`** (admin): deletes what the belts, lifts, splitters, mergers, load
+  balancers and pipes within that many metres of you hold, to clear wrong goods out of a factory. Add `platforms` to
+  empty freight and fluid platforms too. Without `confirm` it only counts what it would delete.
+
 ## 0.69.2 (beta)
 
 - **The train menu and ride HUD say why a train waits.** A train waiting at its consumer, or for a free station on a
