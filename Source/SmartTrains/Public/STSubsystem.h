@@ -53,6 +53,9 @@ struct FSTConsumer
 	bool bRateKnown = false;
 	// Round trip over its nearest suppliers with the stays. [s]
 	double RoundTrip = 0.0;
+	// Some item's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
+	// trains serve it.
+	bool bPushPullOnly = false;
 	// Rate times round trip: its share of all trains is its share of this.
 	double Need = 0.0;
 	// Trains it should have, and the trains on its loop now.

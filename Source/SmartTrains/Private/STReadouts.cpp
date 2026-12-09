@@ -116,7 +116,7 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 			FSTSourceView& Link = View.Links.AddDefaulted_GetRef();
 			Link.Station = STLayout::Name(Supplier.Station.Get());
 			Link.Item = Source.Item.Get();
-			Link.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Identifier);
+			Link.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Identifier, Consumer->bPushPullOnly);
 			Link.Rate = static_cast<float>(Supplier.Rate);
 			Link.Taken = static_cast<float>(Source.Taken);
 		}
@@ -281,7 +281,7 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			FSTSourceView& Each = View.Suppliers.AddDefaulted_GetRef();
 			Each.Station = STLayout::Name(mSuppliers[Source.Supplier].Station.Get());
 			Each.Item = Source.Item.Get();
-			Each.Seconds = EstimateTravelSeconds(mSuppliers[Source.Supplier].Station.Get(), Station);
+			Each.Seconds = EstimateTravelSeconds(mSuppliers[Source.Supplier].Station.Get(), Station, Consumer->bPushPullOnly);
 			Each.Rate = static_cast<float>(mSuppliers[Source.Supplier].Rate);
 			Each.Taken = static_cast<float>(Source.Taken);
 		}

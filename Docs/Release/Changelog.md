@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70.5 (beta)
+
+- **Push-pull trains get loops again between dead-end stations.** A consumer whose suppliers can only be reached by
+  backing out of a station, such as a water shuttle between two dead-end bays, counted as having no supplier, so a
+  push-pull train given to Smart Trains there stood idle with "no loop: no consumer it fits has a known need". Smart
+  Trains now counts those suppliers for push-pull trains, times the round trip for them, and keeps trains with a
+  locomotive at one end only off such consumers.
+
 ## 0.70.4 (beta)
 
 - **Trains you run yourself move cargo again at Smart Trains platforms.** Since 0.70.0 a train whose timetable stop

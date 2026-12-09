@@ -44,7 +44,12 @@ notes are in the git history of this file.
      recipes, shared over the station's slots taking it) and the slot's rate (their sum). The consumer's rate is its
      busiest slot's: a train brings one car per slot per round.
    - **Sources** (`FSTLoopSource`): biggest consumers first, each slot item takes its rate from the suppliers of the
-     item on the same rail network, nearest first, within their spare rate (`STLoopMath::Allocate`).
+     item on the same rail network, nearest first, within their spare rate (`STLoopMath::Allocate`). The suppliers are
+     those a train with one locomotive can drive from; if an item has none, those a push-pull train can (backing out,
+     arriving from the far end). Such a consumer is **push-pull only** (`FSTConsumer::bPushPullOnly`): its round trip
+     is timed for push-pull trains and `FitsConsumer` turns away trains with one locomotive. Before 0.70.5 the model
+     looked only at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its
+     push-pull train no loop ("no consumer it fits has a known need").
    - **Round trip:** from the consumer to the nearest supplier still to visit, and so on, then back, plus the stays
      (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x round trip x supply share.
    - **Supply share** (`FSTConsumer::Supply`): what its suppliers can give of it. A supplier taken beyond its rate

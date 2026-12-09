@@ -475,21 +475,30 @@ void ASTSubsystem::BuildLoopModel()
 			{
 				TArray<int32> Candidates;
 				TArray<STLoopMath::FOffer> Offers;
-				for (int32 Index = 0; Index < mSuppliers.Num(); ++Index)
+				// Suppliers a train with one locomotive reaches; if there are none, those a push-pull train reaches.
+				for (const bool bPushPull : {false, true})
 				{
-					const FSTSupplier& Supplier = mSuppliers[Index];
-					const AFGBuildableRailroadStation* From = Supplier.Station.IsValid() ? Supplier.Station->GetStation() : nullptr;
-					if (Supplier.Item != Slot.Items[Item] || !From || !Building || From->GetTrackGraphID() != Building->GetTrackGraphID() || Supplier.Station == Consumer.Station)
+					for (int32 Index = 0; Index < mSuppliers.Num(); ++Index)
 					{
-						continue;
+						const FSTSupplier& Supplier = mSuppliers[Index];
+						const AFGBuildableRailroadStation* From = Supplier.Station.IsValid() ? Supplier.Station->GetStation() : nullptr;
+						if (Supplier.Item != Slot.Items[Item] || !From || !Building || From->GetTrackGraphID() != Building->GetTrackGraphID() || Supplier.Station == Consumer.Station)
+						{
+							continue;
+						}
+						const float Travel = EstimateTravelSeconds(Supplier.Station.Get(), Station, bPushPull);
+						if (Travel < 0.f)
+						{
+							continue;
+						}
+						Candidates.Add(Index);
+						Offers.Add({Travel, Supplier.Rate < 0.0 ? -1.0 : FMath::Max(0.0, Supplier.Rate - Supplier.Taken)});
 					}
-					const float Travel = EstimateTravelSeconds(Supplier.Station.Get(), Station);
-					if (Travel < 0.f)
+					if (Candidates.Num() > 0)
 					{
-						continue;
+						Consumer.bPushPullOnly |= bPushPull;
+						break;
 					}
-					Candidates.Add(Index);
-					Offers.Add({Travel, Supplier.Rate < 0.0 ? -1.0 : FMath::Max(0.0, Supplier.Rate - Supplier.Taken)});
 				}
 				if (Candidates.Num() == 0)
 				{
@@ -512,7 +521,7 @@ void ASTSubsystem::BuildLoopModel()
 		// Round trip: the shortest round from the consumer through its suppliers and back, with the stays.
 		double RoundTrip = EstimateStaySeconds(Station);
 		double Travel = 0.0;
-		const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), false, &Travel);
+		const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), Consumer.bPushPullOnly, &Travel);
 		RoundTrip += Travel;
 		for (const AFGTrainStationIdentifier* Each : Round)
 		{
@@ -621,6 +630,11 @@ bool ASTSubsystem::FitsConsumer(const AFGTrain* Train, const FSTConsumer& Consum
 	if (!CanServe(Train, Station))
 	{
 		OutWhy = TEXT("not on its rail network");
+		return false;
+	}
+	if (Consumer.bPushPullOnly && !IsPushPull(Train))
+	{
+		OutWhy = TEXT("its suppliers are reached only by backing out of a station, so it needs a locomotive at each end");
 		return false;
 	}
 	const TArray<TArray<AFGRailroadVehicle*>> Maps = GetDockMaps(Train, Station);
@@ -3450,7 +3464,7 @@ TArray<FSTSourceView> ASTSubsystem::FindLoopsTaking(const AFGTrainStationIdentif
 			FSTSourceView& Loop = Loops.AddDefaulted_GetRef();
 			Loop.Station = STLayout::Name(Each.Station.Get());
 			Loop.Item = Item;
-			Loop.Seconds = EstimateTravelSeconds(Station, Each.Station.Get());
+			Loop.Seconds = EstimateTravelSeconds(Station, Each.Station.Get(), Each.bPushPullOnly);
 			Loop.Taken = static_cast<float>(Source.Taken);
 			Loop.Trains = Each.Trains.Num();
 			Loop.AtDepot = Each.AtDepot;
