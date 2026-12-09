@@ -59,6 +59,40 @@ bool FSTPlatformAccess::FollowPath(AFGTrain* Train, const TArray<UFGRailroadTrac
 	return true;
 }
 
+bool FSTPlatformAccess::DockWhereItStands(AFGTrain* Train, AFGLocomotive* Locomotive, UFGRailroadTrackConnectionComponent* Ahead, AFGBuildableRailroadStation* Station)
+{
+	if (!IsValid(Train) || !IsValid(Locomotive) || !Ahead || !IsValid(Station))
+	{
+		return false;
+	}
+	// Switching autopilot on clears the path; switching it off had cleared the lead too.
+	if (!Train->IsSelfDrivingEnabled())
+	{
+		Train->SetSelfDrivingEnabled(true);
+	}
+	if (Train->mMultipleUnitMaster != Locomotive)
+	{
+		Train->mMultipleUnitMaster = Locomotive;
+		Train->OnMultipleUnitMasterChanged();
+	}
+	FRailroadPathSharedPtr Path = MakeShared<FRailroadPath>();
+	Path->Station = Station;
+	Path->PathPoints.SetNum(1);
+	Path->PathPoints[0].TrackConnection = Ahead;
+	Path->PathPoints[0].Distance = 0.f;
+	FRailroadPathFindingResult Result;
+	Result.Locomotive = Locomotive;
+	Result.Goal = Ahead;
+	Result.Path = Path;
+	Result.Result = ERailroadPathFindingResult::RPFR_Success;
+	if (!Train->mAtcData.SetPath(Result))
+	{
+		return false;
+	}
+	Train->GotoSelfDrivingState(ESelfDrivingLocomotiveState::SDLS_FollowPath);
+	return true;
+}
+
 bool FSTPlatformAccess::IsFollowing(const AFGTrain* Train, const UFGRailroadTrackConnectionComponent* Goal)
 {
 	return IsValid(Train) && Train->mSelfDrivingData.State == ESelfDrivingLocomotiveState::SDLS_FollowPath && Train->mAtcData.HasPath()

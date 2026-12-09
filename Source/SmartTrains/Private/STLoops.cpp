@@ -1117,6 +1117,8 @@ namespace
 	constexpr double SupplyShare = 0.5;
 	// How often a train waiting at its consumer is looked at again. [s]
 	constexpr double ConsumerCheckSeconds = 2.0;
+	// A train set to dock again where it stands that isn't docked after this long goes on. [s]
+	constexpr double ConsumerRedockSeconds = 10.0;
 	// A train's game route is searched again after this long, and at most this many searches run per monitor pass.
 	constexpr double GameRouteSeconds = 60.0;
 	constexpr int32 GameRouteSearchesPerPass = 4;
@@ -1496,6 +1498,7 @@ void ASTSubsystem::BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdenti
 	State.ConsumerWaitSince = Now();
 	State.ConsumerCheckedAt = Now();
 	State.bConsumerWaitLogged = false;
+	State.ConsumerRedockAt = 0.0;
 }
 
 void ASTSubsystem::NoteDockingComplete(AFGTrain* Train)
@@ -1559,7 +1562,20 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 		EndConsumerWait(State, TEXT("the train or its station is gone"), false);
 		return;
 	}
-	if (Train->IsPlayerDriven() || (State.bConsumerStanding && Train->IsSelfDrivingEnabled()))
+	// Set to dock again where it stands: its autopilot is on until that dock is over.
+	const bool bRedocking = State.ConsumerRedockAt > 0.0;
+	if (bRedocking && !bDockOver && !Train->IsPlayerDriven())
+	{
+		if (Train->IsDocked() || Time - State.ConsumerRedockAt < ConsumerRedockSeconds)
+		{
+			return;
+		}
+		EndConsumerWait(State, FString::Printf(TEXT("it didn't dock again where it stands within %.0f s (docking state %d)"), ConsumerRedockSeconds,
+			static_cast<int32>(Train->GetDockingState())), true);
+		return;
+	}
+	State.ConsumerRedockAt = 0.0;
+	if (Train->IsPlayerDriven() || (State.bConsumerStanding && Train->IsSelfDrivingEnabled() && !bRedocking))
 	{
 		EndConsumerWait(State, TEXT("a player drives it or switched its autopilot on"), false);
 		return;
@@ -1620,7 +1636,7 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 		break;
 	}
 	// It stays: standing with its autopilot off, so the train and the platforms stay open to players.
-	if (!State.bConsumerStanding)
+	if (!State.bConsumerStanding || Train->IsSelfDrivingEnabled())
 	{
 		const AFGRailroadTimeTable* TimeTable = Train->GetTimeTable();
 		State.bConsumerStanding = true;
@@ -1634,19 +1650,74 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 			*STLayout::Name(Train), *STLayout::Name(Station), bRoom ? *Room : Want < Planned ? TEXT("the consumer has no room for what it holds") : TEXT("unloaded"),
 			*Supply, ShortItems.Num() > 0 ? *(TEXT("; ") + Shortage) : TEXT(""), SupplyShare * 100.0);
 	}
-	// Room for its cargo: it docks again where it stands and unloads once more.
-	if (bRoom && !Train->IsDocked())
+	// Room for its cargo: it docks again where it stands and unloads once more; a train that can't goes on with it.
+	// Not as its dock ends: the station frees itself only after that.
+	if (bRoom && !bDockOver && !Train->IsDocked())
 	{
-		if (Train->GetDockingState() == ETrainDockingState::TDS_ReadyToDock)
+		FString Why;
+		if (DockAgain(State, Station, Why))
 		{
+			State.ConsumerRedockAt = Time;
 			UE_LOG(LogSmartTrains, Log, TEXT("CONSUMER %s docks again at %s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), *Room);
-			Train->Dock();
 		}
 		else
 		{
-			UE_LOG(LogSmartTrains, Verbose, TEXT("CONSUMER %s can't dock where it stands at %s (%s)"), *STLayout::Name(Train), *STLayout::Name(Station), *Room);
+			EndConsumerWait(State, FString::Printf(TEXT("%s, but it can't dock again where it stands: %s"), *Room, *Why), true);
 		}
 	}
+}
+
+bool ASTSubsystem::DockAgain(FSTTrainState& State, AFGTrainStationIdentifier* Station, FString& OutWhy)
+{
+	AFGTrain* Train = State.Train;
+	AFGRailroadTimeTable* TimeTable = Train->GetTimeTable();
+	AFGBuildableRailroadStation* Building = Station->GetStation();
+	if (!TimeTable || TimeTable->GetNumStops() == 0 || !Building)
+	{
+		OutWhy = TEXT("no timetable or station");
+		return false;
+	}
+	// Its stop at the consumer: the one before the stop it goes on to, else any stop there.
+	const int32 Count = TimeTable->GetNumStops();
+	int32 Stop = TimeTable->IsValidStop(State.ConsumerNextStop) ? (State.ConsumerNextStop + Count - 1) % Count : INDEX_NONE;
+	for (int32 Index = 0; Index < Count && (Stop == INDEX_NONE || TimeTable->GetStop(Stop).Station.Get() != Station); ++Index)
+	{
+		Stop = Index;
+	}
+	if (TimeTable->GetStop(Stop).Station.Get() != Station)
+	{
+		OutWhy = TEXT("its timetable has no stop there");
+		return false;
+	}
+	// The locomotive standing at the station's stop point, facing its connection, leads (as when it arrived).
+	AFGLocomotive* Lead = nullptr;
+	UFGRailroadTrackConnectionComponent* Ahead = nullptr;
+	FString Seen;
+	for (AFGLocomotive* Locomotive : STLayout::GetPossibleDockingLocomotives(Train))
+	{
+		const FRailroadTrackPosition& Position = Locomotive->GetTrackPosition();
+		UFGRailroadTrackConnectionComponent* Connection = Position.GetForwardConnection();
+		const float Off = FMath::Abs(Position.GetReverseOffset() - TrainConstants::DOCK_STOP_OFFSET);
+		Seen += FString::Printf(TEXT("%s%s %.0f cm from the stop point%s"), Seen.IsEmpty() ? TEXT("") : TEXT("; "), *GetNameSafe(Locomotive), Off,
+			Connection && Connection->GetStation() == Building ? TEXT("") : TEXT(", not facing the station"));
+		if (!Lead && Connection && Connection->GetStation() == Building && Off < TrainConstants::DOCK_DISTANCE)
+		{
+			Lead = Locomotive;
+			Ahead = Connection;
+		}
+	}
+	if (!Lead)
+	{
+		OutWhy = Seen.IsEmpty() ? FString(TEXT("no locomotive leads")) : Seen;
+		return false;
+	}
+	TimeTable->SetCurrentStop(Stop);
+	if (!FSTPlatformAccess::DockWhereItStands(Train, Lead, Ahead, Building))
+	{
+		OutWhy = TEXT("the game refused the path");
+		return false;
+	}
+	return true;
 }
 
 //~ Skipping a pickup (Docs/Architecture.md, "Skipping a pickup")
@@ -1761,6 +1832,7 @@ void ASTSubsystem::EndConsumerWait(FSTTrainState& State, const FString& Why, boo
 	State.bConsumerStanding = false;
 	State.ConsumerWaitStation = nullptr;
 	State.ConsumerNextStop = INDEX_NONE;
+	State.ConsumerRedockAt = 0.0;
 	const double Waited = Now() - State.ConsumerWaitSince;
 	// A train that only unloaded goes unremarked; a wait is logged with how it ended.
 	if (State.bConsumerWaitLogged)

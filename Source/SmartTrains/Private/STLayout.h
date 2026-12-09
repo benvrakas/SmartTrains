@@ -22,6 +22,9 @@ public:
 	// along Route (track exits in order, no station at the end) and has it follow it: the game follows a path with no
 	// station only in its follow-path state. False if the train refused it.
 	static bool FollowPath(AFGTrain* Train, const TArray<class UFGRailroadTrackConnectionComponent*>& Route);
+	// Has Train dock where it stands in Station: autopilot on, Locomotive its lead, and a path of the one connection
+	// Ahead (the station's, just ahead of Locomotive), so the game docks it as on arriving. False if the train refused it.
+	static bool DockWhereItStands(AFGTrain* Train, AFGLocomotive* Locomotive, class UFGRailroadTrackConnectionComponent* Ahead, AFGBuildableRailroadStation* Station);
 	// True if Train follows a path ending at Goal.
 	static bool IsFollowing(const AFGTrain* Train, const class UFGRailroadTrackConnectionComponent* Goal);
 	// True if the rest of the path Train's automatic control follows runs over one of Tracks.

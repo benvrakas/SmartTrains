@@ -302,6 +302,8 @@ private:
 	bool HasConsumerRoom(const FSTTrainState& State, FString& OutWhy) const;
 	// Ends the wait; a train standing between docks finishes its stop there, and bDrive switches its autopilot on again.
 	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bDrive);
+	// Docks a train standing at its consumer again where it stands; false (and OutWhy) if it can't.
+	bool DockAgain(FSTTrainState& State, AFGTrainStationIdentifier* Station, FString& OutWhy);
 	//~ One line (Docs/Architecture.md, "One line"): a loop train goes on to a station on one line with the one it
 	// leaves only once that station is free.
 	// Whether From and To are on one line for Train: the ways there and back run over the same tracks, so two trains
