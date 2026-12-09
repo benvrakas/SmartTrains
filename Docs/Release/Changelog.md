@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.69.2 (beta)
+
+- **The train menu and ride HUD say why a train waits.** A train waiting at its consumer, or for a free station on a
+  one-track line, now shows a **Waiting** badge with the reason. For example: "Waits at Rocky Desert Encased Uranium Cell
+  In 1: empty; it goes when its suppliers will have 50 % of a load for it by the time it gets there (now 0 %)". Until
+  now it said "On its loop", so a waiting train looked stuck. The monitor's train list says the same.
+- **Supply counts what is made on the way.** A train waiting at its consumer for supply used to count only what its
+  suppliers held at that moment. On a long round it waited for half a load to be there first, then spent the whole
+  trip getting there, while the cargo would have built up anyway. It now counts what each supplier's machines make
+  until the train would reach them: each machine's recipe rate times its current productivity, so a stopped factory
+  counts as making nothing.
+
 ## 0.69.1 (beta)
 
 - **Fixed: trains standing at their consumer never docked again.** Since 0.67.0 a train waiting at its consumer stands

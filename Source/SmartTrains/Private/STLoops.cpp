@@ -1259,10 +1259,29 @@ void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, in
 			}
 		}
 	}
-	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Left;
-	for (const FSTJobLeg& Leg : State.Job.Legs)
+	// When it would reach each stop of its round leaving its consumer now: travel and stays before it. [s]
+	const int32 LegCount = State.Job.Legs.Num();
+	TArray<double> Arrive;
+	Arrive.SetNumZeroed(LegCount);
+	if (LegCount > 0)
 	{
-		for (const FSTCarWork& Work : Leg.Work)
+		const AFGTrainStationIdentifier* At = State.Job.Legs.Last().Station;
+		double Seconds = 0.0;
+		bool bKnown = true;
+		for (int32 Index = 0; Index < LegCount - 1 && bKnown; ++Index)
+		{
+			const float Travel = EstimateTravelSeconds(At, State.Job.Legs[Index].Station, IsPushPull(State.Train));
+			bKnown = Travel >= 0.f;
+			Seconds += bKnown ? Travel : 0.0;
+			Arrive[Index] = bKnown ? Seconds : 0.0;
+			Seconds += EstimateStaySeconds(State.Job.Legs[Index].Station);
+			At = State.Job.Legs[Index].Station;
+		}
+	}
+	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Left;
+	for (int32 LegIndex = 0; LegIndex < LegCount; ++LegIndex)
+	{
+		for (const FSTCarWork& Work : State.Job.Legs[LegIndex].Work)
 		{
 			if (!Work.bLoad || (Items && !Items->Contains(Work.Item.Get())))
 			{
@@ -1280,7 +1299,12 @@ void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, in
 			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform, Work.Item.Get());
 			if (!Left.Contains(Key))
 			{
-				Left.Add(Key, FMath::Max(CountOnPlatform(Work.Platform, Work.Item) - Claimed.FindRef(Key), static_cast<int64>(0)));
+				// What the platform holds when it gets there: what it holds now and what its machines make until then.
+				const UFGInventoryComponent* Inventory = Work.Platform->GetInventory();
+				const double Capacity = Inventory ? STLayout::GetCapacity(Inventory, Work.Item) : 0.0;
+				const double There = FMath::Min(static_cast<double>(CountOnPlatform(Work.Platform, Work.Item)) + GetSupplyRateNow(Work.Platform, Work.Item.Get()) * Arrive[LegIndex],
+					FMath::Max(Capacity, static_cast<double>(CountOnPlatform(Work.Platform, Work.Item))));
+				Left.Add(Key, FMath::Max(static_cast<int64>(There) - Claimed.FindRef(Key), static_cast<int64>(0)));
 			}
 			int64& Free = Left[Key];
 			const int64 Taken = FMath::Min(Free, Want);
@@ -1288,6 +1312,34 @@ void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, in
 			Free -= Taken;
 		}
 	}
+}
+
+double ASTSubsystem::GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
+{
+	const FSTPlatformConfig* Config = FindPlatformConfig(Platform);
+	if (!Config || !Item)
+	{
+		return 0.0;
+	}
+	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform);
+	double PerMinute = 0.0;
+	for (const TObjectPtr<AActor>& Each : Config->Machines)
+	{
+		const AFGBuildableManufacturer* Machine = Cast<AFGBuildableManufacturer>(Each.Get());
+		if (!Machine)
+		{
+			continue;
+		}
+		int32 Shared = 0;
+		for (const FSTPlatformConfig& Other : mPlatforms)
+		{
+			Shared += Other.Role == ESTRole::Supply && Other.FindRule(Item) && Other.Machines.Contains(Each) && STLayout::FindStation(Other.Platform.Get()) == Station ? 1 : 0;
+		}
+		TSet<AActor*> One;
+		One.Add(Each.Get());
+		PerMinute += GetRecipeRate(One, Item, true) * FMath::Clamp(Machine->GetProductivity(), 0.f, 1.f) / FMath::Max(Shared, 1);
+	}
+	return PerMinute / 60.0;
 }
 
 TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& OutWhy) const
@@ -1619,7 +1671,7 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 	{
 		GetRoundSupply(State, ShortHave, ShortWant, ShortPlanned, &ShortItems);
 	}
-	const FString Supply = FString::Printf(TEXT("its suppliers hold %lld for it, it has room for %lld, a full load is %lld"), Have, Want, Planned);
+	const FString Supply = FString::Printf(TEXT("its suppliers will hold %lld for it by the time it gets there, it has room for %lld, a full load is %lld"), Have, Want, Planned);
 	const FString Shortage = FString::Printf(TEXT("the consumer runs short of %s; its suppliers hold %lld of a full load of %lld of it"), *Short, ShortHave, ShortPlanned);
 	switch (STLoopMath::DecideConsumerExit(Needing != nullptr, bRoom, Have, Planned, ShortItems.Num() > 0, ShortHave, ShortPlanned, SupplyShare))
 	{
@@ -1634,6 +1686,16 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 		return;
 	case STLoopMath::EConsumerExit::Stay:
 		break;
+	}
+	// Why it waits, for readouts.
+	if (bRoom)
+	{
+		State.ConsumerWaitWhy = TEXT("its factory has room again, so it docks again to unload");
+	}
+	else
+	{
+		State.ConsumerWaitWhy = FString::Printf(TEXT("%s; it goes when its suppliers will have %.0f %% of a load for it by the time it gets there (now %.0f %%), or when another train needs the station"),
+			Want < Planned ? TEXT("its factory has no room for what it holds") : TEXT("empty"), SupplyShare * 100.0, Planned > 0 ? 100.0 * Have / Planned : 0.0);
 	}
 	// It stays: standing with its autopilot off, so the train and the platforms stay open to players.
 	if (!State.bConsumerStanding || Train->IsSelfDrivingEnabled())
@@ -2943,6 +3005,19 @@ FString ASTSubsystem::DescribeWork(const FSTTrainState& State) const
 	{
 		return FString::Printf(TEXT("no loop: %s"), State.IdleReason.IsEmpty() ? TEXT("not planned yet") : *State.IdleReason);
 	}
+	if (State.bConsumerWait && State.bConsumerStanding)
+	{
+		return FString::Printf(TEXT("waits at %s: %s"), *STLayout::Name(State.ConsumerWaitStation.Get()), State.ConsumerWaitWhy.IsEmpty() ? TEXT("deciding") : *State.ConsumerWaitWhy);
+	}
+	if (State.bLineWait)
+	{
+		TArray<FString> Stations;
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : State.LineWaitFor)
+		{
+			Stations.Add(STLayout::Name(Each.Get()));
+		}
+		return FString::Printf(TEXT("waits for a free station on a one-track line: %s"), Stations.Num() > 0 ? *FString::Join(Stations, TEXT(" or ")) : TEXT("its next stop"));
+	}
 	const FSTJob& Job = State.Job;
 	const FSTJobLeg* Leg = Job.Legs.IsValidIndex(Job.Leg) ? &Job.Legs[Job.Leg] : nullptr;
 	FString Where;
@@ -2980,7 +3055,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Idle += State.bHasJob ? 0 : 1;
 		FSTMonitorRow& Row = View.Trains.AddDefaulted_GetRef();
 		Row.Title = STLayout::Name(State.Train);
-		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait ? TEXT("Waiting at its consumer") : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
+		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait && State.bConsumerStanding ? TEXT("Waiting at its consumer") : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
 		Row.Severity = !State.bHasJob && !State.bHeld ? 1 : 0;
 		Row.Columns.Add(State.LoopConsumer ? STLayout::Name(State.LoopConsumer.Get()) : FString(TEXT("-")));
 		Row.Details.Add(DescribeWork(State));
@@ -3382,7 +3457,8 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 		View.State = 0;
 		return;
 	}
-	View.State = State->bHeld ? 3 : State->bDepot ? 5 : !State->bHasJob ? 4 : State->Job.Kind == ESTJobKind::Loop ? 1 : 2;
+	View.State = State->bHeld ? 3 : State->bDepot ? 5 : !State->bHasJob ? 4 : (State->bConsumerWait && State->bConsumerStanding) || State->bLineWait ? 6
+		: State->Job.Kind == ESTJobKind::Loop ? 1 : 2;
 	const FSTConsumer* Consumer = FindConsumer(State->LoopConsumer.Get());
 	if (Consumer)
 	{

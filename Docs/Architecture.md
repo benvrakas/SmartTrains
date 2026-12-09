@@ -279,7 +279,12 @@ How it works:
      4 searches per monitor pass. Trains waiting at their own consumers don't count.
    - **The consumer has no room for what it brought** (`HasConsumerRoom` false) **and its suppliers hold half a full
      load for it** (`SupplyShare`). That is
-     counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). A full
+     counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). Since
+     0.69.2 each supply platform counts what it will hold when the train would get there, leaving now: what it holds
+     plus what its machines make until then, up to its capacity. A machine makes its recipe rate times its current
+     productivity (`GetSupplyRateNow`; one shared by several supply platforms of the station counts in equal parts),
+     so a stalled factory counts as making nothing. Before, on a 1 h 9 min round an empty Encased Uranium Cell train
+     waited about 33 min for half a load, then drove 35 min to it. A full
      train facing a full consumer therefore stays and docks again as room appears; an emptied train waits for supply.
    - **The consumer runs short of an item the train has none left of** (`FindShortItems`) **and its suppliers hold half
      a full load of those items for it** (`GetRoundSupply` over those items). Running short means the item's platform
@@ -287,6 +292,9 @@ How it works:
      round trip, or nothing at all when the rate isn't known (`STLoopMath::IsRunningShort`). This goes before the
      consumer having room, so a train still unloading other cargo leaves with it. Since 0.65.2.
    - Its loop changed, it was held, or a player took it over.
+
+   While it stands, readouts show it as waiting with the reason (`ConsumerWaitWhy`, `DescribeWork`; train view
+   state 6, "Waiting").
 
    Why the shortage rule: a factory short of one input stops drawing the others, so their platforms keep a little room
    and the train kept unloading them a few items at a time. On the IB server on 2026-12-07 the Steel Pipe factory's

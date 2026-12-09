@@ -284,6 +284,9 @@ private:
 	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
 	// With Items, only the loads of those items count.
 	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items = nullptr) const;
+	// What the machines behind supply platform Platform make of Item per second now (recipe rate times productivity),
+	// a machine shared by several of the station's supply platforms counted in equal parts.
+	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// The items the train's consumer runs short of (STLoopMath::IsRunningShort over its round trip) whose cars hold none
 	// left; OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;

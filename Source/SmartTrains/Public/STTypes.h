@@ -444,6 +444,8 @@ struct SMARTTRAINS_API FSTTrainState
 	double ConsumerWaitSince = 0.0;
 	double ConsumerCheckedAt = 0.0;
 	bool bConsumerWaitLogged = false;
+	// Runtime only: why it waits there, for readouts.
+	FString ConsumerWaitWhy;
 	// Runtime only: when it was set to dock again where it stands (autopilot on until that dock is over); 0 if not.
 	double ConsumerRedockAt = 0.0;
 	// It stands in a station with its autopilot off until a station for its next stop is free on the one line between

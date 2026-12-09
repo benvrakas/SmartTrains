@@ -47,6 +47,7 @@ FText USTTrainDisplay::StateText(uint8 State)
 	case 3: return LOCTEXT("StateHeld", "Held");
 	case 4: return LOCTEXT("StateNoLoop", "No loop");
 	case 5: return LOCTEXT("StateDepot", "At a depot");
+	case 6: return LOCTEXT("StateWaiting", "Waiting");
 	default: return LOCTEXT("StateOff", "Not managed");
 	}
 }
@@ -60,6 +61,7 @@ FLinearColor USTTrainDisplay::StateColor(uint8 State)
 	case 3: return STStyle::Warn;
 	case 4: return STStyle::Orange;
 	case 5: return STStyle::Muted;
+	case 6: return STStyle::Warn;
 	default: return STStyle::Muted;
 	}
 }
@@ -109,6 +111,10 @@ void USTTrainDisplay::ShowTrain(const FSTTrainView& View)
 	if (View.State == 5)
 	{
 		Serves = FString::Printf(TEXT("Waits for %s (its machines want %.0f %% of their input now)"), *View.Consumer, 100.f * View.Use);
+	}
+	else if (View.State == 6)
+	{
+		Serves = View.Status.Left(1).ToUpper() + View.Status.Mid(1);
 	}
 	else if (!View.Consumer.IsEmpty())
 	{
