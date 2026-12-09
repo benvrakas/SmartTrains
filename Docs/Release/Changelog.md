@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.70.3 (beta)
+
+- **Getting into a waiting train no longer sends it off.** A train waiting at its consumer for supply, or for a free
+  station on a one-track line, used to give up its wait the moment a player sat in the driver's seat, and then drove
+  on as soon as they got out, without the supply it was waiting for. Now the wait holds while you sit there. It ends
+  by its own rule, when you switch the autopilot on (the way to send it now), or when you drive it out of the station.
+
 ## 0.70.2 (beta)
 
 - **`/st clear` empties every inventory in range.** In 0.70.0 and 0.70.1 it found belts but no splitters, mergers, load

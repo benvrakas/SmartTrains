@@ -1614,9 +1614,19 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 		EndConsumerWait(State, TEXT("the train or its station is gone"), false);
 		return;
 	}
+	// A player in the driver's seat with autopilot off: the wait holds while the train is in the station, and is looked
+	// at again once they get out. Driving it out ends it.
+	if (Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled())
+	{
+		if (!STLayout::IsTrainAt(Train, Station))
+		{
+			EndConsumerWait(State, TEXT("a player drove it out of the station"), false);
+		}
+		return;
+	}
 	// Set to dock again where it stands: its autopilot is on until that dock is over.
 	const bool bRedocking = State.ConsumerRedockAt > 0.0;
-	if (bRedocking && !bDockOver && !Train->IsPlayerDriven())
+	if (bRedocking && !bDockOver)
 	{
 		if (Train->IsDocked() || Time - State.ConsumerRedockAt < ConsumerRedockSeconds)
 		{
@@ -1627,9 +1637,9 @@ void ASTSubsystem::CheckConsumerWait(FSTTrainState& State, bool bDockOver)
 		return;
 	}
 	State.ConsumerRedockAt = 0.0;
-	if (Train->IsPlayerDriven() || (State.bConsumerStanding && Train->IsSelfDrivingEnabled() && !bRedocking))
+	if (State.bConsumerStanding && Train->IsSelfDrivingEnabled() && !bRedocking)
 	{
-		EndConsumerWait(State, TEXT("a player drives it or switched its autopilot on"), false);
+		EndConsumerWait(State, TEXT("a player switched its autopilot on"), false);
 		return;
 	}
 	if (State.bHeld)
@@ -2186,9 +2196,18 @@ void ASTSubsystem::CheckLineWait(FSTTrainState& State)
 		State.LineWaitFor.Reset();
 		return;
 	}
-	if (Train->IsPlayerDriven() || Train->IsSelfDrivingEnabled())
+	// A player in the driver's seat: the wait holds while the train is in the station it left; driving it out ends it.
+	if (Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled())
 	{
-		EndLineWait(State, TEXT("a player drives it or switched its autopilot on"), false);
+		if (!STLayout::IsTrainAt(Train, State.LastStation.Get()))
+		{
+			EndLineWait(State, TEXT("a player drove it out of the station"), false);
+		}
+		return;
+	}
+	if (Train->IsSelfDrivingEnabled())
+	{
+		EndLineWait(State, TEXT("a player switched its autopilot on"), false);
 		return;
 	}
 	if (State.bHeld || State.bDepot || State.Phase == ESTTrainPhase::Parked || !State.bHasJob)

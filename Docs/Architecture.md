@@ -291,7 +291,14 @@ How it works:
      runs dry before the train could be back: it holds less than the factory's top rate from it times the consumer's
      round trip, or nothing at all when the rate isn't known (`STLoopMath::IsRunningShort`). This goes before the
      consumer having room, so a train still unloading other cargo leaves with it. Since 0.65.2.
-   - Its loop changed, it was held, or a player took it over.
+   - Its loop changed, it was held, a player switched its autopilot on, or a player drove it out of the station.
+
+   A player sitting in the driver's seat (autopilot off) doesn't end the wait: it holds while the train is in the
+   station (`STLayout::IsTrainAt`) and is looked at again once they get out. The one-track line wait (`CheckLineWait`)
+   does the same. Since 0.70.3: before, sitting down ended the wait at once (the timetable moved on, the stop counted
+   as done), and on getting out the autopilot check (`AUTOPILOT ... switched back on`) sent the train on to its next
+   supplier without the supply it had waited for. Players used that to get waiting trains going; switching the
+   autopilot on does that on purpose.
 
    While it stands, readouts show it as waiting with the reason (`ConsumerWaitWhy`, `DescribeWork`; train view
    state 6, "Waiting").

@@ -18,7 +18,7 @@ the console.
 | `FACTORY <station>: uses ... /min, makes ... /min` | A factory scan for the loop plan: the station's most rates, what limits them. |
 | `SPLIT n trains over m consumers: ...` | A new split of the trains: each consumer's trains and need. Only when its inputs change. |
 | `LOOP <train>: serves <station> (was ...)` / `no loop: <why>` | A train's consumer changed. |
-| `CONSUMER <train> waits at` / `docks again at` / `goes on from ... after n s: <why>` | A loop train waiting at its consumer: it stands, docks again where it stands (0.69.1), or leaves. "can't dock again where it stands" or "didn't dock again ... within 10 s" means the in-place dock failed, so the train left with its cargo. Before 0.69.1 the dock always failed ("can't dock where it stands", Verbose, every 2 s). |
+| `CONSUMER <train> waits at` / `docks again at` / `goes on from ... after n s: <why>` | A loop train waiting at its consumer: it stands, docks again where it stands (0.69.1), or leaves. "can't dock again where it stands" or "didn't dock again ... within 10 s" means the in-place dock failed, so the train left with its cargo. Before 0.69.1 the dock always failed ("can't dock where it stands", Verbose, every 2 s). Since 0.70.3 a player sitting in the cab doesn't end the wait; "a player switched its autopilot on" or "a player drove it out of the station" does. |
 | `JOB n <train>: loop ...` / `switching patterns ...` | A train's job: its loop, or its Deliver or Sink stop first. |
 | `WRITE <train> job n: [...]` | The timetable written, and whether through Freight Car Control. |
 | `JOB n ...: docked at ..., stop i of n` | Arrival at a stop and what it moves there. |
