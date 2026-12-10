@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "STTypes.h"
 #include "UI/STPanel.h"
 #include "UI/STStationTab.h"
 #include "STStationPanel.generated.h"
