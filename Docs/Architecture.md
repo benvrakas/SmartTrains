@@ -478,7 +478,7 @@ its loop. The Depot Signal class is gone: a save holding them loads without them
 Code: `STStationSetup.cpp` (namespace `STSetup` and `ASTSubsystem::SetUpStation`, `SetUpAllStations`, `SetNaming`).
 The player asked for it on 2026-11-09: build a station, connect it, and have SmartTrains set the platforms and name
 it from the factory, its map area and its rate. Only on request (station menu button, `/st setup`, the migration
-window's Rename stations); never automatic.
+window's Station names switch); never automatic.
 
 - **Platforms** (`ProposeStation`): role from what is attached (`FSTPlatformAccess::CountConnections`): only inputs:
   Supply; only outputs: Demand; both: its load mode; nothing: Off. **Item: what the platform holds** (the item or
@@ -602,9 +602,9 @@ window's Rename stations); never automatic.
   `/st setup all` does the same (`StepSetupAll`). Both run from one timer (`mSetupTimer`, every 0.05 s, about 15 ms,
   at least one station; `bMaxOncePerFrame`, so a slow step doesn't make the timer catch up within the same frame).
   When the preview's names are done the window that asked for it
-  gets a fresh view (`USTRemoteCallObject::PushMigrationView`); an apply with Rename stations finishes them first.
+  gets a fresh view (`USTRemoteCallObject::PushMigrationView`); an apply with Station names on finishes them first.
 - **Migration:** the preview names every station (`FStationProposal::NewName`, `NameNote`; a `name` row in the CSV,
-  a note under each station in the window). With Rename stations on, apply renames the ticked stations and the undo
+  a note under each station in the window). With Station names on, apply renames the ticked stations and the undo
   record keeps the old names (`FSTMigrationUndo::RenamedStations`, `OldNames`).
 - **Machines kept:** whatever sets a platform from its trace (Autodetect, station set-up, the migration) keeps the
   machines that trace reached in `FSTPlatformConfig::Machines` (saved), through `SetPlatformMachines`. Nothing traces
@@ -837,12 +837,24 @@ second after it opens, to check that.
   runs the same steps as `/st migrate`. Its rows are the preview's stations and trains, ticked as proposed. Apply
   sends the ticked numbers. Without a test copy or backup this session, Apply takes a second click (the chat
   command's `confirm`).
-  - One toolbar (Preview, Apply ticked, Undo, what Apply sets, and with beta tools Test copy and Backup) above three
-    tabs: Stations, Trains and Result (0.15.2; the Overview tab and the separate option rows are gone). The Stations
-    tab is a table with headings: tick, station (click to open its platforms), New name while Rename stations is on
-    (`FSTMigrationRow::NewName`; "stays" when the name doesn't change, "..." while names are still worked out), platforms
-    and status. What Apply sets cycles on click: platforms only (no extra word), platforms and names (`rename`), names
-    only (`namesonly`: the proposals' platforms are left out, as the station menu's Rename does; 0.15.3). A station "to check" has a flag, or a platform with a conflict, no item, or low or unclear confidence.
+  - A toolbar (Preview, Undo, and with beta tools Test copy and Backup) above three tabs (Stations, Trains, Result)
+    and an apply bar (0.72.0). The Stations tab is a table with headings: tick, station (click to open its platforms),
+    New name while Station names is on (`FSTMigrationRow::NewName`; "stays" when the name doesn't change, "..." while
+    names are still worked out), platforms and status.
+  - **Apply bar:** three switches say what Apply changes: Platform roles, Station names and Managed trains, any mix. The
+    window turns them into the chat command's words: platforms and names `rename`, names alone `namesonly` (the
+    proposals' platforms are left out, as the station menu's Rename does), trains only by sending no stations. A line
+    says what Apply would do with the ticks as they are ("sets 12 platforms, renames 3 stations, manages 1 train") and
+    the button carries the counts. Until 0.72.0 a toolbar button cycled through platforms only, platforms and names,
+    names only; players took it for a second Apply.
+  - **No change:** a station whose platforms are all set up already (`FSTMigrationRow::PlatformChanges`, from the
+    proposals' `bKept`) and whose name stays (or names aren't applied) shows "No change", has no tick, and isn't sent.
+    So a preview on a set-up save shows only what is new.
+  - **Filters:** a search field (station, new name, users, items; every word must match) that stays while the chips
+    beside it are rebuilt, so typing keeps its focus; Show (Changes something, the default; To check; No change; All),
+    Role (a station with a Supply or Demand platform) and Ticks. Tick shown and Untick shown act on the rows shown that
+    would change. A station "to check" would change and has a flag, or a platform with a conflict, no item, or low or
+    unclear confidence.
   - The view carries each station's platforms (`FSTMigrationPlatformRow`: number, role, items, confidence, note,
     conflict), so the window shows item icons.
   - Ticks, opened stations, the tab and the filters live in the window. A fresh preview resets the ticks to the
@@ -890,15 +902,40 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
 ## Monitor
 
 `MakeMonitorView` builds the view from the loop plan as last worked out: tiles (managed trains, on their loop,
-switching patterns, without a loop, at depot signals, consumers, unserved consumers), fleet lines, and three tables:
-- **Consumers:** pattern, rate (car loads per minute), round trip, share of the need, trains; details: pattern,
-  suppliers taken, and the consumer's problem. Unserved first.
-- **Suppliers:** per station and item, its most rate and what the loops take; "Over its rate" when they take more.
-- **Trains:** state (on its loop, switching, no loop, held), its consumer, and what it does (`DescribeWork`: the stop
-  it heads for).
+switching patterns, without a loop, at depot signals, consumers, unserved consumers), health cards, fleet lines, and
+four tables:
+- **Items (Network tab, 0.72.0):** the whole rail network per item.
+  - Made: what its suppliers' factories make (`FSTSupplier::Rate`; unknown rates add "+?").
+  - Used: what consumers' machines use at their run level (slot item rates × `RunLevel`, so an idle relay uses
+    nothing).
+  - Used per made, balance, and how many of its consumers can't get all they use (what a supplier can give is its
+    rate shared over what loops take of it, as for `FSTConsumer::Supply`).
+  - Verdict: No supplier, Short (needs a look below 75 % made), Rate not known (a supplier with an unknown rate could
+    make up the gap), Surplus (made over 125 % of use), Unused output (nothing uses it), Not needed now (only idle
+    relays use it), Balanced.
+  - Order: smallest share of its use made first, so no supplier at all leads, then the biggest shortfall.
+  - Details: every supplier and consumer of the item, and what a short item holds back: the products of the factories
+    behind its short consumers (their scanned outputs).
+  - It reads only what suppliers make, what consumers use and what loops take, not which station anchors a loop, so it
+    stays as it is when suppliers get loops of their own (plan: supplier loops, "push" distribution).
+- **Consumers:** pattern, rate (car loads per minute), round trip, share of the need, trains, and what its suppliers
+  can give of what it uses ("Can get"); details: pattern, suppliers taken, and the consumer's problem. Unserved first.
+- **Suppliers:** per station and item, what it makes and what loops take (items or m3 per minute), and taken per made;
+  "Over its rate" when they take more.
+- **Trains:** state (on its loop, switching, no loop, held), its loop, and what it does (`DescribeWork`: the stop it
+  heads for).
+- **Health cards** (overview): share of what consumers use that suppliers can give, items short (and the biggest),
+  trains to run everything at full rate (the sum of the consumers' Needs, at least one per consumer with a need)
+  against the managed trains, items with unused output, and rates not known.
+- Rows carry `Values`, one number per column, so the window sorts them itself. Sort bars:
+  - Suppliers: Most out of balance (taken per made furthest from 1 either way, the default), Most over-drawn, Least
+    used, Needs a look first, Name.
+  - Consumers: Least supplied (the default), Needs a look first, Most trains, Biggest share, Name.
+  - Network: Biggest bottleneck (the server's order), Biggest shortfall, Most unused, Name.
 
-The view goes to `USTMonitorWindow` (Overview, Consumers, Suppliers and Trains tabs) through
-`Server_RequestMonitor` / `Client_Monitor` once a second while the window is open. `/st monitor text` and the server
+The view goes to `USTMonitorWindow` (Overview, Network, Consumers, Suppliers and Trains tabs) through
+`Server_RequestMonitor` / `Client_Monitor` once a second while the window is open. The Overview shows the health
+cards, the five biggest bottlenecks, what needs a look, and up to three items with unused output. `/st monitor text` and the server
 console print the same report, logged as `MONITOR` lines every 5 minutes while trains are managed.
 
 ## Transfer check

@@ -528,7 +528,7 @@ bool STMigration::StepNaming(ASTSubsystem* Subsystem, UWorld* World, double Budg
 	{
 		FFileHelper::SaveStringToFile(Report, *Preview->CsvPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
 	}
-	const FString Summary = FString::Printf(TEXT("Station names ready: %d of %d stations would get a new name with Rename stations on (%.1f s)."), Renamed, Preview->Stations.Num(),
+	const FString Summary = FString::Printf(TEXT("Station names ready: %d of %d stations would get a new name with Station names switched on (%.1f s)."), Renamed, Preview->Stations.Num(),
 		FPlatformTime::Seconds() - State->StartedAt);
 	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION naming: the longest station took %.0f ms (%s)"), State->LongestSeconds * 1000.0, *State->Longest);
 	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION %s"), *Summary);
@@ -882,7 +882,7 @@ FSTMigrationView STMigration::MakeView(ASTSubsystem* Subsystem, UWorld* World)
 		if (!Station.NewName.IsEmpty())
 		{
 			Row.Details.Add(Station.NewName == Row.Title ? FString::Printf(TEXT("Name stays %s (%s)"), *Row.Title, *Station.NameNote)
-				: FString::Printf(TEXT("New name with Rename stations on: %s (%s)"), *Station.NewName, *Station.NameNote));
+				: FString::Printf(TEXT("New name with Station names switched on: %s (%s)"), *Station.NewName, *Station.NameNote));
 		}
 		if (Station.Users.Num() > 0)
 		{

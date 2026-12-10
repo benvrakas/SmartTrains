@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.72.0 (beta)
+
+- **Network tab in the monitor.** A new tab lists every item train stations supply or demand: what is made, what is
+  used, the balance and how many consumers can't get all they use. The biggest bottleneck comes first (an item with no
+  supplier at all, then the smallest share made), with what to build and which products it holds back. Items made but
+  not used show as Surplus or Unused output: room for a new factory.
+- **A better Overview.** Health cards say how much of what consumers use can be supplied, how many items are short, how
+  many trains would run everything at full rate against the trains you have, how many items have unused output and
+  how many rates aren't known yet. Below them: the five biggest bottlenecks, what needs a look, and unused output.
+- **Sort consumers and suppliers.** A sort bar on the Consumers, Suppliers and Network tabs. Suppliers sort by what is
+  most out of balance by default (what loops take per what it makes, furthest from 1 either way), consumers by what
+  they can get of what they use. Suppliers now show their rates in items per minute (m3 for fluids) and taken per
+  made; consumers get a "Can get" column.
+- **Migration window: one Apply, with choices.** The button that cycled through "platforms only / platforms and names
+  / names only" is gone. A bar at the bottom has three switches for what Apply changes (Platform roles, Station
+  names, Managed trains, any mix), a line saying what Apply would do with the ticks as they are, and one Apply button
+  with the counts.
+- **Migration window: search and filters.** Search stations and trains by name, area or item. Show only stations
+  that would change (the default), those to check, those with no change, or all; filter by Supply or Demand and by
+  ticks. Stations already set up show as "No change" and can't be ticked, so a preview on a set-up save shows only
+  what is new.
+
 ## 0.71.0 (beta)
 
 - **Loops take from factories fed without trains first.** When several stations supply an item, loops now take it

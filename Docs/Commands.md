@@ -13,8 +13,9 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
   others.
 - `/st patterns`: every consumer's pattern (the item for the car beside each unloading platform) and the trains on its
   loop.
-- `/st monitor`: opens the monitor: consumers (pattern, rate, round trip, share, trains), suppliers (rate, taken by
-  loops) and trains (state, consumer, what it does). `/st monitor text` prints it in chat; from the server console it
+- `/st monitor`: opens the monitor: an overview (the network's health, its biggest bottlenecks, what needs a look),
+  the network per item (made, used, balance), consumers (pattern, rate, round trip, share, trains, what they can get),
+  suppliers (what they make, taken by loops) and trains (state, loop, what it does). `/st monitor text` prints it in chat; from the server console it
   always prints.
 
 ## Platforms (look at a freight or fluid platform)

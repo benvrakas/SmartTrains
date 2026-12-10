@@ -18,8 +18,8 @@ platforms' roles and items and the trains need migrating, and that the station s
   machine reached: the fluid in its pipes. A platform left without an
   item flags its station ("platform N: no item found"), and a flagged station isn't ticked by default.
 - **Names:** every station's set-up name (product, map area, number, rate), worked out a few stations at a time
-  after the preview appears (`StepNaming`). With **Rename stations** on (window) or `rename` (chat), apply renames the
-  ticked stations.
+  after the preview appears (`StepNaming`). With **Station names** switched on in the window's apply bar, or `rename` (chat), apply
+  renames the ticked stations.
 - **Trains:** every train with a timetable that SmartTrains doesn't manage yet. Ticked when it has a locomotive that
   can dock and isn't kept vanilla. A managed train gets a loop for a consumer its cars line up with;
   untick any you want to keep on its own timetable.

@@ -93,10 +93,18 @@ supplier's platforms line up with the cars that load there.
 ### Tools
 
 - **Migration** (`/st migrate`): sets up a whole network at once, with preview, apply and undo: every station's
-  platforms as Autodetect would, optionally every station's name, and which trains SmartTrains manages.
-- **Monitor** (`/st monitor`): tiles, then Overview, Consumers, Suppliers and Trains tabs. Each consumer's pattern as
-  icons, a pip per train against its share, its rate and round trip; each supplier's rate and what the loops take of
-  it; each train's loop, or why it has none. **More** on a row opens its details.
+  platforms as Autodetect would, optionally every station's name, and which trains SmartTrains manages. Pick what Apply
+  changes (platform roles, station names, managed trains, any mix), search and filter the stations and trains, and see
+  what Apply will do before you press it. Stations already set up show as No change.
+- **Monitor** (`/st monitor`): tiles, then Overview, Network, Consumers, Suppliers and Trains tabs.
+  - **Overview:** how much of what your factories use the network can supply, the items that are short, how many
+    trains would carry everything, and the biggest bottlenecks with what to build.
+  - **Network:** every item on the rail network, what is made and used and the balance, biggest bottleneck first:
+    the place to look for what factory to build next.
+  - **Consumers and Suppliers:** each consumer's pattern as icons, a pip per train against its share, its rate, round
+    trip and how much of its use it can get; each supplier's rate, what the loops take and taken per made. Sort them,
+    for example by what is most out of balance.
+  - **Trains:** each train's loop, or why it has none. **More** on a row opens its details.
 - **Depots** (`/st depots`): each depot signal's spot, or why it can't be used, and the train parked there.
 - **Status, jobs, fit, patterns** (`/st status`, `/st jobs`, `/st fit`, `/st patterns`): the loop plan in chat, each
   train's loop, which consumers a train fits, and every consumer's pattern with its trains.
