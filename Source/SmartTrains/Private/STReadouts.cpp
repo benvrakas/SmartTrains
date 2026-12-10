@@ -326,3 +326,288 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 	}
 	return View;
 }
+
+//~ Train readout layout
+
+float ASTSubsystem::SecondsToStop(const FSTTrainState& State) const
+{
+	const FSTJob& Job = State.Job;
+	const AFGTrainStationIdentifier* Next = State.bHasJob && Job.Legs.IsValidIndex(Job.Leg) ? Job.Legs[Job.Leg].Station.Get() : nullptr;
+	if (!Next || !IsValid(State.Train))
+	{
+		return -1.f;
+	}
+	if (State.Train->IsDocked() && State.DockedStation.Get() == Next)
+	{
+		return 0.f;
+	}
+	const float Travel = State.LastStation ? EstimateTravelSeconds(State.LastStation.Get(), Next, IsPushPull(State.Train)) : -1.f;
+	return Travel < 0.f ? -1.f : FMath::Max(0.f, Travel - static_cast<float>(Now() - State.LastDepartureAt));
+}
+
+float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString& OutAfter) const
+{
+	OutAfter.Reset();
+	const FSTJob& Job = State.Job;
+	if (!State.bHasJob || !Job.Legs.IsValidIndex(Job.Leg) || !Job.Legs.IsValidIndex(Leg) || !IsValid(State.Train))
+	{
+		return -1.f;
+	}
+	if (Leg == Job.Leg)
+	{
+		return SecondsToStop(State);
+	}
+	const int32 Count = Job.Legs.Num();
+	const AFGTrainStationIdentifier* First = Job.Legs[Job.Leg].Station.Get();
+	OutAfter = STLayout::Name(First);
+	// At a depot, held, or at its loop's consumer, where it may wait for its suppliers' stock: no known time.
+	if (State.bDepot || State.bHeld || (Job.Kind == ESTJobKind::Loop && Job.Leg == Count - 1))
+	{
+		return -1.f;
+	}
+	const bool bPushPull = IsPushPull(State.Train);
+	// Out of its current stop: what is left of its stay there, or its way there and the whole stay.
+	float Seconds = 0.f;
+	if (State.Train->IsDocked() && State.DockedStation.Get() == First)
+	{
+		Seconds = FMath::Max(0.f, EstimateStaySeconds(First) - static_cast<float>(Now() - State.DockedAt));
+	}
+	else
+	{
+		const float ToFirst = SecondsToStop(State);
+		if (ToFirst < 0.f)
+		{
+			return -1.f;
+		}
+		Seconds = ToFirst + EstimateStaySeconds(First);
+	}
+	for (int32 Step = 1; Step < Count; ++Step)
+	{
+		const int32 From = (Job.Leg + Step - 1) % Count;
+		const int32 To = (Job.Leg + Step) % Count;
+		const float Travel = EstimateTravelSeconds(Job.Legs[From].Station.Get(), Job.Legs[To].Station.Get(), bPushPull);
+		if (Travel < 0.f)
+		{
+			return -1.f;
+		}
+		Seconds += Travel;
+		if (To == Leg)
+		{
+			return Seconds;
+		}
+		// Its loop's consumer on the way: it may wait there for its suppliers.
+		if (Job.Kind == ESTJobKind::Loop && To == Count - 1)
+		{
+			OutAfter = STLayout::Name(Job.Legs[To].Station.Get());
+			return -1.f;
+		}
+		Seconds += EstimateStaySeconds(Job.Legs[To].Station.Get());
+		OutAfter = STLayout::Name(Job.Legs[To].Station.Get());
+	}
+	return -1.f;
+}
+
+TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const
+{
+	TArray<FSTArrivalView> Arrivals;
+	TArray<int32> StepsAway;
+	if (!Station)
+	{
+		return Arrivals;
+	}
+	for (const FSTTrainState& State : mTrains)
+	{
+		const FSTJob& Job = State.Job;
+		// Given this station's loop but not running it yet: switching patterns, it delivers its leftover cargo first.
+		const bool bLoopHere = State.bHasJob && Job.Kind == ESTJobKind::Loop && Job.AnchorStation.Get() == Station;
+		if (State.bManaged && IsValid(State.Train) && State.LoopConsumer.Get() == Station && !bLoopHere)
+		{
+			FSTArrivalView& Arrival = Arrivals.AddDefaulted_GetRef();
+			Arrival.Train = STLayout::Name(State.Train);
+			Arrival.Seconds = -1.f;
+			Arrival.After = State.bHasJob && Job.Legs.Num() > 0 ? STLayout::Name(Job.Legs.Last().Station.Get()) : FString();
+			Arrival.Doing = State.bHasJob ? TEXT("switching to this station's loop: delivers its leftover cargo first") : TEXT("starts this station's loop");
+			StepsAway.Add(MAX_int32);
+			continue;
+		}
+		if (!State.bManaged || !State.bHasJob || !IsValid(State.Train) || !Job.Legs.IsValidIndex(Job.Leg))
+		{
+			continue;
+		}
+		// Its next visit here: a loop comes round again, other jobs end with their last leg.
+		const int32 Count = Job.Legs.Num();
+		const int32 Steps = Job.Kind == ESTJobKind::Loop ? Count : Count - Job.Leg;
+		for (int32 Step = 0; Step < Steps; ++Step)
+		{
+			const int32 Index = (Job.Leg + Step) % Count;
+			const FSTJobLeg& Leg = Job.Legs[Index];
+			if (Leg.Station.Get() != Station)
+			{
+				continue;
+			}
+			TArray<UClass*> Loads;
+			TArray<UClass*> Unloads;
+			for (const FSTCarWork& Work : Leg.Work)
+			{
+				if (Work.Item && (!Platform || Work.Platform == Platform))
+				{
+					(Work.bLoad ? Loads : Unloads).AddUnique(Work.Item.Get());
+				}
+			}
+			if (Loads.Num() == 0 && Unloads.Num() == 0)
+			{
+				continue;
+			}
+			auto Names = [](const TArray<UClass*>& Items)
+			{
+				TArray<FString> Each;
+				for (UClass* Item : Items)
+				{
+					Each.Add(STNames::Item(Item));
+				}
+				return FString::Join(Each, TEXT(", "));
+			};
+			FSTArrivalView& Arrival = Arrivals.AddDefaulted_GetRef();
+			Arrival.Train = STLayout::Name(State.Train);
+			Arrival.Seconds = SecondsToLeg(State, Index, Arrival.After);
+			Arrival.Doing = Unloads.Num() > 0 && Loads.Num() > 0 ? FString::Printf(TEXT("unloads %s, loads %s"), *Names(Unloads), *Names(Loads))
+				: Unloads.Num() > 0 ? TEXT("unloads ") + Names(Unloads) : TEXT("loads ") + Names(Loads);
+			StepsAway.Add(Step);
+			break;
+		}
+	}
+	// Docked, then by time, then those with no time by how many stops away.
+	TArray<int32> Order;
+	for (int32 Index = 0; Index < Arrivals.Num(); ++Index)
+	{
+		Order.Add(Index);
+	}
+	Order.Sort([&](int32 A, int32 B)
+	{
+		const float SA = Arrivals[A].Seconds;
+		const float SB = Arrivals[B].Seconds;
+		if ((SA >= 0.f) != (SB >= 0.f))
+		{
+			return SA >= 0.f;
+		}
+		return SA >= 0.f ? SA < SB : StepsAway[A] < StepsAway[B];
+	});
+	TArray<FSTArrivalView> Sorted;
+	for (const int32 Index : Order)
+	{
+		Sorted.Add(Arrivals[Index]);
+	}
+	return Sorted;
+}
+
+TArray<FSTSourceView> ASTSubsystem::FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const
+{
+	TArray<FSTSourceView> Loops;
+	for (const FSTConsumer& Each : mConsumers)
+	{
+		// One row per item: the consumer's slots taking the same item here together.
+		TMap<UClass*, int32> Rows;
+		for (const FSTLoopSource& Source : Each.Sources)
+		{
+			UClass* Item = Source.Item.Get();
+			if (!mSuppliers.IsValidIndex(Source.Supplier) || mSuppliers[Source.Supplier].Station.Get() != Station || !Item || (Items && !Items->Contains(Item)))
+			{
+				continue;
+			}
+			if (const int32* Row = Rows.Find(Item))
+			{
+				Loops[*Row].Taken += static_cast<float>(Source.Taken);
+				continue;
+			}
+			Rows.Add(Item, Loops.Num());
+			FSTSourceView& Loop = Loops.AddDefaulted_GetRef();
+			Loop.Station = STLayout::Name(Each.Station.Get());
+			Loop.Item = Item;
+			Loop.Seconds = EstimateTravelSeconds(Station, Each.Station.Get(), Each.bPushPullOnly);
+			Loop.Taken = static_cast<float>(Source.Taken);
+			Loop.Trains = Each.Trains.Num();
+			Loop.AtDepot = Each.AtDepot;
+			// What the consumer uses of the item over all its slots.
+			for (const FSTLoopSlot& Slot : Each.Slots)
+			{
+				const int32 ItemIndex = Slot.Items.IndexOfByKey(Source.Item);
+				if (ItemIndex != INDEX_NONE && Slot.ItemRates.IsValidIndex(ItemIndex) && Slot.ItemRates[ItemIndex] > 0.0)
+				{
+					Loop.Rate = FMath::Max(Loop.Rate, 0.f) + static_cast<float>(Slot.ItemRates[ItemIndex]);
+				}
+			}
+		}
+	}
+	Loops.Sort([](const FSTSourceView& A, const FSTSourceView& B) { return A.Taken > B.Taken; });
+	return Loops;
+}
+
+void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& View) const
+{
+	if (!State || !State->bManaged)
+	{
+		View.State = 0;
+		return;
+	}
+	View.State = State->bHeld ? 3 : State->bDepot ? 5 : !State->bHasJob ? 4 : (State->bConsumerWait && State->bConsumerStanding) || State->bLineWait ? 6
+		: State->Job.Kind == ESTJobKind::Loop ? 1 : 2;
+	const FSTConsumer* Consumer = FindConsumer(State->LoopConsumer.Get());
+	if (Consumer)
+	{
+		View.Consumer = STLayout::Name(Consumer->Station.Get());
+		View.PatternTrains = Consumer->Trains.Num();
+		View.PatternTarget = Consumer->Target;
+		View.PatternAtDepot = Consumer->AtDepot;
+		View.Rate = static_cast<float>(Consumer->Rate);
+		View.RoundTrip = static_cast<float>(Consumer->RoundTrip);
+		View.Use = static_cast<float>(Consumer->Use);
+	}
+	AFGTrain* Train = State->Train;
+	const bool bDocked = IsValid(Train) && Train->IsDocked();
+	const FSTJob& Job = State->Job;
+	const FSTJobLeg* Here = State->bHasJob && Job.Legs.IsValidIndex(Job.Leg) ? &Job.Legs[Job.Leg] : nullptr;
+	// The cars of its pattern in train order: the item each delivers on its loop (or carries).
+	for (AFGFreightWagon* Car : STLayout::GetCars(Train))
+	{
+		UClass* Item = nullptr;
+		if (State->bHasJob && Job.Legs.Num() > 0)
+		{
+			for (const FSTCarWork& Work : Job.Legs.Last().Work)
+			{
+				Item = Work.Car == Car ? Work.Item.Get() : Item;
+			}
+		}
+		if (!Item)
+		{
+			for (const TPair<UClass*, int32>& Held : STLayout::GetCarCargo(Car))
+			{
+				Item = Held.Key;
+			}
+		}
+		if (!Item)
+		{
+			continue;
+		}
+		FSTCarView& Each = View.Cars.AddDefaulted_GetRef();
+		Each.Item = Item;
+		Each.Amount = CountInCar(Car, Item);
+		Each.Capacity = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
+		Each.bFluid = STLayout::GetCargoType(Car) == EFreightCargoType::FCT_Liquid;
+		Each.bActive = bDocked && Here && State->DockedStation.Get() == Here->Station.Get()
+			&& Here->Work.ContainsByPredicate([Car](const FSTCarWork& Work) { return Work.Car == Car; });
+	}
+	for (int32 Leg = 0; State->bHasJob && Leg < Job.Legs.Num(); ++Leg)
+	{
+		const FSTJobLeg& Each = Job.Legs[Leg];
+		FSTStopView& Stop = View.Stops.AddDefaulted_GetRef();
+		Stop.Station = STLayout::Name(Each.Station.Get());
+		Stop.Kind = Each.GetItems(true).Num() > 0 ? 0 : Each.GetItems(false).Num() > 0 ? 1 : 2;
+		for (UClass* Item : Each.GetItems(Stop.Kind == 0))
+		{
+			Stop.Items.Add(Item);
+		}
+		Stop.bCurrent = Leg == Job.Leg;
+		Stop.bDocked = Stop.bCurrent && bDocked && State->DockedStation.Get() == Each.Station.Get();
+	}
+	View.NextSeconds = SecondsToStop(*State);
+}

@@ -517,6 +517,65 @@ TArray<AFGRailroadVehicle*> STLayout::GetVehicles(const AFGTrain* Train)
 	return Vehicles;
 }
 
+TArray<AFGFreightWagon*> STLayout::GetCars(const AFGTrain* Train)
+{
+	TArray<AFGFreightWagon*> Cars;
+	for (AFGRailroadVehicle* Vehicle : GetVehicles(Train))
+	{
+		if (AFGFreightWagon* Car = Cast<AFGFreightWagon>(Vehicle))
+		{
+			Cars.Add(Car);
+		}
+	}
+	return Cars;
+}
+
+TMap<UClass*, int32> STLayout::GetHeld(const UFGInventoryComponent* Inventory)
+{
+	TMap<UClass*, int32> Held;
+	if (!Inventory)
+	{
+		return Held;
+	}
+	TArray<FInventoryStack> Stacks;
+	Inventory->GetInventoryStacks(Stacks);
+	for (const FInventoryStack& Stack : Stacks)
+	{
+		if (Stack.HasItems() && Stack.Item.GetItemClass())
+		{
+			Held.FindOrAdd(Stack.Item.GetItemClass()) += Stack.NumItems;
+		}
+	}
+	return Held;
+}
+
+TMap<UClass*, int32> STLayout::GetCarCargo(const AFGFreightWagon* Car)
+{
+	return GetHeld(Car ? Car->GetFreightInventory() : nullptr);
+}
+
+double STLayout::GetFillShare(const AFGTrain* Train)
+{
+	double Sum = 0.0;
+	int32 Cars = 0;
+	for (const AFGFreightWagon* Car : GetCars(Train))
+	{
+		if (!Car->GetFreightInventory())
+		{
+			continue;
+		}
+		++Cars;
+		double Share = 0.0;
+		for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
+		{
+			const double Capacity = GetCarCapacity(Car, Held.Key);
+			Share += Capacity > 0.0 ? Held.Value / Capacity : 0.0;
+		}
+		Sum += FMath::Min(1.0, Share);
+	}
+	return Cars > 0 ? Sum / Cars : 0.0;
+}
+
 TArray<AFGRailroadVehicle*> STLayout::GetVehiclesBehind(const AFGLocomotive* Locomotive)
 {
 	TArray<AFGRailroadVehicle*> Vehicles;

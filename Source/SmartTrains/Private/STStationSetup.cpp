@@ -487,18 +487,7 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 		Each.Proposal = Proposal.Platforms.Num() - 1;
 		Each.bSupply = bSupply;
 		Each.CargoType = STLayout::GetPlatformCargoType(Cargo);
-		if (const UFGInventoryComponent* Inventory = Cargo->GetInventory())
-		{
-			TArray<FInventoryStack> Stacks;
-			Inventory->GetInventoryStacks(Stacks);
-			for (const FInventoryStack& Stack : Stacks)
-			{
-				if (Stack.HasItems() && Stack.Item.GetItemClass())
-				{
-					Each.Held.FindOrAdd(Stack.Item.GetItemClass()) += Stack.NumItems;
-				}
-			}
-		}
+		Each.Held = STLayout::GetHeld(Cargo->GetInventory());
 		const STTrace::FResult Trace = STTrace::Trace(Cargo, bSupply, SetupScanDepth(Subsystem));
 		Platform.TraceText = Trace.Summary();
 		Platform.Machines = Trace.MachineActors;
@@ -1438,6 +1427,31 @@ FString STSetup::FormatRate(double PerMinute)
 		return FMath::IsNearlyEqual(Rounded, FMath::RoundToDouble(Rounded)) ? FString::Printf(TEXT("%d"), FMath::RoundToInt(Rounded)) : FString::Printf(TEXT("%.1f"), Rounded);
 	}
 	return FText::AsNumber(FMath::RoundToInt64(PerMinute)).ToString();
+}
+
+double STSetup::GetRecipeRate(const TSet<AActor*>& Machines, UClass* Item, bool bProducts)
+{
+	double PerMinute = 0.0;
+	for (const AActor* Machine : Machines)
+	{
+		const AFGBuildableManufacturer* Manufacturer = Cast<AFGBuildableManufacturer>(Machine);
+		const TSubclassOf<UFGRecipe> Recipe = Manufacturer ? Manufacturer->GetCurrentRecipe() : nullptr;
+		const float Duration = Recipe ? UFGRecipe::GetManufacturingDuration(Recipe) : 0.f;
+		if (Duration <= 0.f)
+		{
+			continue;
+		}
+		const float Clock = Manufacturer->GetCurrentPotential() > 0.f ? Manufacturer->GetCurrentPotential() : 1.f;
+		// Production boost (somersloops) multiplies what a cycle makes, not what it uses.
+		const float Boost = bProducts && Manufacturer->GetCurrentProductionBoost() > 0.f ? Manufacturer->GetCurrentProductionBoost() : 1.f;
+		const TArray<FItemAmount> Amounts = bProducts ? UFGRecipe::GetProducts(Recipe)
+			: UFGRecipe::GetIngredients(const_cast<AFGBuildableManufacturer*>(Manufacturer), Recipe);
+		for (const FItemAmount& Amount : Amounts)
+		{
+			PerMinute += Amount.ItemClass == Item ? 60.0 * Amount.Amount * Clock * Boost / Duration : 0.0;
+		}
+	}
+	return PerMinute;
 }
 
 FString STSetup::WithFor(const FString& Format, const FString& For)

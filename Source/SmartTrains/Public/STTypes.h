@@ -243,6 +243,8 @@ struct SMARTTRAINS_API FSTJobLeg
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> PlannedStation = nullptr;
 
+	// The loop's own station for this stop: PlannedStation while the train goes to another, else Station.
+	AFGTrainStationIdentifier* GetPlannedStation() const;
 	// Items loaded (bLoad) or unloaded here, each once.
 	TArray<UClass*> GetItems(bool bWantLoad) const;
 	// Total planned or moved amount of the loads or unloads here.
@@ -340,6 +342,9 @@ struct SMARTTRAINS_API FSTTrainState
 		}
 		return IsPatternOpen() ? FString(TEXT("open")) : FString::Join(Parts, TEXT(" | "));
 	}
+	// True if Station is the one the train last left and it hasn't docked anywhere since: a job starting there turns it
+	// round (Docs/Architecture.md, "No way back").
+	bool HasJustLeft(const AFGTrainStationIdentifier* Station) const;
 
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrain> Train = nullptr;

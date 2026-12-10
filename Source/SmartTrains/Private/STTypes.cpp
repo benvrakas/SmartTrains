@@ -1,4 +1,6 @@
 #include "STTypes.h"
+#include "FGTrain.h"
+#include "FGTrainStationIdentifier.h"
 #include "Resources/FGItemDescriptor.h"
 
 const TCHAR* STNames::Role(ESTRole Role)
@@ -126,6 +128,16 @@ FString STNames::Settings(ESTRole InRole, const TArray<FSTItemRule>& InItems)
 		Names.Add(Item(Rule.Item));
 	}
 	return FString::Printf(TEXT("%s: %s"), Role(InRole), Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("no items"));
+}
+
+AFGTrainStationIdentifier* FSTJobLeg::GetPlannedStation() const
+{
+	return PlannedStation ? PlannedStation.Get() : Station.Get();
+}
+
+bool FSTTrainState::HasJustLeft(const AFGTrainStationIdentifier* Station) const
+{
+	return Station && IsValid(Train) && LastStation == Station && !Train->IsDocked();
 }
 
 TArray<UClass*> FSTJobLeg::GetItems(bool bWantLoad) const

@@ -10,7 +10,10 @@ notes are in the git history of this file.
 | File | What it does |
 |---|---|
 | `STTypes.h` | Saved data: platform settings (`FSTPlatformConfig`), train state and jobs, learned dock maps, trip and stay times, the migration undo record. |
-| `STLoops.cpp` | The loop plan: factory scans, consumers and suppliers, the split of the trains, each train's job, writing timetables, the monitor view. |
+| `STLoopPlan.cpp` | The loop plan: factory scans, consumers and suppliers, the split of the trains. |
+| `STJobs.cpp` | Each train's job: its loop, switching patterns, writing timetables, dock maps. |
+| `STStops.cpp` | When a loop train goes on: leaving the consumer, skipping a pickup, one line. |
+| `STMonitor.cpp` | The monitor view and the plan's chat readouts. |
 | `STLoopMath.*` | The plan's arithmetic (largest-remainder split, supplier allocation), apart from the game for the tests. |
 | `STSubsystem.h`, `STSubsystem.cpp` | `ASTSubsystem` (server only, saved with the world): settings API, train monitoring, docking events, learning, readouts. |
 | `STStationSetup.*`, `STTrace.*`, `STMinCostFlow.*` | Station set-up: platform roles and items from what is attached, the factory's product and theoretical rates (belt networks by maximum flow), and station names. |
@@ -20,7 +23,7 @@ notes are in the git history of this file.
 | `STMigration.*`, `STSaveTools.cpp` | The migration tool and the save copy commands. |
 | `STChatCommand.*` | `/st` (see `Commands.md`). |
 | `STConfig.*` | Mods menu settings. |
-| `STViews.h`, `STReadouts.cpp` | What the menus show: view structs, and the subsystem functions that fill them. |
+| `STViews.h`, `STReadouts.cpp` | What the menus show: view structs, and the subsystem functions that fill them (trains' stops and arrivals too). |
 | `STRemoteCallObject.*` | Carries menu edits to the server and readouts back. |
 | `STAccess.*` | Who may change what (admin-gated controls). |
 | `STDockHooks.*`, `STClipboardHooks.*` | SML hooks: dock start, and the game's copy/paste of settings. |

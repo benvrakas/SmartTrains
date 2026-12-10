@@ -82,6 +82,9 @@ namespace STSetup
 	// "240", "1,560", "7.5".
 	FString FormatRate(double PerMinute);
 
+	// What Machines' recipes make (bProducts) or use of Item per minute at their clock speed. [/min]
+	double GetRecipeRate(const TSet<AActor*>& Machines, UClass* Item, bool bProducts);
+
 	// Station-menu and chat lines for a proposal.
 	TArray<FString> Describe(const STMigration::FStationProposal& Proposal);
 }

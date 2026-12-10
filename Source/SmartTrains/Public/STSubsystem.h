@@ -210,7 +210,7 @@ public:
 	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
 	FSTStationView MakeStationView(const AFGTrainStationIdentifier* Station, int32 AppliedEdit) const;
 
-	//~ Readouts for chat and the migration report.
+	//~ Readouts for chat and the migration report (STSubsystem.cpp; the plan's in STMonitor.cpp).
 	TArray<FString> DescribePlatform(const AFGBuildableTrainPlatformCargo* Platform) const;
 	TArray<FString> DescribeStation(const AFGTrainStationIdentifier* Station) const;
 	TArray<FString> DescribeTrain(const AFGTrain* Train) const;
@@ -292,7 +292,7 @@ public:
 	// /st setup format|words: changes mNaming. Returns false with OutMessage on bad input.
 	bool SetNaming(const TArray<FString>& Words, const FString& Cause, FString& OutMessage);
 
-	//~ The loop plan (STLoops.cpp), as last worked out.
+	//~ The loop plan (STLoopPlan.cpp), as last worked out.
 	const TArray<FSTConsumer>& GetConsumers() const { return mConsumers; }
 	const TArray<FSTSupplier>& GetSuppliers() const { return mSuppliers; }
 	// The consumer whose station is Station, or nullptr.
@@ -319,7 +319,7 @@ public:
 private:
 	// Fast checks of every managed train: docking, job progress, external timetable changes. [0.25 s]
 	void MonitorTrains();
-	//~ Leaving the consumer (STLoops.cpp; Docs/Architecture.md, "Leaving the consumer").
+	//~ Leaving the consumer (STStops.cpp; Docs/Architecture.md, "Leaving the consumer").
 	// A full round's load (OutPlanned), what the train would load in its next round (OutWant) and what its suppliers'
 	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
 	// With Items, only the loads of those items count.
@@ -388,8 +388,8 @@ private:
 	// Ends State's job at once; the next loop check gives the train its loop again.
 	void EndJob(FSTTrainState& State, const TCHAR* Why);
 
-	//~ Loops (STLoops.cpp).
-	// Every LoopSeconds: one factory scan, the consumers and suppliers, a new split when its inputs changed, and each
+	//~ The plan (STLoopPlan.cpp).
+	// Every LoopCheckSeconds: one factory scan, the consumers and suppliers, a new split when its inputs changed, and each
 	// managed train's job made to match.
 	void CheckLoops();
 	// What the factory behind one station uses or makes at most (one station per check, oldest first).
@@ -402,6 +402,8 @@ private:
 	// where it stands; it stays there for a round trip (settling) and moves no other train (Docs/Architecture.md,
 	// "Joining a loop").
 	void JoinNearestLoop(FSTTrainState& State);
+
+	//~ Jobs (STJobs.cpp).
 	// Gives State's train the job its consumer calls for: its loop, or first what switching patterns needs. After is
 	// the kind of job it just finished (Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
 	// Sink it starts its loop with what is left.

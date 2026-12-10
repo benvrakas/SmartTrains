@@ -86,6 +86,14 @@ namespace STLayout
 
 	// Vehicles of Train from its first vehicle to its last, as coupled.
 	TArray<AFGRailroadVehicle*> GetVehicles(const AFGTrain* Train);
+	// Freight cars of Train, front to back.
+	TArray<AFGFreightWagon*> GetCars(const AFGTrain* Train);
+	// The items held in Inventory, by class (fluids in inventory units).
+	TMap<UClass*, int32> GetHeld(const class UFGInventoryComponent* Inventory);
+	// The items held in Car, by class.
+	TMap<UClass*, int32> GetCarCargo(const AFGFreightWagon* Car);
+	// Share of the freight cars' room Train's cargo fills, 0..1 (each car by its own item).
+	double GetFillShare(const AFGTrain* Train);
 	// Length of Train's vehicles together. [cm]
 	float GetTrainLength(const AFGTrain* Train);
 	// Train's car layout: its vehicle classes in order, read from whichever end gives the smaller text, so trains built

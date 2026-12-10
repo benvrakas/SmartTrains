@@ -53,33 +53,6 @@ namespace
 	constexpr float LineStandSpeed = 50.f;
 	// How often the loops are checked (CheckLoops). [s]
 	constexpr float LoopCheckSeconds = 5.f;
-
-	// Share of the freight cars' room Train's cargo fills, 0..1 (each car by its own item).
-	double GetFillShare(const AFGTrain* Train)
-	{
-		double Sum = 0.0;
-		int32 Cars = 0;
-		for (const AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
-		{
-			const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Vehicle);
-			const UFGInventoryComponent* Inventory = Car ? Car->GetFreightInventory() : nullptr;
-			if (!Inventory)
-			{
-				continue;
-			}
-			++Cars;
-			TArray<FInventoryStack> Stacks;
-			Inventory->GetInventoryStacks(Stacks);
-			double Share = 0.0;
-			for (const FInventoryStack& Stack : Stacks)
-			{
-				const double Capacity = Stack.HasItems() ? STLayout::GetCarCapacity(Car, Stack.Item.GetItemClass()) : 0.0;
-				Share += Capacity > 0.0 ? Stack.NumItems / Capacity : 0.0;
-			}
-			Sum += FMath::Min(1.0, Share);
-		}
-		return Cars > 0 ? Sum / Cars : 0.0;
-	}
 }
 
 ASTSubsystem* ASTSubsystem::Get(const UObject* WorldContext)
@@ -818,14 +791,11 @@ int32 ASTSubsystem::EmptyTrainCars(AFGTrain* Train, const FString& Cause)
 		Removed += bFluid ? Each.Value / 1000 : Each.Value;
 		Items.Add(FString::Printf(TEXT("%d %s"), bFluid ? Each.Value / 1000 : Each.Value, *STNames::Item(Each.Key)));
 	}
-	for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
+	for (AFGFreightWagon* Car : STLayout::GetCars(Train))
 	{
-		if (AFGFreightWagon* Car = Cast<AFGFreightWagon>(Vehicle))
+		if (UFGInventoryComponent* Inventory = Car->GetFreightInventory())
 		{
-			if (UFGInventoryComponent* Inventory = Car->GetFreightInventory())
-			{
-				Inventory->Empty();
-			}
+			Inventory->Empty();
 		}
 	}
 	UE_LOG(LogSmartTrains, Log, TEXT("EMPTY %s by %s: removed %s"), *STLayout::Name(Train), *Cause, Items.Num() > 0 ? *FString::Join(Items, TEXT(", ")) : TEXT("nothing"));
@@ -1153,15 +1123,7 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 			FString Points;
 			CreditSinkPoints(Work.Item, Held, Points);
 			const bool bFluid = STNames::IsFluid(Work.Item);
-			int32 Number = 0;
-			for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
-			{
-				Number += Vehicle && Vehicle->IsA<AFGFreightWagon>() ? 1 : 0;
-				if (Vehicle == Car)
-				{
-					break;
-				}
-			}
+			const int32 Number = STLayout::GetCars(Train).IndexOfByKey(Car) + 1;
 			Deleted.Add(FString::Printf(TEXT("%d%s %s from car %d (%s)"), bFluid ? Held / 1000 : Held, bFluid ? TEXT(" m3") : TEXT(""), *STNames::Item(Work.Item), Number, *Points));
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
@@ -1776,7 +1738,7 @@ void ASTSubsystem::LogFleet()
 		{
 			continue;
 		}
-		const double Share = GetFillShare(Train);
+		const double Share = STLayout::GetFillShare(Train);
 		const bool bMoving = STLayout::GetTrainSpeed(Train) > 300.f;
 		const EKind Kind = !State.bHasJob ? NoLoop : State.Job.Kind != ESTJobKind::Loop ? Switching : Train->IsDocked() ? Docked : !bMoving ? Standing
 			: (Share > 0.001 ? MovingLoaded : MovingEmpty);
@@ -1791,22 +1753,11 @@ void ASTSubsystem::LogFleet()
 TMap<UClass*, int32> ASTSubsystem::GetCargo(const AFGTrain* Train)
 {
 	TMap<UClass*, int32> Cargo;
-	for (const AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
+	for (const AFGFreightWagon* Car : STLayout::GetCars(Train))
 	{
-		const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Vehicle);
-		const UFGInventoryComponent* Inventory = Car ? Car->GetFreightInventory() : nullptr;
-		if (!Inventory)
+		for (const TPair<UClass*, int32>& Held : STLayout::GetCarCargo(Car))
 		{
-			continue;
-		}
-		TArray<FInventoryStack> Stacks;
-		Inventory->GetInventoryStacks(Stacks);
-		for (const FInventoryStack& Stack : Stacks)
-		{
-			if (Stack.HasItems() && Stack.Item.GetItemClass())
-			{
-				Cargo.FindOrAdd(Stack.Item.GetItemClass()) += Stack.NumItems;
-			}
+			Cargo.FindOrAdd(Held.Key) += Held.Value;
 		}
 	}
 	return Cargo;
