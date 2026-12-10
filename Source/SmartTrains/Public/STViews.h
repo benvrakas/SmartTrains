@@ -452,6 +452,14 @@ struct SMARTTRAINS_API FSTMigrationRow
 	UPROPERTY()
 	FString NewName;
 
+	// Stations: platforms applying would set (those not already set up with a role).
+	UPROPERTY()
+	int32 PlatformChanges = 0;
+
+	// Stations: the set-up name is worked out (NewName empty then means the name stays).
+	UPROPERTY()
+	bool bNameKnown = false;
+
 	// Trains: why they are ticked or not.
 	UPROPERTY()
 	FString Note;
@@ -526,7 +534,8 @@ struct SMARTTRAINS_API FSTMonitorRow
 	UPROPERTY()
 	TSubclassOf<UFGItemDescriptor> Item;
 
-	// Consumers: Served or Unserved. Suppliers: Used, Not used or Over its rate. Trains: their state. Tiles: the value.
+	// Consumers: Served or Unserved. Suppliers: Used, Not used or Over its rate. Items: Short, No supplier, Balanced or
+	// Unused output. Trains: their state. Tiles and health cards: the value.
 	UPROPERTY()
 	FString Verdict;
 
@@ -537,6 +546,10 @@ struct SMARTTRAINS_API FSTMonitorRow
 	// Table cells, in the order of the tab's column headings.
 	UPROPERTY()
 	TArray<FString> Columns;
+
+	// The numbers the window sorts each column by, in the order of Columns; below 0 for a cell with none.
+	UPROPERTY()
+	TArray<float> Values;
 
 	// What to do about it, if anything (shown in the overview).
 	UPROPERTY()
@@ -582,13 +595,23 @@ struct SMARTTRAINS_API FSTMonitorView
 	UPROPERTY()
 	TArray<FString> Summary;
 
-	// Consumer stations, unserved first. Columns: rate (car loads/min), round trip, share of the need, trains.
+	// Consumer stations, unserved first. Columns: rate (car loads/min), round trip, share of the need, trains, share of
+	// its use its suppliers can give.
 	UPROPERTY()
 	TArray<FSTMonitorRow> Consumers;
 
-	// Supplier stations per item. Columns: item, rate, taken by loops (car loads/min).
+	// Supplier stations per item. Columns: item, makes, taken by loops (items/min), taken per made.
 	UPROPERTY()
 	TArray<FSTMonitorRow> Suppliers;
+
+	// The whole rail network per item, biggest shortage first. Columns: made, used (items/min), used per made,
+	// balance, consumers short.
+	UPROPERTY()
+	TArray<FSTMonitorRow> Items;
+
+	// The overview's health cards: label in Title, value in Verdict, what it means in Advice.
+	UPROPERTY()
+	TArray<FSTMonitorRow> Health;
 
 	// Managed trains: state in Verdict, consumer in Columns, what it does in Details.
 	UPROPERTY()

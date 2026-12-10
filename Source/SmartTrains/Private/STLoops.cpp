@@ -41,6 +41,13 @@ namespace
 	// Passes of the plan that work out relays' run levels from what the pass before took of their output (Docs/
 	// Architecture.md, "Relays"); a chain of relays deeper than this settles over the next plans.
 	constexpr int32 RelayPasses = 4;
+	// Monitor: an item whose suppliers make less than this share of what is used is short; below the second share it
+	// needs a look; above the third its output is mostly unused.
+	constexpr double ItemShortShare = 0.99;
+	constexpr double ItemStarvedShare = 0.75;
+	constexpr double ItemSurplusShare = 1.25;
+	// Monitor sort value of a cell with no number.
+	constexpr float NoValue = -FLT_MAX;
 	// A station's factory is scanned again for its most rates after this long (one station per loop check), so a factory
 	// built or changed in steps catches up within minutes. [s]
 	constexpr double RateScanSeconds = 300.0;
@@ -105,6 +112,28 @@ namespace
 	{
 		const double Capacity = Item ? STLayout::GetCarCapacity(nullptr, Item) : 0.0;
 		return Capacity > 0.0 ? PerMinute / Capacity : 0.0;
+	}
+
+	// The item's inventory unit per minute (litres for fluids) of a rate in car loads per minute.
+	double FromCarLoads(UClass* Item, double CarLoads)
+	{
+		return Item ? CarLoads * STLayout::GetCarCapacity(nullptr, Item) : 0.0;
+	}
+
+	// A rate for the monitor in the item's unit: "1,200/min" or "45.0 m3/min".
+	FString PerMinuteText(UClass* Item, double PerMinute)
+	{
+		if (STNames::IsFluid(Item))
+		{
+			return FString::Printf(TEXT("%.1f m3/min"), PerMinute / 1000.0);
+		}
+		return FText::AsNumber(FMath::RoundToInt(PerMinute)).ToString() + TEXT("/min");
+	}
+
+	// One rate per another as the monitor shows it: "1.25x", or "-" without the second.
+	FString RatioText(double Ratio)
+	{
+		return Ratio < 0.0 ? FString(TEXT("-")) : FString::Printf(TEXT("%.2fx"), Ratio);
 	}
 
 	// Freight cars of Train, front to back.
@@ -3332,6 +3361,32 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	{
 		TotalNeed += Consumer.Trains.Num() > 0 || Consumer.Target > 0 ? Consumer.Need : 0.0;
 	}
+	// Share of a supplier's takings it can give: below 1 when loops take more than it makes.
+	auto GiveShare = [this](int32 Supplier)
+	{
+		const FSTSupplier* Each = mSuppliers.IsValidIndex(Supplier) ? &mSuppliers[Supplier] : nullptr;
+		return Each && Each->Rate >= 0.0 && Each->Taken > Each->Rate ? Each->Rate / Each->Taken : 1.0;
+	};
+	// The whole network per item (Docs/Architecture.md, "Monitor"): what suppliers make, what consumers use at their
+	// run level and what they can get. [car loads/min]
+	struct FItemTotals
+	{
+		double Made = 0.0;
+		double Used = 0.0;
+		double Given = 0.0;
+		int32 Suppliers = 0;
+		int32 Unknown = 0;
+		int32 Consumers = 0;
+		int32 Short = 0;
+		TArray<FString> SupplierLines;
+		TArray<FString> ConsumerLines;
+		TArray<FString> Holds;
+	};
+	TMap<UClass*, FItemTotals> Totals;
+	double AllUsed = 0.0;
+	double AllGiven = 0.0;
+	double TrainsNeeded = 0.0;
+	int32 RatesUnknown = 0;
 	for (const FSTConsumer& Consumer : mConsumers)
 	{
 		FSTMonitorRow& Row = View.Consumers.AddDefaulted_GetRef();
@@ -3359,6 +3414,55 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		const bool bCounted = bServed || Consumer.Target > 0;
 		Row.Columns.Add(bCounted && TotalNeed > 0.0 && Consumer.Need > 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * Consumer.Need / TotalNeed) : FString(TEXT("-")));
 		Row.Columns.Add(FString::Printf(TEXT("%d"), Consumer.Trains.Num()));
+		// What its machines use at its run level against what its suppliers can give, per item and in all.
+		TMap<UClass*, TPair<double, double>> UseOf;
+		for (const FSTLoopSlot& Slot : Consumer.Slots)
+		{
+			for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
+			{
+				UseOf.FindOrAdd(Slot.Items[Item].Get()).Key += Slot.ItemRates.IsValidIndex(Item) ? Slot.ItemRates[Item] * Consumer.RunLevel : 0.0;
+			}
+		}
+		for (const FSTLoopSource& Source : Consumer.Sources)
+		{
+			UseOf.FindOrAdd(Source.Item.Get()).Value += Source.Taken * GiveShare(Source.Supplier);
+		}
+		double Wants = 0.0;
+		double Gets = 0.0;
+		const FStationRates* Rates = mStationRates.Find(Consumer.Station);
+		for (const TPair<UClass*, TPair<double, double>>& Each : UseOf)
+		{
+			Wants += Each.Value.Key;
+			Gets += FMath::Min(Each.Value.Value, Each.Value.Key);
+			FItemTotals& ItemTotal = Totals.FindOrAdd(Each.Key);
+			ItemTotal.Used += Each.Value.Key;
+			ItemTotal.Given += FMath::Min(Each.Value.Value, Each.Value.Key);
+			++ItemTotal.Consumers;
+			const bool bShort = Each.Value.Value < Each.Value.Key * ItemShortShare;
+			ItemTotal.Short += bShort ? 1 : 0;
+			ItemTotal.ConsumerLines.Add(Consumer.RunLevel <= 0.0 ? FString::Printf(TEXT("%s: idle (its output isn't needed now)"), *Row.Title)
+				: FString::Printf(TEXT("%s: uses %s, can get %.0f %%"), *Row.Title, *PerMinuteText(Each.Key, FromCarLoads(Each.Key, Each.Value.Key)),
+					Each.Value.Key > 0.0 ? 100.0 * FMath::Min(Each.Value.Value / Each.Value.Key, 1.0) : 100.0));
+			if (bShort && Rates)
+			{
+				for (const TPair<TWeakObjectPtr<UClass>, double>& Out : Rates->Out)
+				{
+					if (Out.Key.Get() && Out.Key.Get() != Each.Key)
+					{
+						ItemTotal.Holds.AddUnique(STNames::Item(Out.Key.Get()));
+					}
+				}
+			}
+		}
+		AllUsed += Wants;
+		AllGiven += Gets;
+		TrainsNeeded += Consumer.Need > 0.0 ? FMath::Max(Consumer.Need, 1.0) : 0.0;
+		RatesUnknown += Consumer.bRateKnown ? 0 : 1;
+		const double GetsShare = Wants > 0.0 ? Gets / Wants : -1.0;
+		Row.Columns.Add(GetsShare >= 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * GetsShare) : FString(TEXT("-")));
+		Row.Values = {static_cast<float>(Consumer.Rate), static_cast<float>(Consumer.RoundTrip / 60.0),
+			bCounted && TotalNeed > 0.0 && Consumer.Need > 0.0 ? static_cast<float>(100.0 * Consumer.Need / TotalNeed) : NoValue,
+			static_cast<float>(Consumer.Trains.Num()), GetsShare >= 0.0 ? static_cast<float>(GetsShare) : NoValue};
 		Row.Details.Add(FString::Printf(TEXT("Pattern: %s"), *FString::Join(Pattern, TEXT(" | "))));
 		for (const FSTLoopSlot& Slot : Consumer.Slots)
 		{
@@ -3397,21 +3501,134 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	View.Consumers.Sort([](const FSTMonitorRow& A, const FSTMonitorRow& B) { return A.Severity != B.Severity ? A.Severity > B.Severity : A.Title < B.Title; });
 	for (const FSTSupplier& Supplier : mSuppliers)
 	{
+		UClass* Item = Supplier.Item.Get();
 		FSTMonitorRow& Row = View.Suppliers.AddDefaulted_GetRef();
 		Row.Title = STLayout::Name(Supplier.Station.Get());
-		Row.Item = Supplier.Item.Get();
-		const bool bOver = Supplier.Rate >= 0.0 && Supplier.Taken > Supplier.Rate * 1.01;
-		Row.Verdict = Supplier.Taken <= 0.0 ? TEXT("Not used") : bOver ? TEXT("Over its rate") : TEXT("Used");
+		Row.Item = Item;
+		const bool bKnown = Supplier.Rate >= 0.0;
+		const bool bOver = bKnown && Supplier.Taken > Supplier.Rate * 1.01;
+		const double Ratio = bKnown && Supplier.Rate > 0.0 ? Supplier.Taken / Supplier.Rate : -1.0;
+		Row.Verdict = !bKnown ? TEXT("Rate not known") : Supplier.Taken <= 0.0 ? TEXT("Not used") : bOver ? TEXT("Over its rate") : TEXT("Used");
 		Row.Severity = bOver ? 1 : 0;
-		Row.Columns.Add(STNames::Item(Supplier.Item.Get()));
-		Row.Columns.Add(Supplier.Rate >= 0.0 ? FString::Printf(TEXT("%.2f"), Supplier.Rate) : FString(TEXT("not known")));
-		Row.Columns.Add(FString::Printf(TEXT("%.2f"), Supplier.Taken));
+		Row.Columns.Add(STNames::Item(Item));
+		Row.Columns.Add(bKnown ? PerMinuteText(Item, FromCarLoads(Item, Supplier.Rate)) : FString(TEXT("not known")));
+		Row.Columns.Add(PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken)));
+		Row.Columns.Add(RatioText(Ratio));
+		Row.Values = {NoValue, bKnown ? static_cast<float>(FromCarLoads(Item, Supplier.Rate)) : NoValue, static_cast<float>(FromCarLoads(Item, Supplier.Taken)),
+			Ratio >= 0.0 ? static_cast<float>(Ratio) : NoValue};
+		if (bOver)
+		{
+			Row.Details.Add(FString::Printf(TEXT("Loops take %s, it makes %s: they share what it makes, so their consumers get less."),
+				*PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken)), *PerMinuteText(Item, FromCarLoads(Item, Supplier.Rate))));
+		}
 		if (!Supplier.ScoreWhy.IsEmpty())
 		{
 			Row.Details.Add(FString::Printf(TEXT("Score %.2f: %s"), Supplier.Score, *Supplier.ScoreWhy));
 		}
+		FItemTotals& ItemTotal = Totals.FindOrAdd(Item);
+		++ItemTotal.Suppliers;
+		ItemTotal.Unknown += bKnown ? 0 : 1;
+		ItemTotal.Made += bKnown ? Supplier.Rate : 0.0;
+		ItemTotal.SupplierLines.Add(FString::Printf(TEXT("%s: makes %s, loops take %s"), *Row.Title,
+			bKnown ? *PerMinuteText(Item, FromCarLoads(Item, Supplier.Rate)) : TEXT("a rate not known yet"), *PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken))));
+		RatesUnknown += bKnown ? 0 : 1;
 	}
 	View.Suppliers.Sort([](const FSTMonitorRow& A, const FSTMonitorRow& B) { return A.Severity != B.Severity ? A.Severity > B.Severity : A.Title < B.Title; });
+
+	// The network per item. Order: the smallest share of its use made first (no supplier at all leads), then the
+	// biggest shortfall; items nobody uses last.
+	struct FItemRow
+	{
+		FSTMonitorRow Row;
+		double Covered = 0.0;
+		double Shortfall = 0.0;
+	};
+	TArray<FItemRow> ItemRows;
+	int32 ItemsShort = 0;
+	int32 ItemsUnused = 0;
+	for (TPair<UClass*, FItemTotals>& Each : Totals)
+	{
+		UClass* Item = Each.Key;
+		FItemTotals& Total = Each.Value;
+		if (!Item)
+		{
+			continue;
+		}
+		FItemRow& Entry = ItemRows.AddDefaulted_GetRef();
+		FSTMonitorRow& Row = Entry.Row;
+		Row.Title = STNames::Item(Item);
+		Row.Item = Item;
+		const double Made = FromCarLoads(Item, Total.Made);
+		const double Used = FromCarLoads(Item, Total.Used);
+		const bool bGuess = Total.Unknown > 0 && Total.Made < Total.Used;
+		const double Ratio = Total.Made > 0.0 ? Total.Used / Total.Made : -1.0;
+		Entry.Covered = Total.Used <= 0.0 ? DBL_MAX : bGuess ? 1.0 : Total.Made / Total.Used;
+		Entry.Shortfall = FMath::Max(0.0, Used - Made);
+		const FString Holds = Total.Holds.Num() > 0 ? FString::Printf(TEXT(" It holds back %s."), *FString::Join(Total.Holds, TEXT(", "))) : FString();
+		if (Total.Used > 0.0 && Total.Suppliers == 0)
+		{
+			Row.Verdict = TEXT("No supplier");
+			Row.Severity = 2;
+			Row.Advice = FString::Printf(TEXT("No station on the rail network supplies it: build a %s factory and give its station a Supply platform, or set an existing one up.%s"),
+				*Row.Title, *Holds);
+		}
+		else if (bGuess)
+		{
+			Row.Verdict = TEXT("Rate not known");
+			Row.Advice = FString::Printf(TEXT("%d of its suppliers' rates aren't known yet: they are being scanned, or set those stations up from their factories."), Total.Unknown);
+		}
+		else if (Total.Used > 0.0 && Total.Made < Total.Used * ItemShortShare)
+		{
+			Row.Verdict = TEXT("Short");
+			Row.Severity = Total.Made < Total.Used * ItemStarvedShare ? 2 : 1;
+			Row.Advice = FString::Printf(TEXT("Make %s more and supply it on a train station.%s"), *PerMinuteText(Item, Used - Made), *Holds);
+		}
+		else if (Total.Used <= 0.0)
+		{
+			Row.Verdict = Total.Consumers > 0 ? TEXT("Not needed now") : TEXT("Unused output");
+			Row.Advice = Total.Consumers > 0 ? FString(TEXT("Its consumers are relays whose output no loop needs now."))
+				: FString::Printf(TEXT("Nothing on the rail network uses it: %s could feed a new factory."), *PerMinuteText(Item, Made));
+		}
+		else if (Total.Made > Total.Used * ItemSurplusShare)
+		{
+			Row.Verdict = TEXT("Surplus");
+			Row.Advice = FString::Printf(TEXT("%s more is made than used: it could feed a new factory."), *PerMinuteText(Item, Made - Used));
+		}
+		else
+		{
+			Row.Verdict = TEXT("Balanced");
+		}
+		ItemsShort += Row.Severity > 0 ? 1 : 0;
+		ItemsUnused += Row.Verdict == TEXT("Unused output") || Row.Verdict == TEXT("Surplus") ? 1 : 0;
+		Row.Columns.Add(Total.Suppliers == 0 ? FString(TEXT("none")) : (Total.Unknown > 0 ? PerMinuteText(Item, Made) + TEXT(" +?") : PerMinuteText(Item, Made)));
+		Row.Columns.Add(PerMinuteText(Item, Used));
+		Row.Columns.Add(Total.Made > 0.0 ? RatioText(Ratio) : (Total.Used > 0.0 ? FString(TEXT("no supply")) : FString(TEXT("-"))));
+		Row.Columns.Add((Made >= Used ? TEXT("+") : TEXT("-")) + PerMinuteText(Item, FMath::Abs(Made - Used)));
+		Row.Columns.Add(Total.Consumers > 0 ? FString::Printf(TEXT("%d of %d"), Total.Short, Total.Consumers) : FString(TEXT("-")));
+		Row.Values = {Total.Suppliers > 0 ? static_cast<float>(Made) : NoValue, static_cast<float>(Used),
+			Total.Made > 0.0 ? static_cast<float>(Ratio) : (Total.Used > 0.0 ? FLT_MAX : NoValue), static_cast<float>(Made - Used),
+			Total.Consumers > 0 ? static_cast<float>(Total.Short) : NoValue};
+		Row.Details.Add(FString::Printf(TEXT("Made %s by %d supplier%s, used %s by %d consumer%s at their run level."), *PerMinuteText(Item, Made), Total.Suppliers,
+			Total.Suppliers == 1 ? TEXT("") : TEXT("s"), *PerMinuteText(Item, Used), Total.Consumers, Total.Consumers == 1 ? TEXT("") : TEXT("s")));
+		for (const FString& Line : Total.SupplierLines)
+		{
+			Row.Details.Add(TEXT("Supplier ") + Line);
+		}
+		for (const FString& Line : Total.ConsumerLines)
+		{
+			Row.Details.Add(TEXT("Consumer ") + Line);
+		}
+		Row.Details.Add(TEXT("Counts train stations only: what reaches a factory by belt or pipe alone isn't seen."));
+	}
+	ItemRows.Sort([](const FItemRow& A, const FItemRow& B)
+	{
+		return A.Covered != B.Covered ? A.Covered < B.Covered : A.Shortfall != B.Shortfall ? A.Shortfall > B.Shortfall : A.Row.Title < B.Row.Title;
+	});
+	for (FItemRow& Entry : ItemRows)
+	{
+		View.Items.Add(MoveTemp(Entry.Row));
+	}
+
 	auto Tile = [&View](const TCHAR* Label, int32 Value, uint8 Severity)
 	{
 		FSTMonitorRow& Row = View.Tiles.AddDefaulted_GetRef();
@@ -3431,8 +3648,34 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	Tile(TEXT("at depot signals"), AtDepots, 0);
 	Tile(TEXT("consumers"), mConsumers.Num(), 0);
 	Tile(TEXT("unserved consumers"), Unserved, Unserved > 0 ? 2 : 0);
+
+	// Health cards for the overview.
+	auto Card = [&View](const FString& Label, const FString& Value, const FString& Meaning, uint8 Severity)
+	{
+		FSTMonitorRow& Row = View.Health.AddDefaulted_GetRef();
+		Row.Title = Label;
+		Row.Verdict = Value;
+		Row.Advice = Meaning;
+		Row.Severity = Severity;
+	};
+	const double Fed = AllUsed > 0.0 ? AllGiven / AllUsed : 1.0;
+	Card(TEXT("of what consumers use can be supplied"), FString::Printf(TEXT("%.0f %%"), 100.0 * Fed),
+		AllUsed > 0.0 ? FString::Printf(TEXT("suppliers make enough for %.0f %% of the machines at Demand stations"), 100.0 * Fed) : FString(TEXT("no consumer uses anything yet")),
+		Fed < ItemStarvedShare ? 2 : Fed < ItemShortShare ? 1 : 0);
+	Card(TEXT("items short"), FString::FromInt(ItemsShort),
+		ItemsShort > 0 ? FString::Printf(TEXT("biggest: %s"), *View.Items[0].Title) : FString(TEXT("every used item is made enough")), ItemsShort > 0 ? 1 : 0);
+	const int32 Needed = FMath::RoundToInt(TrainsNeeded);
+	Card(TEXT("trains to run everything at full rate"), FString::FromInt(Needed),
+		Managed + 1 < Needed ? FString::Printf(TEXT("%d managed: about %d more would carry it all"), Managed, Needed - Managed)
+			: FString::Printf(TEXT("%d managed: enough"), Managed), Managed + 1 < Needed ? 1 : 0);
+	Card(TEXT("items with unused output"), FString::FromInt(ItemsUnused), ItemsUnused > 0 ? FString(TEXT("could feed new factories")) : FString(TEXT("everything made is used")), 0);
+	Card(TEXT("rates not known"), FString::FromInt(RatesUnknown),
+		RatesUnknown > 0 ? FString(TEXT("being scanned, or set those stations up from their factories")) : FString(TEXT("every station's rate is known")), RatesUnknown > 0 ? 1 : 0);
+
 	View.Summary.Add(FString::Printf(TEXT("%d managed trains: %d on their loop, %d switching patterns, %d without a loop"), Managed, Looping, Switching, Idle));
 	View.Summary.Add(FString::Printf(TEXT("%d consumers (%d unserved), %d supplier items"), mConsumers.Num(), Unserved, mSuppliers.Num()));
+	View.Summary.Add(FString::Printf(TEXT("Network: %.0f %% of use can be supplied, %d items short, %d trains for full rate (%d managed), %d items with unused output, %d rates not known"),
+		100.0 * Fed, ItemsShort, Needed, Managed, ItemsUnused, RatesUnknown));
 	return View;
 }
 
@@ -3448,6 +3691,11 @@ TArray<FString> ASTSubsystem::DescribeMonitor() const
 		{
 			Lines.Add(TEXT("  ") + Detail);
 		}
+	}
+	for (const FSTMonitorRow& Row : View.Items)
+	{
+		Lines.Add(FString::Printf(TEXT("Item %s: %s, made %s, used %s, used per made %s, balance %s, consumers short %s"), *Row.Title, *Row.Verdict, *Row.Columns[0],
+			*Row.Columns[1], *Row.Columns[2], *Row.Columns[3], *Row.Columns[4]));
 	}
 	for (const FSTMonitorRow& Row : View.Trains)
 	{

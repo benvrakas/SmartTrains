@@ -109,6 +109,10 @@ namespace
 		Hash = HashCombine(Hash, Crc(Row.Verdict));
 		Hash = HashCombine(Hash, GetTypeHash(Row.Severity));
 		Hash = HashCombine(Hash, HashOf(Row.Columns));
+		for (const float Value : Row.Values)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Value));
+		}
 		Hash = HashCombine(Hash, Crc(Row.Advice));
 		Hash = HashCombine(Hash, GetTypeHash(Row.bHasDetails));
 		for (const TSubclassOf<UFGItemDescriptor>& Item : Row.Pattern)
@@ -139,6 +143,8 @@ namespace
 		Hash = HashCombine(Hash, HashOf(View.Consumers));
 		Hash = HashCombine(Hash, HashOf(View.Suppliers));
 		Hash = HashCombine(Hash, HashOf(View.Trains));
+		Hash = HashCombine(Hash, HashOf(View.Items));
+		Hash = HashCombine(Hash, HashOf(View.Health));
 		return Hash ? Hash : 1;
 	}
 
@@ -683,19 +689,21 @@ void USTRemoteCallObject::SendMonitor(FSTMonitorView View, uint32 KnownHash)
 	StripDetails(View.Consumers);
 	StripDetails(View.Suppliers);
 	StripDetails(View.Trains);
+	StripDetails(View.Items);
 	if (HashOf(View) == KnownHash)
 	{
 		return;
 	}
 	const int32 Serial = ++mMonitorSerial;
-	TArray<FSTMonitorRow> Lists[3] = {MoveTemp(View.Consumers), MoveTemp(View.Suppliers), MoveTemp(View.Trains)};
+	TArray<FSTMonitorRow> Lists[4] = {MoveTemp(View.Consumers), MoveTemp(View.Suppliers), MoveTemp(View.Trains), MoveTemp(View.Items)};
 	View.Consumers.Reset();
 	View.Suppliers.Reset();
 	View.Trains.Reset();
-	Client_MonitorStart(Serial, View, Lists[0].Num(), Lists[1].Num(), Lists[2].Num());
+	View.Items.Reset();
+	Client_MonitorStart(Serial, View, Lists[0].Num(), Lists[1].Num(), Lists[2].Num(), Lists[3].Num());
 	int32 Messages = 1;
 	int32 Rows = 0;
-	for (uint8 List = 0; List < 3; ++List)
+	for (uint8 List = 0; List < 4; ++List)
 	{
 		TArray<FSTMonitorRow> Batch;
 		int32 BatchBytes = 0;
@@ -732,7 +740,8 @@ void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FStr
 		return;
 	}
 	const FSTMonitorView View = Subsystem->MakeMonitorView();
-	const TArray<FSTMonitorRow>* Rows = Key[0] == TEXT('c') ? &View.Consumers : Key[0] == TEXT('s') ? &View.Suppliers : Key[0] == TEXT('t') ? &View.Trains : nullptr;
+	const TArray<FSTMonitorRow>* Rows = Key[0] == TEXT('c') ? &View.Consumers : Key[0] == TEXT('s') ? &View.Suppliers : Key[0] == TEXT('t') ? &View.Trains
+		: Key[0] == TEXT('n') ? &View.Items : nullptr;
 	const FString Title = Key.Mid(2);
 	const FSTMonitorRow* Row = Rows ? Rows->FindByPredicate([&Title](const FSTMonitorRow& Each) { return Each.Title == Title; }) : nullptr;
 	TArray<FString> Details = Row ? Row->Details : TArray<FString>({TEXT("Not in the plan any more.")});
@@ -754,14 +763,15 @@ void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FStr
 	}
 }
 
-void USTRemoteCallObject::Client_MonitorStart_Implementation(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains)
+void USTRemoteCallObject::Client_MonitorStart_Implementation(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains, int32 Items)
 {
 	mPendingMonitorSerial = Serial;
 	mPendingMonitor = Header;
 	mPendingMonitor.Consumers.SetNum(FMath::Max(Consumers, 0));
 	mPendingMonitor.Suppliers.SetNum(FMath::Max(Suppliers, 0));
 	mPendingMonitor.Trains.SetNum(FMath::Max(Trains, 0));
-	mPendingMonitorMissing = mPendingMonitor.Consumers.Num() + mPendingMonitor.Suppliers.Num() + mPendingMonitor.Trains.Num();
+	mPendingMonitor.Items.SetNum(FMath::Max(Items, 0));
+	mPendingMonitorMissing = mPendingMonitor.Consumers.Num() + mPendingMonitor.Suppliers.Num() + mPendingMonitor.Trains.Num() + mPendingMonitor.Items.Num();
 	if (mPendingMonitorMissing == 0)
 	{
 		mMonitor = MoveTemp(mPendingMonitor);
@@ -777,7 +787,8 @@ void USTRemoteCallObject::Client_MonitorRows_Implementation(int32 Serial, uint8 
 	{
 		return;
 	}
-	TArray<FSTMonitorRow>* Target = List == 0 ? &mPendingMonitor.Consumers : List == 1 ? &mPendingMonitor.Suppliers : List == 2 ? &mPendingMonitor.Trains : nullptr;
+	TArray<FSTMonitorRow>* Target = List == 0 ? &mPendingMonitor.Consumers : List == 1 ? &mPendingMonitor.Suppliers : List == 2 ? &mPendingMonitor.Trains
+		: List == 3 ? &mPendingMonitor.Items : nullptr;
 	if (!Target || First < 0 || First + Rows.Num() > Target->Num())
 	{
 		UE_LOG(LogSmartTrains, Warning, TEXT("Monitor view %d: rows %d-%d of list %d don't fit it; view dropped"), Serial, First, First + Rows.Num() - 1, List);

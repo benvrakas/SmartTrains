@@ -875,8 +875,10 @@ FSTMigrationView STMigration::MakeView(ASTSubsystem* Subsystem, UWorld* World)
 			const AFGBuildableTrainPlatformCargo* Cargo = Platform.Platform.Get();
 			Each.bFluid = Cargo && STLayout::GetPlatformCargoType(Cargo) == EFreightCargoType::FCT_Liquid;
 			Each.bCargo = Platform.bCargo;
+			Row.PlatformChanges += Platform.bCargo && !Platform.bKept && Platform.Role != ESTRole::Off ? 1 : 0;
 		}
 		Row.NewName = Station.NewName != Row.Title ? Station.NewName : FString();
+		Row.bNameKnown = !Station.NewName.IsEmpty();
 		if (!Station.NewName.IsEmpty())
 		{
 			Row.Details.Add(Station.NewName == Row.Title ? FString::Printf(TEXT("Name stays %s (%s)"), *Row.Title, *Station.NameNote)

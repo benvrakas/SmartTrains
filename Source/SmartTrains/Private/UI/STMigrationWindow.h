@@ -18,13 +18,15 @@ struct FSTMigrationPlatformRow;
 struct FSTMigrationRow;
 struct FSTMigrationView;
 
-// Migration window opened by "/st migrate". One toolbar (Preview, Apply ticked, Undo, what Apply sets: platforms,
-// names or both, and with beta
-// tools Test copy and Backup) above three tabs:
-// - Stations: a table, one row per station (tick, station, new name while Apply sets names, platforms, status);
-//   clicking a station opens its platforms with role, item icons and confidence.
-// - Trains: one row per train, ticked to be managed.
+// Migration window opened by "/st migrate". A toolbar (Preview, Undo, and with beta tools Test copy and Backup), three
+// tabs and an apply bar:
+// - Stations: a search field and filters (what changes, what to check, role, ticked), then one row per station (tick,
+//   station, new name while names are applied, platforms, status); clicking a station opens its platforms with role,
+//   item icons and confidence. Stations applying would leave as they are show "No change" and can't be ticked.
+// - Trains: the same search and tick filter, one row per train, ticked to be managed.
 // - Result: what the last step said.
+// - Apply bar: what Apply changes (platform roles, station names, managed trains, any mix), what it would do with the
+//   ticks and filters as they are, and one Apply button.
 // A full-screen popup; Close or Escape closes it.
 UCLASS()
 class USTMigrationWindow : public USTPanel
@@ -52,12 +54,35 @@ private:
 		Trains,
 		Result,
 	};
-	enum class EFilter : uint8
+	// Which stations the Stations tab shows by what applying does to them.
+	enum class EShow : uint8
 	{
-		All,
+		Changes,
 		NeedsLook,
+		NoChange,
+		All,
+	};
+	enum class ERoleFilter : uint8
+	{
+		Any,
+		Supply,
+		Demand,
+	};
+	enum class ETickFilter : uint8
+	{
+		Any,
 		Ticked,
 		NotTicked,
+	};
+	// What the ticks and the Change switches would apply.
+	struct FPlan
+	{
+		TArray<int32> Stations;
+		TArray<int32> Trains;
+		int32 Platforms = 0;
+		int32 Renames = 0;
+		// Renamed stations whose new name the server is still working out.
+		int32 NamesPending = 0;
 	};
 
 	static void Create(APlayerController* Controller);
@@ -65,8 +90,12 @@ private:
 	void SendMigration(uint8 Step, const TArray<FString>& Selection = TArray<FString>());
 	// Asks the server for a preview.
 	void SendPreview();
-	void ShowRenameMode();
 	void ApplyTicked();
+	FPlan MakePlan(const FSTMigrationView& View) const;
+	// The apply bar: the Change switches' state, what Apply would do, and the button's label.
+	void ShowApplyBar(const FSTMigrationView& View);
+	// The filter chips of the open tab (the search field stays, so typing keeps its focus).
+	void ShowFilters(const FSTMigrationView& View);
 	void RestoreGameInput();
 
 	void SelectTab(ETab Tab);
@@ -76,16 +105,21 @@ private:
 	void ShowStations(const FSTMigrationView& View);
 	void ShowTrains(const FSTMigrationView& View);
 	void ShowResult(const FSTMigrationView& View);
-	void AddFilterBar(bool bStations, int32 Shown, int32 Total);
+	// A row of choice chips: Label, then one segment per choice, Selected highlighted.
+	void AddChips(UVerticalBox* Box, const FText& Label, const TArray<FText>& Choices, int32 Selected, TFunction<void(int32)> OnPick);
 	// Column headings of the stations table.
 	void AddStationHeadings();
 	void AddStation(const FSTMigrationRow& Row);
 	// Sends a platform's role and items set by hand, and ticks its station.
 	// The item picker under a platform being changed: a search field and every item that fits, its items first.
 	void AddTrain(const FSTMigrationRow& Row);
-	// Ticks or unticks every row of a kind that the current filter shows.
+	// Ticks or unticks every row of a kind that the filters show and applying would change.
 	void SetAllTicks(bool bStations, bool bTicked);
-	bool Passes(const FSTMigrationRow& Row, EFilter Filter) const;
+	// True if the filters and search show Row.
+	bool Passes(const FSTMigrationRow& Row) const;
+	// True if applying with the Change switches as set would change Row (a train: when trains are applied).
+	bool Changes(const FSTMigrationRow& Row) const;
+	bool MatchesSearch(const FSTMigrationRow& Row) const;
 
 	// Table pieces. Width 0 fills the rest of the line.
 	UHorizontalBox* AddLine(const FMargin& Spacing = FMargin(0.f, 3.f));
@@ -112,7 +146,22 @@ private:
 	TObjectPtr<UVerticalBox> mContent;
 
 	UPROPERTY()
-	TObjectPtr<USTButton> mRenameMode;
+	TObjectPtr<UWidget> mFilterArea;
+
+	UPROPERTY()
+	TObjectPtr<class USTTextInput> mSearch;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mFilterChips;
+
+	UPROPERTY()
+	TObjectPtr<UWidget> mApplyBar;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mSummary;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class USTSegment>> mScope;
 
 	struct FTabWidgets
 	{
@@ -128,13 +177,16 @@ private:
 	// The platform whose items are being picked ("S3/2": station row key and platform number), the picker's search
 	// text and its rows with their item names.
 
-	// Apply also renames the ticked stations (station set-up names).
-	static bool sRename;
-	// Apply sets the platforms (with sRename: and renames; without: platforms only); false: names only.
-	static bool sPlatforms;
+	// What Apply changes: platform roles, station names (station set-up names), managed trains.
+	static bool sApplyPlatforms;
+	static bool sApplyNames;
+	static bool sApplyTrains;
 	static ETab sTab;
-	static EFilter sStationFilter;
-	static EFilter sTrainFilter;
+	static EShow sShow;
+	static ERoleFilter sRole;
+	static ETickFilter sStationTicks;
+	static ETickFilter sTrainTicks;
+	static FString sSearch;
 
 	TWeakObjectPtr<APlayerController> mController;
 	bool bInputTaken = false;

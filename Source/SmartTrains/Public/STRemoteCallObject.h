@@ -103,12 +103,12 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_MigrationRows(int32 Serial, const TArray<FSTMigrationRow>& Rows);
 
-	// A monitor view comes in parts: the tiles and summary with the row counts, then the consumer, supplier and train
-	// rows in batches. The client shows the view once every row has arrived. Sent by SendMonitor, one view at a time.
+	// A monitor view comes in parts: the tiles, health cards and summary with the row counts, then the consumer,
+	// supplier, train and item rows in batches. The client shows the view once every row has arrived. Sent by SendMonitor, one view at a time.
 	UFUNCTION(Client, Reliable)
-	void Client_MonitorStart(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains);
+	void Client_MonitorStart(int32 Serial, const FSTMonitorView& Header, int32 Consumers, int32 Suppliers, int32 Trains, int32 Items);
 
-	// List: 0 consumers, 1 suppliers, 2 trains. First: the place of Rows[0] in that list.
+	// List: 0 consumers, 1 suppliers, 2 trains, 3 items. First: the place of Rows[0] in that list.
 	UFUNCTION(Client, Reliable)
 	void Client_MonitorRows(int32 Serial, uint8 List, int32 First, const TArray<FSTMonitorRow>& Rows);
 

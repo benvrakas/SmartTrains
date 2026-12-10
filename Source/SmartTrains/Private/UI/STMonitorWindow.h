@@ -13,9 +13,11 @@ class UVerticalBox;
 struct FSTMonitorRow;
 struct FSTMonitorView;
 
-// The loop plan's monitor opened by "/st monitor": tiles on top, then tabs: Overview (what needs a look), Consumers
-// (each consumer's pattern, trains against its share, rate, round trip), Suppliers (rate and what loops take) and
-// Trains (state and consumer). Rows open their details on a click of their toggle. A popup on the viewport, refreshed
+// The loop plan's monitor opened by "/st monitor": tiles on top, then tabs: Overview (the network's health, its biggest
+// bottlenecks, what needs a look, unused output), Network (every item made and used on the rail network, biggest
+// bottleneck first), Consumers (each consumer's pattern, trains against its share, rate, round trip, what it can get),
+// Suppliers (what each makes and loops take) and Trains (state and loop). Network, Consumers and Suppliers have a sort
+// bar. Rows open their details on a click of their toggle. A popup on the viewport, refreshed
 // every second; Close or Escape closes it.
 UCLASS()
 class USTMonitorWindow : public USTPanel
@@ -40,9 +42,27 @@ private:
 	enum class ETab : uint8
 	{
 		Overview,
+		Network,
 		Consumers,
 		Suppliers,
 		Trains,
+	};
+	// Row orders of the sort bars. Default: the server's order (status, or biggest bottleneck for items).
+	enum class ESort : uint8
+	{
+		Default,
+		// Taken (or got) per made furthest from 1 in either direction first.
+		Imbalance,
+		Name,
+		// Values[Column] high or low first.
+		High,
+		Low,
+	};
+	struct FSortChoice
+	{
+		FText Label;
+		ESort Sort = ESort::Default;
+		int32 Column = INDEX_NONE;
 	};
 
 	static void Create(APlayerController* Controller);
@@ -51,6 +71,13 @@ private:
 	void UpdateTabs(const FSTMonitorView& View);
 	void ShowTab(const FSTMonitorView& View);
 	void ShowOverview(const FSTMonitorView& View);
+	void ShowNetwork(const FSTMonitorView& View);
+	// The tab's sort choices, and its rows in the order chosen.
+	TArray<FSortChoice> SortChoices(ETab Tab) const;
+	void AddSortBar(ETab Tab);
+	TArray<const FSTMonitorRow*> Sorted(ETab Tab, const TArray<FSTMonitorRow>& Rows) const;
+	// An item row (Network tab and overview): icon, item, verdict and the tab's cells, its advice under it.
+	void AddItemRow(const FSTMonitorRow& Row, bool bCells);
 	void ShowConsumers(const FSTMonitorView& View);
 	void ShowSuppliers(const FSTMonitorView& View);
 	void ShowTrains(const FSTMonitorView& View);
@@ -102,7 +129,8 @@ private:
 	FString mShown;
 	ETab mShownTab = ETab::Overview;
 
-	// The tab, kept while the game runs.
+	// The tab and each tab's sort choice (index into SortChoices), kept while the game runs.
 	static ETab sTab;
+	static int32 sSort[5];
 	static TWeakObjectPtr<USTMonitorWindow> sOpen;
 };

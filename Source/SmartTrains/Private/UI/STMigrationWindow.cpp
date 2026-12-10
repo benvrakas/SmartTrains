@@ -26,11 +26,15 @@
 #define LOCTEXT_NAMESPACE "SmartTrains"
 
 TWeakObjectPtr<USTMigrationWindow> USTMigrationWindow::sOpen;
-bool USTMigrationWindow::sRename = false;
-bool USTMigrationWindow::sPlatforms = true;
+bool USTMigrationWindow::sApplyPlatforms = true;
+bool USTMigrationWindow::sApplyNames = false;
+bool USTMigrationWindow::sApplyTrains = true;
 USTMigrationWindow::ETab USTMigrationWindow::sTab = USTMigrationWindow::ETab::Stations;
-USTMigrationWindow::EFilter USTMigrationWindow::sStationFilter = USTMigrationWindow::EFilter::All;
-USTMigrationWindow::EFilter USTMigrationWindow::sTrainFilter = USTMigrationWindow::EFilter::All;
+USTMigrationWindow::EShow USTMigrationWindow::sShow = USTMigrationWindow::EShow::Changes;
+USTMigrationWindow::ERoleFilter USTMigrationWindow::sRole = USTMigrationWindow::ERoleFilter::Any;
+USTMigrationWindow::ETickFilter USTMigrationWindow::sStationTicks = USTMigrationWindow::ETickFilter::Any;
+USTMigrationWindow::ETickFilter USTMigrationWindow::sTrainTicks = USTMigrationWindow::ETickFilter::Any;
+FString USTMigrationWindow::sSearch;
 
 namespace
 {
@@ -52,6 +56,10 @@ namespace
 	constexpr float NewNameWidth = 330.f;
 	constexpr float PlatformsWidth = 170.f;
 	constexpr float StatusWidth = 120.f;
+	// The search field, the filter chips' labels and the Apply button. [px]
+	constexpr float SearchWidth = 300.f;
+	constexpr float ChipLabelWidth = 56.f;
+	constexpr float ApplyWidth = 260.f;
 	// Wait after the command before taking the input, so the closing chat doesn't take it back. [s]
 	constexpr float MigrationOpenDelay = 0.2f;
 
@@ -223,7 +231,7 @@ FReply USTMigrationWindow::NativeOnKeyDown(const FGeometry& InGeometry, const FK
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
-//~ Frame, toolbar and tabs
+//~ Frame, toolbar, tabs, filters and apply bar
 
 UWidget* USTMigrationWindow::WrapRoot(UVerticalBox* Root)
 {
@@ -270,7 +278,7 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 		CloseSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// Toolbar: the steps fill the row; Rename stations and the beta tools keep a fixed width.
+	// Toolbar: Preview and Undo fill the row; the beta tools keep a fixed width.
 	UHorizontalBox* Toolbar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	Root->AddChildToVerticalBox(Toolbar)->SetPadding(FMargin(0.f, 10.f, 0.f, 4.f));
 	auto AddTool = [&](UHorizontalBox* Box, UWidget* Widget, float Width)
@@ -282,33 +290,9 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 			ToolSlot->SetVerticalAlignment(VAlign_Center);
 		}
 	};
-	AddTool(Toolbar, MakeButton(nullptr, LOCTEXT("Preview", "1  Preview"), [this]() { SendPreview(); }, FMargin(0.f)), 0.f);
-	mApply = MakeButton(nullptr, LOCTEXT("Apply", "2  Apply ticked"), [this]() { ApplyTicked(); }, FMargin(0.f));
-	AddTool(Toolbar, mApply, 0.f);
+	AddTool(Toolbar, MakeButton(nullptr, LOCTEXT("Preview", "Preview"), [this]() { SendPreview(); }, FMargin(0.f)), 0.f);
 	mUndo = MakeButton(nullptr, LOCTEXT("Undo", "Undo last apply"), [this]() { SendMigration(static_cast<uint8>(ESTMigrationStep::Undo)); }, FMargin(0.f));
 	AddTool(Toolbar, mUndo, 0.f);
-	mRenameMode = MakeButton(nullptr, FText::GetEmpty(), [this]()
-	{
-		// Platforms only -> names and platforms -> names only -> platforms only.
-		if (!sRename)
-		{
-			sRename = true;
-		}
-		else if (sPlatforms)
-		{
-			sPlatforms = false;
-		}
-		else
-		{
-			sRename = false;
-			sPlatforms = true;
-		}
-		ShowRenameMode();
-		ShowTab();
-	}, FMargin(0.f));
-	mRenameMode->SetFixedWidth(290.f);
-	AddTool(Toolbar, mRenameMode, 290.f);
-	ShowRenameMode();
 	UHorizontalBox* Beta = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	USTButton* TestCopy = MakeButton(nullptr, LOCTEXT("TestCopy", "Test copy"), [this]() { SendMigration(static_cast<uint8>(ESTMigrationStep::TestCopy)); }, FMargin(0.f));
 	TestCopy->SetFixedWidth(130.f);
@@ -347,6 +331,31 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 	Rule->SetContent(RuleBox);
 	Root->AddChildToVerticalBox(Rule)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 
+	// Filters: the search field stays put while the chips beside it are rebuilt, so typing keeps its focus.
+	UHorizontalBox* Filters = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	Root->AddChildToVerticalBox(Filters)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+	USizeBox* SearchBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	SearchBox->SetWidthOverride(SearchWidth);
+	mSearch = MakeInput(nullptr, LOCTEXT("SearchHint", "Search: station, area, item"), FMargin(0.f));
+	mSearch->SetTextIfIdle(sSearch);
+	mSearch->OnChanged = [this](const FString& Text)
+	{
+		sSearch = Text.TrimStartAndEnd();
+		ShowTab();
+	};
+	SearchBox->AddChild(mSearch);
+	if (UHorizontalBoxSlot* SearchSlot = Filters->AddChildToHorizontalBox(SearchBox))
+	{
+		SearchSlot->SetVerticalAlignment(VAlign_Top);
+		SearchSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+	}
+	mFilterChips = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	if (UHorizontalBoxSlot* ChipsSlot = Filters->AddChildToHorizontalBox(mFilterChips))
+	{
+		ChipsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
+	mFilterArea = Filters;
+
 	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
 	mContent = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	Scroll->AddChild(mContent);
@@ -354,12 +363,39 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 	{
 		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
-}
 
-void USTMigrationWindow::ShowRenameMode()
-{
-	mRenameMode->SetText(!sRename ? LOCTEXT("ApplyPlatforms", "Apply: platforms only")
-		: (sPlatforms ? LOCTEXT("ApplyBoth", "Apply: platforms and names") : LOCTEXT("ApplyNames", "Apply: names only")));
+	// Apply bar: what Apply changes, what it would do, and the one Apply button.
+	UBorder* ApplyFrame = nullptr;
+	UVerticalBox* Apply = MakeCard(Root, STStyle::Header, FMargin(12.f, 8.f), FMargin(0.f, 8.f, 0.f, 0.f), &ApplyFrame);
+	UHorizontalBox* Scope = MakeHBox(Apply);
+	SetVAlignCenter(MakeTinted(Scope, LOCTEXT("ChangeLabel", "CHANGE"), 9, STStyle::Muted, true, false, FMargin(0.f, 0.f, 10.f, 0.f)));
+	const TArray<FText> ScopeNames = {LOCTEXT("ScopePlatforms", "Platform roles"), LOCTEXT("ScopeNames", "Station names"), LOCTEXT("ScopeTrains", "Managed trains")};
+	mScope.Reset();
+	for (int32 Index = 0; Index < ScopeNames.Num(); ++Index)
+	{
+		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
+		Segment->SetText(ScopeNames[Index]);
+		Segment->SetFont(GetFont(11, true));
+		Segment->OnClick = [this, Index]()
+		{
+			bool& Switch = Index == 0 ? sApplyPlatforms : Index == 1 ? sApplyNames : sApplyTrains;
+			Switch = !Switch;
+			bApplyArmed = false;
+			UE_LOG(LogSmartTrains, Log, TEXT("Migration window: apply platforms %d, names %d, trains %d"), sApplyPlatforms, sApplyNames, sApplyTrains);
+			ShowTab();
+		};
+		Scope->AddChildToHorizontalBox(Segment);
+		SetSlotPadding(Segment, FMargin(0.f, 0.f, 6.f, 0.f));
+		mScope.Add(Segment);
+	}
+	UHorizontalBox* Doing = MakeHBox(Apply, FMargin(0.f, 6.f, 0.f, 0.f));
+	mSummary = MakeTinted(Doing, FText::GetEmpty(), 11, STStyle::Text, false, true);
+	SetFill(mSummary);
+	SetVAlignCenter(mSummary);
+	mApply = MakeButton(Doing, LOCTEXT("ApplyNone", "Apply"), [this]() { ApplyTicked(); }, FMargin(12.f, 0.f, 0.f, 0.f));
+	mApply->SetFixedWidth(ApplyWidth);
+	SetVAlignCenter(mApply);
+	mApplyBar = ApplyFrame;
 }
 
 void USTMigrationWindow::SendPreview()
@@ -384,6 +420,97 @@ void USTMigrationWindow::SendMigration(uint8 Step, const TArray<FString>& Select
 	}
 }
 
+bool USTMigrationWindow::Changes(const FSTMigrationRow& Row) const
+{
+	if (!Row.bStation)
+	{
+		return sApplyTrains;
+	}
+	return (sApplyPlatforms && Row.PlatformChanges > 0) || (sApplyNames && (!Row.NewName.IsEmpty() || !Row.bNameKnown));
+}
+
+USTMigrationWindow::FPlan USTMigrationWindow::MakePlan(const FSTMigrationView& View) const
+{
+	FPlan Plan;
+	for (const FSTMigrationRow& Row : View.Rows)
+	{
+		if (!mTicked.FindRef(RowKey(Row)) || !Changes(Row))
+		{
+			continue;
+		}
+		if (!Row.bStation)
+		{
+			Plan.Trains.Add(Row.Number);
+			continue;
+		}
+		Plan.Stations.Add(Row.Number);
+		Plan.Platforms += sApplyPlatforms ? Row.PlatformChanges : 0;
+		Plan.Renames += sApplyNames && !Row.NewName.IsEmpty() ? 1 : 0;
+		Plan.NamesPending += sApplyNames && !Row.bNameKnown ? 1 : 0;
+	}
+	return Plan;
+}
+
+void USTMigrationWindow::ShowApplyBar(const FSTMigrationView& View)
+{
+	const bool bSwitches[3] = {sApplyPlatforms, sApplyNames, sApplyTrains};
+	for (int32 Index = 0; Index < mScope.Num(); ++Index)
+	{
+		mScope[Index]->SetSelected(bSwitches[Index]);
+	}
+	mApplyBar->SetVisibility(View.bHasPreview ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	const FPlan Plan = MakePlan(View);
+	TArray<FString> Parts;
+	if (sApplyPlatforms && Plan.Platforms > 0)
+	{
+		Parts.Add(FString::Printf(TEXT("sets %d platform%s"), Plan.Platforms, Plan.Platforms == 1 ? TEXT("") : TEXT("s")));
+	}
+	if (sApplyNames && Plan.Renames + Plan.NamesPending > 0)
+	{
+		Parts.Add(Plan.NamesPending > 0 ? FString::Printf(TEXT("renames up to %d station%s (%d names still being worked out)"), Plan.Renames + Plan.NamesPending,
+			Plan.Renames + Plan.NamesPending == 1 ? TEXT("") : TEXT("s"), Plan.NamesPending)
+			: FString::Printf(TEXT("renames %d station%s"), Plan.Renames, Plan.Renames == 1 ? TEXT("") : TEXT("s")));
+	}
+	if (Plan.Trains.Num() > 0)
+	{
+		Parts.Add(FString::Printf(TEXT("manages %d train%s"), Plan.Trains.Num(), Plan.Trains.Num() == 1 ? TEXT("") : TEXT("s")));
+	}
+	const bool bAny = Plan.Stations.Num() + Plan.Trains.Num() > 0;
+	FString Summary;
+	if (!sApplyPlatforms && !sApplyNames && !sApplyTrains)
+	{
+		Summary = TEXT("Switch on at least one of Platform roles, Station names or Managed trains.");
+	}
+	else if (!bAny)
+	{
+		Summary = TEXT("Nothing ticked would change: tick stations or trains, or switch on what Apply changes.");
+	}
+	else
+	{
+		Summary = TEXT("Apply ") + FString::Join(Parts, TEXT(", ")) + FString::Printf(TEXT(" on %d ticked station%s and train%s."),
+			Plan.Stations.Num() + Plan.Trains.Num(), Plan.Stations.Num() + Plan.Trains.Num() == 1 ? TEXT("") : TEXT("s"),
+			Plan.Stations.Num() + Plan.Trains.Num() == 1 ? TEXT("") : TEXT("s"));
+		if (bApplyArmed)
+		{
+			Summary += TEXT(" No test copy or backup this session: click Apply anyway to apply here.");
+		}
+	}
+	mSummary->SetText(FText::FromString(Summary));
+	mSummary->SetColorAndOpacity(FSlateColor(bApplyArmed ? MigrationCheck : (bAny ? MigrationText : MigrationDim)));
+	mApply->SetIsEnabled(View.bHasPreview && bAny);
+	TArray<FString> Counts;
+	if (Plan.Stations.Num() > 0)
+	{
+		Counts.Add(FString::Printf(TEXT("%d station%s"), Plan.Stations.Num(), Plan.Stations.Num() == 1 ? TEXT("") : TEXT("s")));
+	}
+	if (Plan.Trains.Num() > 0)
+	{
+		Counts.Add(FString::Printf(TEXT("%d train%s"), Plan.Trains.Num(), Plan.Trains.Num() == 1 ? TEXT("") : TEXT("s")));
+	}
+	mApply->SetText(bApplyArmed ? LOCTEXT("ApplyAnyway", "Apply anyway")
+		: bAny ? FText::FromString(FString::Printf(TEXT("Apply (%s)"), *FString::Join(Counts, TEXT(", ")))) : LOCTEXT("ApplyNone", "Apply"));
+}
+
 void USTMigrationWindow::ApplyTicked()
 {
 	const USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
@@ -392,43 +519,43 @@ void USTMigrationWindow::ApplyTicked()
 		return;
 	}
 	const FSTMigrationView& View = RCO->GetMigrationView();
+	const FPlan Plan = MakePlan(View);
+	if (Plan.Stations.Num() + Plan.Trains.Num() == 0)
+	{
+		ShowApplyBar(View);
+		return;
+	}
 	if (View.bNeedsConfirm && !bApplyArmed)
 	{
 		bApplyArmed = true;
-		mApply->SetText(LOCTEXT("ApplyArmed", "No test copy or backup yet: click again to apply here"));
+		ShowApplyBar(View);
 		return;
 	}
-	FString Stations;
-	FString Trains;
-	for (const FSTMigrationRow& Row : View.Rows)
+	auto Join = [](const TArray<int32>& Numbers)
 	{
-		if (const bool* Ticked = mTicked.Find(RowKey(Row)); Ticked && *Ticked)
+		TArray<FString> Texts;
+		for (const int32 Number : Numbers)
 		{
-			FString& List = Row.bStation ? Stations : Trains;
-			List += (List.IsEmpty() ? TEXT("") : TEXT(",")) + FString::FromInt(Row.Number);
+			Texts.Add(FString::FromInt(Number));
 		}
-	}
+		return FString::Join(Texts, TEXT(","));
+	};
 	TArray<FString> Selection;
-	if (!Stations.IsEmpty())
+	if (Plan.Stations.Num() > 0)
 	{
-		Selection.Append({TEXT("stations"), Stations});
+		Selection.Append({TEXT("stations"), Join(Plan.Stations)});
 	}
-	if (!Trains.IsEmpty())
+	if (Plan.Trains.Num() > 0)
 	{
-		Selection.Append({TEXT("trains"), Trains});
-	}
-	if (Selection.Num() == 0)
-	{
-		mStatus->SetText(LOCTEXT("NothingTicked", "Nothing is ticked."));
-		return;
+		Selection.Append({TEXT("trains"), Join(Plan.Trains)});
 	}
 	if (bApplyArmed)
 	{
 		Selection.Add(TEXT("confirm"));
 	}
-	if (sRename)
+	if (sApplyNames && Plan.Stations.Num() > 0)
 	{
-		Selection.Add(sPlatforms ? TEXT("rename") : TEXT("namesonly"));
+		Selection.Add(sApplyPlatforms ? TEXT("rename") : TEXT("namesonly"));
 	}
 	bApplyArmed = false;
 	sTab = ETab::Result;
@@ -444,7 +571,7 @@ void USTMigrationWindow::SelectTab(ETab Tab)
 
 void USTMigrationWindow::UpdateTabs(const FSTMigrationView& View)
 {
-	int32 Stations = 0;
+	int32 Changing = 0;
 	int32 NeedsLook = 0;
 	int32 Trains = 0;
 	int32 TrainsTicked = 0;
@@ -452,8 +579,9 @@ void USTMigrationWindow::UpdateTabs(const FSTMigrationView& View)
 	{
 		if (Row.bStation)
 		{
-			++Stations;
-			NeedsLook += StationNeedsLook(Row).IsEmpty() ? 0 : 1;
+			const bool bChanges = Changes(Row);
+			Changing += bChanges ? 1 : 0;
+			NeedsLook += bChanges && !StationNeedsLook(Row).IsEmpty() ? 1 : 0;
 		}
 		else
 		{
@@ -462,7 +590,8 @@ void USTMigrationWindow::UpdateTabs(const FSTMigrationView& View)
 		}
 	}
 	const TArray<FText> Names = {
-		Stations > 0 ? FText::Format(LOCTEXT("TabStationsCount", "Stations ({0}, {1} to check)"), FText::AsNumber(Stations), FText::AsNumber(NeedsLook)) : LOCTEXT("TabStations", "Stations"),
+		View.bHasPreview ? FText::Format(LOCTEXT("TabStationsCount", "Stations ({0} change, {1} to check)"), FText::AsNumber(Changing), FText::AsNumber(NeedsLook))
+			: LOCTEXT("TabStations", "Stations"),
 		Trains > 0 ? FText::Format(LOCTEXT("TabTrainsCount", "Trains ({0} of {1} ticked)"), FText::AsNumber(TrainsTicked), FText::AsNumber(Trains)) : LOCTEXT("TabTrains", "Trains"),
 		LOCTEXT("TabResult", "Result")};
 	for (int32 Index = 0; Index < mTabs.Num(); ++Index)
@@ -484,14 +613,10 @@ void USTMigrationWindow::Refresh(USTRemoteCallObject* RCO)
 {
 	const FSTMigrationView& View = RCO->GetMigrationView();
 	mUndo->SetIsEnabled(View.bCanUndo);
-	mApply->SetIsEnabled(View.bHasPreview);
-	if (!bApplyArmed)
-	{
-		mApply->SetText(LOCTEXT("Apply", "2  Apply ticked"));
-	}
 	mBetaRow->SetVisibility(View.bBetaTools ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (View.Serial == mShownSerial)
 	{
+		ShowApplyBar(View);
 		return;
 	}
 	mShownSerial = View.Serial;
@@ -528,6 +653,8 @@ void USTMigrationWindow::ShowTab()
 	}
 	const FSTMigrationView& View = RCO->GetMigrationView();
 	UpdateTabs(View);
+	ShowFilters(View);
+	ShowApplyBar(View);
 	mContent->ClearChildren();
 	switch (sTab)
 	{
@@ -537,15 +664,81 @@ void USTMigrationWindow::ShowTab()
 	}
 }
 
-bool USTMigrationWindow::Passes(const FSTMigrationRow& Row, EFilter Filter) const
+bool USTMigrationWindow::MatchesSearch(const FSTMigrationRow& Row) const
 {
-	switch (Filter)
+	if (sSearch.IsEmpty())
 	{
-	case EFilter::NeedsLook: return !StationNeedsLook(Row).IsEmpty();
-	case EFilter::Ticked: return mTicked.FindRef(RowKey(Row));
-	case EFilter::NotTicked: return !mTicked.FindRef(RowKey(Row));
-	default: return true;
+		return true;
 	}
+	TArray<FString> Words;
+	sSearch.ParseIntoArrayWS(Words);
+	for (const FString& Word : Words)
+	{
+		bool bFound = Row.Title.Contains(Word) || Row.NewName.Contains(Word) || Row.Users.Contains(Word);
+		for (int32 Index = 0; Index < Row.Platforms.Num() && !bFound; ++Index)
+		{
+			for (const TSubclassOf<UFGItemDescriptor>& Item : Row.Platforms[Index].Items)
+			{
+				bFound |= STNames::Item(Item).Contains(Word);
+			}
+		}
+		if (!bFound)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool USTMigrationWindow::Passes(const FSTMigrationRow& Row) const
+{
+	if (!MatchesSearch(Row))
+	{
+		return false;
+	}
+	const bool bTicked = mTicked.FindRef(RowKey(Row));
+	const ETickFilter Ticks = Row.bStation ? sStationTicks : sTrainTicks;
+	if ((Ticks == ETickFilter::Ticked && !bTicked) || (Ticks == ETickFilter::NotTicked && bTicked))
+	{
+		return false;
+	}
+	if (!Row.bStation)
+	{
+		return true;
+	}
+	const bool bChanges = Changes(Row);
+	switch (sShow)
+	{
+	case EShow::Changes:
+		if (!bChanges)
+		{
+			return false;
+		}
+		break;
+	case EShow::NeedsLook:
+		if (!bChanges || StationNeedsLook(Row).IsEmpty())
+		{
+			return false;
+		}
+		break;
+	case EShow::NoChange:
+		if (bChanges)
+		{
+			return false;
+		}
+		break;
+	default:
+		break;
+	}
+	if (sRole != ERoleFilter::Any)
+	{
+		const ESTRole Wanted = sRole == ERoleFilter::Supply ? ESTRole::Supply : ESTRole::Demand;
+		if (!Row.Platforms.ContainsByPredicate([Wanted](const FSTMigrationPlatformRow& Platform) { return Platform.Role == Wanted; }))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 void USTMigrationWindow::SetAllTicks(bool bStations, bool bTicked)
@@ -555,16 +748,16 @@ void USTMigrationWindow::SetAllTicks(bool bStations, bool bTicked)
 	{
 		return;
 	}
-	const EFilter Filter = bStations ? sStationFilter : sTrainFilter;
 	int32 Changed = 0;
 	for (const FSTMigrationRow& Row : RCO->GetMigrationView().Rows)
 	{
-		if (Row.bStation == bStations && Passes(Row, Filter))
+		if (Row.bStation == bStations && Passes(Row) && (!bStations || Changes(Row)))
 		{
 			mTicked.Add(RowKey(Row), bTicked);
 			++Changed;
 		}
 	}
+	bApplyArmed = false;
 	UE_LOG(LogSmartTrains, Log, TEXT("Migration window: %s %d %s"), bTicked ? TEXT("ticked") : TEXT("unticked"), Changed, bStations ? TEXT("stations") : TEXT("trains"));
 	ShowTab();
 }
@@ -641,38 +834,69 @@ void USTMigrationWindow::AddNote(const FString& Text, const FLinearColor& Color,
 	Note->SetColorAndOpacity(FSlateColor(Color));
 }
 
-//~ Tabs
+//~ Filters and tabs
 
-void USTMigrationWindow::AddFilterBar(bool bStations, int32 Shown, int32 Total)
+void USTMigrationWindow::AddChips(UVerticalBox* Box, const FText& Label, const TArray<FText>& Choices, int32 Selected, TFunction<void(int32)> OnPick)
 {
-	UHorizontalBox* Bar = AddLine(FMargin(0.f, 0.f, 0.f, 8.f));
-	EFilter& Filter = bStations ? sStationFilter : sTrainFilter;
-	const TArray<TPair<EFilter, FText>> Filters = bStations
-		? TArray<TPair<EFilter, FText>>{{EFilter::All, LOCTEXT("FilterAll", "All")}, {EFilter::NeedsLook, LOCTEXT("FilterCheck", "To check")},
-			{EFilter::Ticked, LOCTEXT("FilterTicked", "Ticked")}, {EFilter::NotTicked, LOCTEXT("FilterNotTicked", "Not ticked")}}
-		: TArray<TPair<EFilter, FText>>{{EFilter::All, LOCTEXT("FilterAll", "All")}, {EFilter::Ticked, LOCTEXT("FilterTicked", "Ticked")},
-			{EFilter::NotTicked, LOCTEXT("FilterNotTicked", "Not ticked")}};
-	for (const TPair<EFilter, FText>& Each : Filters)
+	UHorizontalBox* Line = MakeHBox(Box, FMargin(0.f, 0.f, 0.f, 4.f));
+	UTextBlock* Name = MakeTinted(nullptr, Label, 9, STStyle::Muted, true, false);
+	USizeBox* NameBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	NameBox->SetWidthOverride(ChipLabelWidth);
+	NameBox->AddChild(Name);
+	Line->AddChildToHorizontalBox(NameBox);
+	SetVAlignCenter(NameBox);
+	for (int32 Index = 0; Index < Choices.Num(); ++Index)
 	{
-		const EFilter Which = Each.Key;
-		const bool bOn = Filter == Which;
-		USTButton* Button = MakeButton(nullptr, bOn ? FText::Format(LOCTEXT("FilterOn", "[ {0} ]"), Each.Value) : Each.Value, [this, bStations, Which]()
+		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
+		Segment->SetText(Choices[Index]);
+		Segment->SetFont(GetFont(10, true));
+		Segment->SetSelected(Index == Selected);
+		Segment->OnClick = [this, OnPick, Index]()
 		{
-			(bStations ? sStationFilter : sTrainFilter) = Which;
+			OnPick(Index);
 			ShowTab();
-		}, FMargin(0.f));
-		Button->SetFixedWidth(130.f);
-		AddCell(Bar, Button, 130.f);
+		};
+		Line->AddChildToHorizontalBox(Segment);
+		SetSlotPadding(Segment, FMargin(0.f, 0.f, 4.f, 0.f));
 	}
-	AddCell(Bar, MakeCell(FString::Printf(TEXT("%d of %d shown"), Shown, Total), 10, MigrationDim), 0.f);
+}
+
+void USTMigrationWindow::ShowFilters(const FSTMigrationView& View)
+{
+	mFilterChips->ClearChildren();
+	const bool bList = View.bHasPreview && sTab != ETab::Result;
+	mFilterArea->SetVisibility(bList ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bList)
+	{
+		return;
+	}
+	const bool bStations = sTab == ETab::Stations;
+	if (bStations)
+	{
+		AddChips(mFilterChips, LOCTEXT("ShowLabel", "SHOW"), {LOCTEXT("ShowChanges", "Changes something"), LOCTEXT("ShowCheck", "To check"),
+			LOCTEXT("ShowNoChange", "No change"), LOCTEXT("ShowAll", "All")}, static_cast<int32>(sShow), [](int32 Pick) { sShow = static_cast<EShow>(Pick); });
+		AddChips(mFilterChips, LOCTEXT("RoleLabel", "ROLE"), {LOCTEXT("RoleAny", "Any"), LOCTEXT("RoleSupply", "Supply"), LOCTEXT("RoleDemand", "Demand")},
+			static_cast<int32>(sRole), [](int32 Pick) { sRole = static_cast<ERoleFilter>(Pick); });
+	}
+	ETickFilter& Ticks = bStations ? sStationTicks : sTrainTicks;
+	AddChips(mFilterChips, LOCTEXT("TickLabel", "TICKS"), {LOCTEXT("TickAny", "Any"), LOCTEXT("TickTicked", "Ticked"), LOCTEXT("TickNotTicked", "Not ticked")},
+		static_cast<int32>(Ticks), [bStations](int32 Pick) { (bStations ? sStationTicks : sTrainTicks) = static_cast<ETickFilter>(Pick); });
+	int32 Total = 0;
+	int32 Shown = 0;
+	for (const FSTMigrationRow& Row : View.Rows)
+	{
+		Total += Row.bStation == bStations ? 1 : 0;
+		Shown += Row.bStation == bStations && Passes(Row) ? 1 : 0;
+	}
+	UHorizontalBox* Line = MakeHBox(mFilterChips, FMargin(ChipLabelWidth, 2.f, 0.f, 0.f));
+	SetVAlignCenter(MakeTinted(Line, FText::FromString(FString::Printf(TEXT("%d of %d shown"), Shown, Total)), 10, STStyle::Muted, false, false, FMargin(0.f, 0.f, 12.f, 0.f)));
 	for (const bool bTick : {true, false})
 	{
-		USTButton* Button = MakeButton(nullptr, bTick ? LOCTEXT("TickShown", "Tick shown") : LOCTEXT("UntickShown", "Untick shown"), [this, bStations, bTick]()
+		USTButton* Button = MakeButton(Line, bTick ? LOCTEXT("TickShown", "Tick shown") : LOCTEXT("UntickShown", "Untick shown"), [this, bStations, bTick]()
 		{
 			SetAllTicks(bStations, bTick);
-		}, FMargin(0.f));
+		}, FMargin(0.f, 0.f, 6.f, 0.f));
 		Button->SetFixedWidth(130.f);
-		AddCell(Bar, Button, 130.f);
 	}
 }
 
@@ -682,26 +906,26 @@ void USTMigrationWindow::ShowStations(const FSTMigrationView& View)
 	{
 		AddHeading(LOCTEXT("HowHeading", "How it works"));
 		AddNote(TEXT("1. Preview follows every platform's belts and pipes to the machines behind them and proposes a role and item for each "
-			"platform, which trains to manage, and (with Rename stations on) a name for each station from its factory, area and rate."), MigrationText);
-		AddNote(TEXT("2. Check the stations marked Check (filter \"To check\"), untick what you don't want, then Apply ticked."), MigrationText);
+			"platform, which trains to manage, and a name for each station from its factory, area and rate."), MigrationText);
+		AddNote(TEXT("2. Pick what Apply changes in the bar at the bottom: platform roles, station names, managed trains, or any mix. "
+			"Check the stations marked Check, untick what you don't want, then Apply."), MigrationText);
 		AddNote(TEXT("3. Undo puts back everything the last apply changed: platforms, station names and managed trains."), MigrationText);
 		return;
 	}
-	int32 Total = 0;
+	AddStationHeadings();
 	int32 Shown = 0;
 	for (const FSTMigrationRow& Row : View.Rows)
 	{
-		Total += Row.bStation ? 1 : 0;
-		Shown += Row.bStation && Passes(Row, sStationFilter) ? 1 : 0;
-	}
-	AddFilterBar(true, Shown, Total);
-	AddStationHeadings();
-	for (const FSTMigrationRow& Row : View.Rows)
-	{
-		if (Row.bStation && Passes(Row, sStationFilter))
+		if (Row.bStation && Passes(Row))
 		{
 			AddStation(Row);
+			++Shown;
 		}
+	}
+	if (Shown == 0)
+	{
+		AddNote(sShow == EShow::Changes && sSearch.IsEmpty() ? TEXT("No station would change: every station is already set up. Show All to see them.")
+			: TEXT("No station fits the search and filters."), MigrationDim);
 	}
 }
 
@@ -710,7 +934,7 @@ void USTMigrationWindow::AddStationHeadings()
 	UHorizontalBox* Line = AddLine(FMargin(0.f, 0.f, 0.f, 2.f));
 	AddCell(Line, MakeCell(TEXT(""), 10, MigrationDim), TickWidth);
 	AddCell(Line, MakeCell(TEXT("Station (click to see its platforms)"), 10, MigrationDim), 0.f);
-	if (sRename)
+	if (sApplyNames)
 	{
 		AddCell(Line, MakeCell(TEXT("New name"), 10, MigrationDim), NewNameWidth);
 	}
@@ -722,9 +946,10 @@ void USTMigrationWindow::AddStationHeadings()
 void USTMigrationWindow::AddStation(const FSTMigrationRow& Row)
 {
 	const FString Key = RowKey(Row);
-	const bool bTicked = mTicked.FindRef(Key);
+	const bool bChanges = Changes(Row);
+	const bool bTicked = bChanges && mTicked.FindRef(Key);
 	const bool bOpen = mExpanded.Contains(Key);
-	const FString Why = StationNeedsLook(Row);
+	const FString Why = bChanges ? StationNeedsLook(Row) : FString();
 	auto Toggle = [this, Key]()
 	{
 		if (!mExpanded.Remove(Key))
@@ -735,27 +960,34 @@ void USTMigrationWindow::AddStation(const FSTMigrationRow& Row)
 	};
 
 	UHorizontalBox* Line = AddLine(FMargin(0.f, 4.f, 0.f, 2.f));
-	USTRow* Tick = MakeRow(nullptr, FText::FromString(bTicked ? TEXT("[x]") : TEXT("[  ]")), [this, Key]()
+	if (bChanges)
 	{
-		bool& Ticked = mTicked.FindOrAdd(Key);
-		Ticked = !Ticked;
-		ShowTab();
-	});
-	Tick->SetStyle(GetFont(13), FSlateColor(bTicked ? MigrationReady : MigrationDim));
-	AddCell(Line, Tick, TickWidth);
+		USTRow* Tick = MakeRow(nullptr, FText::FromString(bTicked ? TEXT("[x]") : TEXT("[  ]")), [this, Key]()
+		{
+			bool& Ticked = mTicked.FindOrAdd(Key);
+			Ticked = !Ticked;
+			bApplyArmed = false;
+			ShowTab();
+		});
+		Tick->SetStyle(GetFont(13), FSlateColor(bTicked ? MigrationReady : MigrationDim));
+		AddCell(Line, Tick, TickWidth);
+	}
+	else
+	{
+		AddCell(Line, MakeCell(TEXT(" -"), 13, MigrationDim), TickWidth);
+	}
 	USTRow* Title = MakeRow(nullptr, FText::FromString(FString::Printf(TEXT("%s  %s   %s"), bOpen ? TEXT("-") : TEXT("+"), *Key, *Row.Title)), Toggle);
-	Title->SetStyle(GetFont(12), FSlateColor(MigrationText));
+	Title->SetStyle(GetFont(12), FSlateColor(bChanges ? MigrationText : MigrationDim));
 	AddCell(Line, Title, 0.f);
-	if (sRename)
+	if (sApplyNames)
 	{
 		// The new name; "stays" when it keeps its name; "..." while the names are still being worked out.
-		const bool bStays = Row.Details.ContainsByPredicate([](const FString& Detail) { return Detail.StartsWith(TEXT("Name stays")); });
-		AddCell(Line, MakeCell(!Row.NewName.IsEmpty() ? Row.NewName : (bStays ? TEXT("stays") : TEXT("...")), 11,
+		AddCell(Line, MakeCell(!Row.NewName.IsEmpty() ? Row.NewName : (Row.bNameKnown ? TEXT("stays") : TEXT("...")), 11,
 			!Row.NewName.IsEmpty() ? MigrationAccent : MigrationDim, true), NewNameWidth);
 	}
 	AddCell(Line, MakeCell(RoleCounts(Row), 10, MigrationDim), PlatformsWidth);
-	AddCell(Line, MakeCell(!Row.Flag.IsEmpty() ? TEXT("Not ticked") : (Why.IsEmpty() ? TEXT("Ready") : TEXT("Check")), 11,
-		!Row.Flag.IsEmpty() ? MigrationFlag : (Why.IsEmpty() ? MigrationReady : MigrationCheck)), StatusWidth);
+	const FString Status = !bChanges ? TEXT("No change") : !Row.Flag.IsEmpty() ? TEXT("Not ticked") : (Why.IsEmpty() ? TEXT("Ready") : TEXT("Check"));
+	AddCell(Line, MakeCell(Status, 11, !bChanges ? MigrationDim : !Row.Flag.IsEmpty() ? MigrationFlag : (Why.IsEmpty() ? MigrationReady : MigrationCheck)), StatusWidth);
 	if (!Why.IsEmpty())
 	{
 		AddNote(Why, Row.Flag.IsEmpty() ? MigrationCheck : MigrationFlag, TickWidth + 8.f);
@@ -818,21 +1050,20 @@ void USTMigrationWindow::ShowTrains(const FSTMigrationView& View)
 		AddNote(TEXT("Press Preview first."), MigrationDim);
 		return;
 	}
-	int32 Total = 0;
+	AddNote(sApplyTrains ? TEXT("Ticked trains become managed: SmartTrains writes their timetables. Unticked trains keep their own.")
+		: TEXT("Managed trains is switched off in the apply bar: Apply leaves every train as it is."), sApplyTrains ? MigrationDim : MigrationCheck);
 	int32 Shown = 0;
 	for (const FSTMigrationRow& Row : View.Rows)
 	{
-		Total += Row.bStation ? 0 : 1;
-		Shown += !Row.bStation && Passes(Row, sTrainFilter) ? 1 : 0;
-	}
-	AddFilterBar(false, Shown, Total);
-	AddNote(TEXT("Ticked trains become managed: SmartTrains writes their timetables. Unticked trains keep their own."), MigrationDim);
-	for (const FSTMigrationRow& Row : View.Rows)
-	{
-		if (!Row.bStation && Passes(Row, sTrainFilter))
+		if (!Row.bStation && Passes(Row))
 		{
 			AddTrain(Row);
+			++Shown;
 		}
+	}
+	if (Shown == 0)
+	{
+		AddNote(TEXT("No train fits the search and filters, or every train is managed already."), MigrationDim);
 	}
 }
 
@@ -845,12 +1076,14 @@ void USTMigrationWindow::AddTrain(const FSTMigrationRow& Row)
 	{
 		bool& Ticked = mTicked.FindOrAdd(Key);
 		Ticked = !Ticked;
+		bApplyArmed = false;
 		ShowTab();
 	});
 	Tick->SetStyle(GetFont(13), FSlateColor(bTicked ? MigrationReady : MigrationDim));
-	AddCell(Line, Tick, 44.f);
+	AddCell(Line, Tick, TickWidth);
 	AddCell(Line, MakeCell(FString::Printf(TEXT("%s   %s"), *Key, *Row.Title), 12, MigrationText, true), 0.f);
-	AddCell(Line, MakeCell(bTicked ? TEXT("Will be managed") : TEXT("Keeps its timetable"), 11, bTicked ? MigrationReady : MigrationDim), 170.f);
+	const bool bManaged = bTicked && sApplyTrains;
+	AddCell(Line, MakeCell(bManaged ? TEXT("Will be managed") : TEXT("Keeps its timetable"), 11, bManaged ? MigrationReady : MigrationDim), 170.f);
 	if (!Row.Users.IsEmpty())
 	{
 		AddNote(Row.Users, MigrationDim, 52.f);
