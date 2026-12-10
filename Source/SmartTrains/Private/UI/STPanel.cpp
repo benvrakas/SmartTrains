@@ -597,9 +597,9 @@ FText USTPanel::PriorityHint(ESTPriority Priority)
 {
 	switch (Priority)
 	{
-	case ESTPriority::High: return LOCTEXT("PriorityHigh", "Takes trains from other loops until it has enough for its factory's full input.");
-	case ESTPriority::Low: return LOCTEXT("PriorityLow", "Gets trains only once every Medium and High loop has enough for its full input.");
-	default: return LOCTEXT("PriorityMedium", "Shares the trains High loops leave with the other Medium loops, by need.");
+	case ESTPriority::High: return LOCTEXT("PriorityHigh", "Takes trains from other services until it has enough for its factory's full input.");
+	case ESTPriority::Low: return LOCTEXT("PriorityLow", "Gets trains only once every Medium and High service has enough for its full input.");
+	default: return LOCTEXT("PriorityMedium", "Shares the trains High services leave with the other Medium services, by need.");
 	}
 }
 
@@ -662,9 +662,9 @@ void USTPanel::FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>&
 	}
 }
 
-void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Links, bool bLoops, FString& Key)
+void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Links, bool bServices, FString& Key)
 {
-	FString NewKey = bLoops ? TEXT("l") : TEXT("s");
+	FString NewKey = bServices ? TEXT("l") : TEXT("s");
 	for (const FSTSourceView& Link : Links)
 	{
 		NewKey += Link.Station + GetNameSafe(Link.Item.Get()) + FString::Printf(TEXT("%.0f:%.2f:%.2f:%d:%d;"), Link.Seconds, Link.Rate, Link.Taken, Link.Trains, Link.AtDepot);
@@ -684,7 +684,7 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		SetFill(Name);
 		SetVAlignCenter(Name);
 		FString Right;
-		if (bLoops)
+		if (bServices)
 		{
 			Right = FString::Printf(TEXT("%.2f / min"), Link.Taken);
 		}
@@ -695,7 +695,7 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
 		SetVAlignCenter(Side);
 		FString Detail;
-		if (bLoops)
+		if (bServices)
 		{
 			Detail = FString::Printf(TEXT("%s: takes %.2f car loads/min from here"), *STNames::Item(Link.Item.Get()), Link.Taken);
 			if (Link.Rate > 0.f)
@@ -710,8 +710,8 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		else
 		{
 			Detail = Link.Rate >= 0.f
-				? FString::Printf(TEXT("%s: the loop takes %.2f car loads/min of the %.2f made there"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate)
-				: FString::Printf(TEXT("%s: the loop takes %.2f car loads/min"), *STNames::Item(Link.Item.Get()), Link.Taken);
+				? FString::Printf(TEXT("%s: the service takes %.2f car loads/min of the %.2f made there"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate)
+				: FString::Printf(TEXT("%s: the service takes %.2f car loads/min"), *STNames::Item(Link.Item.Get()), Link.Taken);
 		}
 		MakeTinted(Row, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(26.f, 1.f, 0.f, 0.f));
 	}

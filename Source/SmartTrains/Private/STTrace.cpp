@@ -1012,7 +1012,7 @@ STTrace::FBeltCapacity STTrace::BeltCapacity(const TArray<const AActor*>& Source
 				return;
 			}
 			AFGBuildable* Owner = Partner->GetOuterBuildable();
-			// Against the flow (an "any" connection into the end of a belt), or round a loop of belts.
+			// Against the flow (an "any" connection into the end of a belt), or round a service of belts.
 			if (!Owner || Partner->GetDirection() == EFactoryConnectionDirection::FCD_OUTPUT || Run.Contains(Owner))
 			{
 				return;

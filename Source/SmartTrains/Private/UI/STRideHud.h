@@ -8,7 +8,7 @@ class AFGTrain;
 class UTextBlock;
 
 // The card at the top right of the screen while the local player rides a managed train: its pattern with fill bars,
-// its loop's stops and how many trains share the pattern. It never takes input (Docs/Architecture.md, "Ride HUD").
+// its service's stops and how many trains share the pattern. It never takes input (Docs/Architecture.md, "Ride HUD").
 UCLASS()
 class USTRideHud : public USTTrainDisplay
 {

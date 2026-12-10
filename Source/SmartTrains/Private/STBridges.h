@@ -64,6 +64,6 @@ namespace STAt
 	// Where Train stands with the goal given to DriveTo (the reason for NoWay is in Auto Trains' log).
 	STDepots::EDriveState GetDriveState(const UWorld* World, AFGTrain* Train);
 
-	// Drops Train's goal from DriveTo (it goes back to its loop, or isn't managed any more).
+	// Drops Train's goal from DriveTo (it goes back to its service, or isn't managed any more).
 	void CancelDrive(const UWorld* World, AFGTrain* Train);
 }

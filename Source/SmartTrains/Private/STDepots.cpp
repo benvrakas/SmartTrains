@@ -73,7 +73,7 @@ void ASTSubsystem::UpdateUse()
 		int32 Machines = 0;
 		int32 Wanting = 0;
 		TSet<const AActor*> Seen;
-		for (const FSTLoopSlot& Slot : Demand.Slots)
+		for (const FSTServiceSlot& Slot : Demand.Slots)
 		{
 			const FSTPlatformConfig* Config = FindPlatformConfig(Slot.Platform.Get());
 			for (int32 Index = 0; Config && Index < Config->Machines.Num(); ++Index)
@@ -94,36 +94,36 @@ void ASTSubsystem::UpdateUse()
 		Average += (Raw - Average) * Blend;
 		Demand.Use = FMath::Clamp(Average, 0.0, 1.0);
 	}
-	// A loop's use is its consumers' most.
-	for (FSTLoop& Loop : mLoops)
+	// A service's use is its consumers' most.
+	for (FSTService& Service : mServices)
 	{
-		Loop.Use = 0.0;
+		Service.Use = 0.0;
 		bool bAny = false;
-		for (const AFGTrainStationIdentifier* Consumer : Loop.GetConsumers())
+		for (const AFGTrainStationIdentifier* Consumer : Service.GetConsumers())
 		{
 			if (const FSTDemand* Demand = FindDemand(Consumer))
 			{
-				Loop.Use = FMath::Max(Loop.Use, Demand->Use);
+				Service.Use = FMath::Max(Service.Use, Demand->Use);
 				bAny = true;
 			}
 		}
-		Loop.Use = bAny ? Loop.Use : 1.0;
-		const int32 Count = Loop.Trains.Num();
-		Loop.Wanted = Count == 0 ? 0 : FMath::Clamp(FMath::CeilToInt(Count * Loop.Use - 0.05), 1, Count);
-		Loop.AtDepot = 0;
-		for (const TWeakObjectPtr<AFGTrain>& Train : Loop.Trains)
+		Service.Use = bAny ? Service.Use : 1.0;
+		const int32 Count = Service.Trains.Num();
+		Service.Wanted = Count == 0 ? 0 : FMath::Clamp(FMath::CeilToInt(Count * Service.Use - 0.05), 1, Count);
+		Service.AtDepot = 0;
+		for (const TWeakObjectPtr<AFGTrain>& Train : Service.Trains)
 		{
 			const FSTTrainState* State = FindTrainState(Train.Get());
-			Loop.AtDepot += State && State->bDepot ? 1 : 0;
+			Service.AtDepot += State && State->bDepot ? 1 : 0;
 		}
 	}
-	// Loops whose use needs more of their trains running: depot trains go back to their loop, those with a clear way out
-	// first.
+	// Services whose use needs more of their trains running: depot trains go back to their service, those with a clear way
+	// out first.
 	TOptional<TArray<FSTDepotSpot>> Spots;
-	for (FSTLoop& Loop : mLoops)
+	for (FSTService& Service : mServices)
 	{
-		int32 Short = Loop.Wanted - (Loop.Trains.Num() - Loop.AtDepot);
-		for (const TWeakObjectPtr<AFGTrain>& Train : Loop.Trains)
+		int32 Short = Service.Wanted - (Service.Trains.Num() - Service.AtDepot);
+		for (const TWeakObjectPtr<AFGTrain>& Train : Service.Trains)
 		{
 			FSTTrainState* State = FindTrainState(Train.Get());
 			if (Short <= 0 || !State || !State->bDepot)
@@ -138,15 +138,15 @@ void ASTSubsystem::UpdateUse()
 			{
 				continue;
 			}
-			WakeFromDepot(*State, *FString::Printf(TEXT("%s uses %.0f %% of its machines now and needs %d of its %d trains"), *Loop.GetName(),
-				100.0 * Loop.Use, Loop.Wanted, Loop.Trains.Num()));
-			--Loop.AtDepot;
+			WakeFromDepot(*State, *FString::Printf(TEXT("%s uses %.0f %% of its machines now and needs %d of its %d trains"), *Service.GetName(),
+				100.0 * Service.Use, Service.Wanted, Service.Trains.Num()));
+			--Service.AtDepot;
 			--Short;
 		}
 	}
 }
 
-bool ASTSubsystem::IsLoopFull(const FSTTrainState& State) const
+bool ASTSubsystem::IsServiceFull(const FSTTrainState& State) const
 {
 	bool bAny = false;
 	for (int32 Leg = 0; Leg < State.Job.Legs.Num(); ++Leg)
@@ -170,14 +170,14 @@ bool ASTSubsystem::IsLoopFull(const FSTTrainState& State) const
 
 bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 {
-	FSTLoop* Loop = FindLoop(State.Loop);
-	if (!Loop || mSettings.bObserveOnly)
+	FSTService* Service = FindService(State.Loop);
+	if (!Service || mSettings.bObserveOnly)
 	{
 		return false;
 	}
 	// A spare train counts at the depot from the moment it is picked, so its consumer picks no more than it can spare.
 	const bool bPicked = State.bDepot;
-	if (!bPicked && Loop->Trains.Num() - Loop->AtDepot <= Loop->Wanted)
+	if (!bPicked && Service->Trains.Num() - Service->AtDepot <= Service->Wanted)
 	{
 		return false;
 	}
@@ -186,12 +186,12 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 		if (State.bDepot != bOn)
 		{
 			State.bDepot = bOn;
-			Loop->AtDepot += bOn ? 1 : -1;
+			Service->AtDepot += bOn ? 1 : -1;
 		}
 	};
-	const FString Why = FString::Printf(TEXT("%s uses %.0f %% of its machines now: %d of its %d trains are enough"), *Loop->GetName(),
-		100.0 * Loop->Use, Loop->Wanted, Loop->Trains.Num());
-	if (IsLoopFull(State))
+	const FString Why = FString::Printf(TEXT("%s uses %.0f %% of its machines now: %d of its %d trains are enough"), *Service->GetName(),
+		100.0 * Service->Use, Service->Wanted, Service->Trains.Num());
+	if (IsServiceFull(State))
 	{
 		Pick(true);
 		if (SendToDepotSignal(State, *Why))
@@ -288,7 +288,7 @@ bool ASTSubsystem::SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, boo
 	ASTBuildableDepotSignal* Signal = Reached ? ByGoal.FindRef(Reached) : nullptr;
 	if (!Signal)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: no way ahead to any of %d free depot signals that fit it; it stays on its loop"), *STLayout::Name(Train), Goals.Num());
+		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: no way ahead to any of %d free depot signals that fit it; it stays on its service"), *STLayout::Name(Train), Goals.Num());
 		return false;
 	}
 	FDepotTrip Trip;
@@ -305,7 +305,7 @@ bool ASTSubsystem::SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, boo
 	}
 	if (!StartDepotDrive(Train, Trip))
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("DEPOT %s: can't drive it to the depot signal at %s (%s); it stays on its loop"), *STLayout::Name(Train),
+		UE_LOG(LogSmartTrains, Warning, TEXT("DEPOT %s: can't drive it to the depot signal at %s (%s); it stays on its service"), *STLayout::Name(Train),
 			*Signal->GetActorLocation().ToCompactString(), Trip.bOwnDrive ? TEXT("the game refused the path") : TEXT("Auto Trains found no way"));
 		mDepotNoWay.Add(TPair<const AFGTrain*, const ASTBuildableDepotSignal*>(Train, Signal), Clock + STDepots::NoWayRetrySeconds);
 		return false;
@@ -332,7 +332,7 @@ void ASTSubsystem::WakeFromDepot(FSTTrainState& State, const TCHAR* Why)
 	State.bHasJob = false;
 	State.Phase = ESTTrainPhase::Idle;
 	State.WrittenStopKeys.Reset();
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: back to its loop (%s)"), *STLayout::Name(Train), Why);
+	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: back to its service (%s)"), *STLayout::Name(Train), Why);
 	UpdateTrainName(State);
 }
 

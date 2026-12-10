@@ -15,29 +15,29 @@ the console.
 | `Subsystem ready` | Loaded; counts and whether Freight Car Control / DynamicTimeTable were found. |
 | `PLATFORM ... -> ...` | A platform's role or items changed, and by whom. |
 | `MANAGE` / `UNMANAGE` | A train was taken over or given back (saved stop count, autopilot). |
-| `FACTORY <station>: uses ... /min, makes ... /min` | A factory scan for the loop plan: the station's most rates, what limits them. |
+| `FACTORY <station>: uses ... /min, makes ... /min` | A factory scan for the service plan: the station's most rates, what limits them. |
 | `SPLIT n trains over m consumers: ...` | A new split of the trains: each consumer's trains and need. Only when its inputs change. |
-| `LOOP <train>: serves <station> (was ...)` / `no loop: <why>` | A train's consumer changed. |
-| `CONSUMER <train> waits at` / `docks again at` / `goes on from ... after n s: <why>` | A loop train waiting at its consumer: it stands, docks again where it stands (0.69.1), or leaves. "can't dock again where it stands" or "didn't dock again ... within 10 s" means the in-place dock failed, so the train left with its cargo. Before 0.69.1 the dock always failed ("can't dock where it stands", Verbose, every 2 s). Since 0.70.3 a player sitting in the cab doesn't end the wait; "a player switched its autopilot on" or "a player drove it out of the station" does. |
-| `JOB n <train>: loop ...` / `switching patterns ...` | A train's job: its loop, or its Deliver or Sink stop first. |
+| `SERVICE <train>: serves <station> (was ...)` / `no service: <why>` | A train's consumer changed. |
+| `CONSUMER <train> waits at` / `docks again at` / `goes on from ... after n s: <why>` | A service train waiting at its consumer: it stands, docks again where it stands (0.69.1), or leaves. "can't dock again where it stands" or "didn't dock again ... within 10 s" means the in-place dock failed, so the train left with its cargo. Before 0.69.1 the dock always failed ("can't dock where it stands", Verbose, every 2 s). Since 0.70.3 a player sitting in the cab doesn't end the wait; "a player switched its autopilot on" or "a player drove it out of the station" does. |
+| `JOB n <train>: service ...` / `switching patterns ...` | A train's job: its service, or its Deliver or Sink stop first. |
 | `WRITE <train> job n: [...]` | The timetable written, and whether through Freight Car Control. |
 | `JOB n ...: docked at ..., stop i of n` | Arrival at a stop and what it moves there. |
 | `JOB n ...: left ... after x s: ...` | What was actually moved. |
-| `LOOP <train>: round n done` | A loop came round to its first stop again. |
+| `SERVICE <train>: round n done` | A service came round to its first stop again. |
 | `JOB n ... DONE` | A Deliver or Sink job ended. |
 | `TRIP A -> B took x s (estimate was y s ...)` | Travel time learning; big differences mean the speed estimate is off. |
 | `LINE ...` | One line (push-pull): two stations with no place to pass, a train waiting in its station for a free one, going to another doing the same work, going on. A warning after 10 min of waiting means the line has as many trains as stations. |
-| `PARK` | A train without a loop got its autopilot switched off where it stands, with the reason. |
+| `PARK` | A train without a service got its autopilot switched off where it stands, with the reason. |
 | `WOULD JOB` | Observe-only mode: the job it would have given. |
-| `FLEET ...` | Once a minute: managed trains moving loaded or empty, docked, standing, switching patterns, without a loop. |
+| `FLEET ...` | Once a minute: managed trains moving loaded or empty, docked, standing, switching patterns, without a service. |
 | `MONITOR ...` | Every 5 minutes: the monitor report (consumers, trains needing a look). |
-| `LOOPS model: ...` (Verbose) | The consumers and supplier items of the loop plan. |
+| `SERVICES model: ...` (Verbose) | The consumers and supplier items of the service plan. |
 | `Settings: ...` / `Settings changed: Key=value (was ...)` | All Mods menu settings at start, then every change. |
 | `TRACE <platform> upstream/downstream: ...` (Verbose) | The migration tool's belt and pipe trace of a platform. |
 | `EXTERNAL TIMETABLE CHANGE` | Someone else changed a managed train's timetable; the job was written back. |
 | `DOCK MAP MISMATCH` | A train docked with different cars beside the platforms than expected. The new map is kept. |
 | `SELFDRIVING <train>: <error> for N s` | A self-driving error that lasted 5 s, and `SDLE_NoError` when it clears. |
-| `PLAYER <train>: ...` | A player got into or out of the driver's seat; driving by hand takes it off its loop until autopilot is on. |
+| `PLAYER <train>: ...` | A player got into or out of the driver's seat; driving by hand takes it off its service until autopilot is on. |
 | `MIGRATION` | Preview, apply and undo summaries; the CSV path. |
 | `Test copy` / `Backup` | Save copies and the session name being put back. |
 | `DOCKLOCK AS LOADED ...` | First tick after load: every station that counts a train as docked, and that train's state. |
@@ -92,7 +92,7 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
 ## Known gaps
 
 - A station that both supplies and takes the same item isn't supported.
-- A loop uses the first dock map at each station: a push-pull train arriving the other way round puts other cars
+- A service uses the first dock map at each station: a push-pull train arriving the other way round puts other cars
   beside the platforms. The mismatch is logged and learned.
 - Supplier choices follow the travel times as they are learned, so a train may change supplier (not consumer) when
   the nearest supplier changes.

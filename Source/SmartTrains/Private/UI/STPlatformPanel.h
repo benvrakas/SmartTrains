@@ -56,7 +56,7 @@ private:
 
 	// Rebuilds the item rows if the item list changed, then updates all texts.
 	void RefreshEditor();
-	// Rebuilds the loop or supplier cards when the view's rows change; shown only for Supply and Demand.
+	// Rebuilds the service or supplier cards when the view's rows change; shown only for Supply and Demand.
 	void RefreshLinks(const struct FSTPlatformView& View, bool bWorks);
 	void RebuildItemRows();
 
@@ -116,19 +116,19 @@ private:
 	TArray<TObjectPtr<class USTSegment>> mRoleSegments;
 
 	FStat mStatRate;
-	FStat mStatLoops;
+	FStat mStatServices;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNext;
 
-	// Supply: the loops taking its items from its station; Demand: its items' suppliers. One card each.
+	// Supply: the services taking its items from its station; Demand: its items' suppliers. One card each.
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mLinksLabel;
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mLinks;
 
-	// Where the loops are shown: the station menu.
+	// Where the services are shown: the station menu.
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mLinksHint;
 

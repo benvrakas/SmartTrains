@@ -1,7 +1,7 @@
 # Tests
 
 Test builds go on GitHub pre-releases and are installed with SDMM. Use a test copy (`/st testcopy`) or a creative
-world. Judge a run by the rules the mod keeps (Architecture.md, "Loops"), not by how much it moved.
+world. Judge a run by the rules the mod keeps (Architecture.md, "Services"), not by how much it moved.
 
 ## In game
 
@@ -11,15 +11,15 @@ Drive a train with 1 locomotive and 3 freight cars to a station with 4 platforms
 consumers its cars line up with. Let it dock: the log has a `Dock map` line and no `DOCK MAP MISMATCH`. Repeat with a
 push-pull train (locomotives at both ends) arriving each way.
 
-### L2: one loop
+### L2: one service
 
 1. A supplier station A with a fed platform `/st platform supply Iron Plate` and a consumer B with
    `/st platform demand Iron Plate`; set B up from its factory (station menu) so its rate is traced (`FACTORY` line).
-2. Manage a train with a freight car beside B's platform. Within 5 s: a `SPLIT` line, `LOOP <train>: serves B`, a
-   `JOB ... loop` and a `WRITE` line with both stops.
-3. The train loads what A has once, unloads what fits at B once, and starts again on its own (`LOOP <train>: round N
+2. Manage a train with a freight car beside B's platform. Within 5 s: a `SPLIT` line, `SERVICE <train>: serves B`, a
+   `JOB ... service` and a `WRITE` line with both stops.
+3. The train loads what A has once, unloads what fits at B once, and starts again on its own (`SERVICE <train>: round N
    done`). Its timetable is written once.
-4. Save and load: the loop goes on.
+4. Save and load: the service goes on.
 
 ### L3: the split
 
@@ -34,8 +34,8 @@ push-pull train (locomotives at both ends) arriving each way.
 
 1. Give a loaded train another consumer (change a pattern, or unmanage the trains of another consumer): it first
    delivers at its old consumer (`switching patterns ... deliver`), then goes to a Sink platform if cargo is left,
-   then starts the new loop empty.
-2. Without a Sink platform: a warning, and it starts its loop with the cargo.
+   then starts the new service empty.
+2. Without a Sink platform: a warning, and it starts its service with the cargo.
 
 ### L5: migration
 
@@ -60,7 +60,7 @@ On a test copy of a network:
 4. Locomotive menu: the SmartTrains section is in the Timetable column under the stop list. Managed on locks "Edit
    timetable"; off unlocks it and puts the old timetable back. Hold / Resume works. A train with
    `/st train keepvanilla on` shows why it can't be managed.
-5. Station menu: the set-up bar under the name; the SmartTrains panel shows the layout and the station's loop.
+5. Station menu: the set-up bar under the name; the SmartTrains panel shows the layout and the station's service.
 6. `/st migrate` and `/st monitor`: the windows open with the mouse free; Close and Escape give the controls back.
 7. Multiplayer, if possible: a client sees the same readouts, and the host logs its edits with its name.
 
@@ -82,12 +82,12 @@ tests are compiled only where `WITH_DEV_AUTOMATION_TESTS` is on, so not into the
 
 | Test | Checks |
 |---|---|
-| `SmartTrains.Loops.Split` | Trains split in proportion to need by largest remainder; every train is given out; with enough trains even a tiny need gets one. |
-| `SmartTrains.Loops.Unserved` | With fewer trains than consumers the largest needs get one each, ties to the lower index; the rest are unserved. |
-| `SmartTrains.Loops.Suppliers` | An item comes from the nearest supplier with spare rate, then the next nearest; an unknown rate takes all that is left; what nobody has goes to the nearest. |
+| `SmartTrains.Services.Split` | Trains split in proportion to need by largest remainder; every train is given out; with enough trains even a tiny need gets one. |
+| `SmartTrains.Services.Unserved` | With fewer trains than consumers the largest needs get one each, ties to the lower index; the rest are unserved. |
+| `SmartTrains.Services.Suppliers` | An item comes from the nearest supplier with spare rate, then the next nearest; an unknown rate takes all that is left; what nobody has goes to the nearest. |
 | `SmartTrains.Lines.OneLine` | Ways there and back over the same tracks are one line; double track or a passing loop used one way only isn't; the stations' own tracks don't count. |
 | `SmartTrains.Lines.PickFreeStop` | Its own stop when free, else the next free one; a train waiting longer goes first. |
-| `SmartTrains.Lines.Water*`, `SmartTrains.Lines.LadderEightTrains` | The one-line rule in a simulation of loop trains on push-pull lines (Architecture.md, "One line"): no stall and no train docking where another stands with fewer trains than stations; a stall without the rule, and with as many trains as stations. |
+| `SmartTrains.Lines.Water*`, `SmartTrains.Lines.LadderEightTrains` | The one-line rule in a simulation of service trains on push-pull lines (Architecture.md, "One line"): no stall and no train docking where another stands with fewer trains than stations; a stall without the rule, and with as many trains as stations. |
 | `SmartTrains.Setup.ShareOutByRate` | Platforms feeding the same machines share items by car loads per minute; a set-up platform counts and is left alone. |
 | `SmartTrains.Setup.ShareOutLanes` | Platforms reaching different inputs of the same machines get different items: the most used item where the most belts go. |
 | `SmartTrains.Setup.ShareOutTwoStations` | A station's free platforms take the item another station's set-up platforms at the same machines don't bring (with and without lanes). |
@@ -97,7 +97,7 @@ tests are compiled only where `WITH_DEV_AUTOMATION_TESTS` is on, so not into the
 | `SmartTrains.Setup.Format` | Station names fill the format, drop empty values with their brackets, format rates like the game. |
 | `SmartTrains.Setup.Number` | A station keeps its number; a new one takes the smallest free number. |
 
-Not covered by an automated test (they need a live world): the fit of a train's cars, the loop's stops, the
+Not covered by an automated test (they need a live world): the fit of a train's cars, the service's stops, the
 rebalancing and switching patterns. Rates and products: check them with `SmartTrains.Setup` on a test server and
 `D:\SFMod\TestEnv\compare-setup-names.py`, which compares the report with rates players wrote into station names.
 

@@ -19,7 +19,7 @@
 #include "STBridges.h"
 #include "STLayout.h"
 #include "STTravel.h"
-#include "STLoopMath.h"
+#include "STServiceMath.h"
 #include "STStationSetup.h"
 #include "STSubsystem.h"
 
@@ -249,7 +249,7 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 	{
 		return Items;
 	}
-	const FSTLoop* Pattern = FindLoop(State.Job.Loop);
+	const FSTService* Pattern = FindService(State.Job.Loop);
 	const TArray<double> Arrive = GetArrivals(State);
 	const int32 Anchor = State.Job.Legs.Num() - 1;
 	TArray<FString> Short;
@@ -268,7 +268,7 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 			const double OnPlatform = CountOnPlatform(Platform, Work.Item);
 			const double PerSecond = GetConsumerRate(Platform, Work.Item.Get());
 			const double Seconds = Arrive[LegIndex] >= 0.0 ? Arrive[LegIndex] : Pattern ? Pattern->RoundTrip : 0.0;
-			if (STLoopMath::IsRunningShort(OnPlatform, PerSecond, Seconds))
+			if (STServiceMath::IsRunningShort(OnPlatform, PerSecond, Seconds))
 			{
 				Items.Add(Work.Item.Get());
 				Short.Add(FString::Printf(TEXT("%s at %s (platform %.0f, %s, there in %.0f s)"), *STNames::Item(Work.Item), *STLayout::Name(State.Job.Legs[LegIndex].Station.Get()),
@@ -366,7 +366,7 @@ double ASTSubsystem::GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platf
 	}
 	for (const FSTDemand& Demand : mDemands)
 	{
-		for (const FSTLoopSlot& Slot : Demand.Slots)
+		for (const FSTServiceSlot& Slot : Demand.Slots)
 		{
 			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
 			if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
@@ -641,7 +641,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	}
 	if (!State.bHasJob || State.Job.Kind != ESTJobKind::Loop || State.Job.Legs.Num() < 2 || State.Job.Legs.Last().Station != Station)
 	{
-		EndAnchorWait(State, TEXT("its loop changed"), true);
+		EndAnchorWait(State, TEXT("its service changed"), true);
 		return;
 	}
 	// While docked, the dock runs its course; the train is looked at when it ends (NoteDockingComplete).
@@ -660,7 +660,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	const bool bWork = !Needing && HasAnchorWork(State, Work);
 	FString Short;
 	const TSet<UClass*> ShortItems = Needing ? TSet<UClass*>() : FindShortItems(State, Short);
-	STLoopMath::EAnchorExit Exit = STLoopMath::EAnchorExit::Stay;
+	STServiceMath::EAnchorExit Exit = STServiceMath::EAnchorExit::Stay;
 	// What its round would do now (RoundWhy), the shortage, why it stands and why it waits (for readouts).
 	FString RoundWhy;
 	FString ShortWhy;
@@ -679,8 +679,8 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		{
 			GetRoundDemand(State, ShortHeld, ShortTaken, ShortFull, &ShortItems);
 		}
-		const bool bFull = IsLoopFull(State);
-		Exit = STLoopMath::DecideSupplierExit(Needing != nullptr, ShortItems.Num() > 0, ShortHeld, ShortFull, bWork, bFull, Taken, Full, SupplyShare);
+		const bool bFull = IsServiceFull(State);
+		Exit = STServiceMath::DecideSupplierExit(Needing != nullptr, ShortItems.Num() > 0, ShortHeld, ShortFull, bWork, bFull, Taken, Full, SupplyShare);
 		RoundWhy = FString::Printf(TEXT("it holds %lld of a full load of %lld, its consumers will take %lld of it by the time it gets there"), Held, Full, Taken);
 		ShortWhy = FString::Printf(TEXT("a consumer on its round runs short of %s; it holds %lld of a full load of %lld of it"), *Short, ShortHeld, ShortFull);
 		StandWhy = bWork ? Work : bFull ? FString(TEXT("full")) : FString(TEXT("its supplier has nothing more for it now"));
@@ -706,7 +706,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		{
 			GetRoundSupply(State, ShortHave, ShortWant, ShortPlanned, &ShortItems);
 		}
-		Exit = STLoopMath::DecideConsumerExit(Needing != nullptr, bWork, Have, Planned, ShortItems.Num() > 0, ShortHave, ShortPlanned, SupplyShare);
+		Exit = STServiceMath::DecideConsumerExit(Needing != nullptr, bWork, Have, Planned, ShortItems.Num() > 0, ShortHave, ShortPlanned, SupplyShare);
 		RoundWhy = FString::Printf(TEXT("its suppliers will hold %lld for it by the time it gets there, it has room for %lld, a full load is %lld"), Have, Want, Planned);
 		ShortWhy = FString::Printf(TEXT("the consumer runs short of %s; its suppliers hold %lld of a full load of %lld of it"), *Short, ShortHave, ShortPlanned);
 		StandWhy = bWork ? Work : Want < Planned ? FString(TEXT("the consumer has no room for what it holds")) : FString(TEXT("unloaded"));
@@ -716,16 +716,16 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	}
 	switch (Exit)
 	{
-	case STLoopMath::EAnchorExit::Needed:
+	case STServiceMath::EAnchorExit::Needed:
 		EndAnchorWait(State, FString::Printf(TEXT("%s needs the station"), *STLayout::Name(Needing)), true);
 		return;
-	case STLoopMath::EAnchorExit::Short:
+	case STServiceMath::EAnchorExit::Short:
 		EndAnchorWait(State, ShortWhy, true);
 		return;
-	case STLoopMath::EAnchorExit::Round:
+	case STServiceMath::EAnchorExit::Round:
 		EndAnchorWait(State, RoundWhy, true);
 		return;
-	case STLoopMath::EAnchorExit::Stay:
+	case STServiceMath::EAnchorExit::Stay:
 		break;
 	}
 	State.ConsumerWaitWhy = WaitWhy;
@@ -842,7 +842,7 @@ bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork&
 	const double Need = PerSecond < 0.0 ? Capacity : FMath::Min(Capacity, FMath::Max(0.0, Capacity - OnPlatform) + PerSecond * Seconds);
 	OutWhy = FString::Printf(TEXT("holds %d %s, needs %.0f (platform %.0f of %.0f, %s for %.0f s)"), Held, *STNames::Item(Load.Item), Need, OnPlatform, Capacity,
 		PerSecond < 0.0 ? TEXT("rate not known") : *FString::Printf(TEXT("%.2f/s"), PerSecond), Seconds);
-	return STLoopMath::IsPickupCovered(Held, Capacity, OnPlatform, PerSecond, Seconds);
+	return STServiceMath::IsPickupCovered(Held, Capacity, OnPlatform, PerSecond, Seconds);
 }
 
 void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIdentifier* From)
@@ -872,7 +872,7 @@ void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIden
 			break;
 		}
 		// A load counts as done when its car already holds enough for its consumer platform on arrival there (a pull
-		// loop's, its anchor): the legs after this one, with their stays.
+		// service's, its anchor): the legs after this one, with their stays.
 		const bool bLoads = Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
 		double Seconds = 0.0;
 		const AFGTrainStationIdentifier* At = From;
@@ -1015,7 +1015,7 @@ bool ASTSubsystem::IsOneLine(const AFGTrain* Train, const AFGTrainStationIdentif
 	}
 	FLineCheck& Check = mLineChecks.FindOrAdd(Key);
 	const bool bWas = Check.At > 0.0 && Check.bOneLine;
-	Check.bOneLine = STLoopMath::IsOneLine(There, Back, Own);
+	Check.bOneLine = STServiceMath::IsOneLine(There, Back, Own);
 	Check.At = Time;
 	if (Check.bOneLine && !bWas)
 	{
@@ -1080,7 +1080,7 @@ bool ASTSubsystem::MakeSameWork(const AFGTrain* Train, const FSTJobLeg& Leg, AFG
 		const int32 Position = Maps[0].IndexOfByKey(Work.Car.Get());
 		AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
 		const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-		// A Push platform's cargo is its own push loop's.
+		// A Push platform's cargo is its own push service's.
 		if (!Config || Config->Role != (Work.bLoad ? ESTRole::Supply : ESTRole::Demand) || !Config->FindRule(Work.Item.Get())
 			|| (Work.bLoad && Config->Distribution != ESTDistribution::Pull))
 		{
@@ -1106,8 +1106,8 @@ TArray<AFGTrainStationIdentifier*> ASTSubsystem::GetLineStops(const FSTTrainStat
 		return Stops;
 	}
 	Stops.Add(Own);
-	// Others doing the same work: pickups among the suppliers, a delivery among the consumers. A push loop loads only at
-	// its own supplier.
+	// Others doing the same work: pickups among the suppliers, a delivery among the consumers. A push service loads only
+	// at its own supplier.
 	TArray<AFGTrainStationIdentifier*> Others;
 	const bool bLoads = State.Job.Loop.Pushes.Num() == 0 && Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
 	const bool bUnloads = Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad; });
@@ -1174,7 +1174,7 @@ AFGTrainStationIdentifier* ASTSubsystem::PickLineStop(const FSTTrainState& State
 		}
 	}
 	OutWhy = FString::Join(Taken, TEXT(", "));
-	const int32 Pick = STLoopMath::PickFreeStop(Free, WantedEarlier);
+	const int32 Pick = STServiceMath::PickFreeStop(Free, WantedEarlier);
 	return Stops.IsValidIndex(Pick) ? Stops[Pick] : nullptr;
 }
 
@@ -1246,7 +1246,7 @@ void ASTSubsystem::CheckLineWait(FSTTrainState& State)
 	}
 	if (State.Job.Kind != ESTJobKind::Loop)
 	{
-		EndLineWait(State, TEXT("its job is no loop now"), true);
+		EndLineWait(State, TEXT("its job is no service now"), true);
 		return;
 	}
 	// Its dock is over but not yet counted (the job moves on to the next leg when it is).

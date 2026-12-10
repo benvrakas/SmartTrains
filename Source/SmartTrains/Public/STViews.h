@@ -32,7 +32,7 @@ struct SMARTTRAINS_API FSTCarView
 	bool bActive = false;
 };
 
-// One stop of a train's loop.
+// One stop of a train's service.
 USTRUCT()
 struct SMARTTRAINS_API FSTStopView
 {
@@ -76,7 +76,7 @@ struct SMARTTRAINS_API FSTPlatformChip
 	UPROPERTY()
 	ESTDistribution Distribution = ESTDistribution::Pull;
 
-	// Demand platforms: its priority, and the one it runs at (FSTLoopSlot::Effective).
+	// Demand platforms: its priority, and the one it runs at (FSTServiceSlot::Effective).
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
 
@@ -100,14 +100,14 @@ struct SMARTTRAINS_API FSTSourceView
 	UPROPERTY()
 	float Seconds = -1.f;
 
-	// A supplier's most rate, -1 if not known, and what loops take of it. [car loads/min]
+	// A supplier's most rate, -1 if not known, and what services take of it. [car loads/min]
 	UPROPERTY()
 	float Rate = -1.f;
 
 	UPROPERTY()
 	float Taken = 0.f;
 
-	// Trains on the consumer's loop and how many of them wait at a depot, -1 where the row isn't a loop.
+	// Trains on the consumer's service and how many of them wait at a depot, -1 where the row isn't a service.
 	UPROPERTY()
 	int32 Trains = -1;
 
@@ -191,13 +191,13 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	float RatePerMinute = -1.f;
 
-	// Loops taking from it (Supply) or trains on the loops bringing its items (Demand).
+	// Services taking from it (Supply) or trains on the services bringing its items (Demand).
 	UPROPERTY()
-	int32 Loops = 0;
+	int32 Services = 0;
 
-	// Supply: each loop taking one of its items from its station with its push or pull (Station is the loop's name,
-	// Taken that loop's take from this station, Rate what the loop carries of the item). Demand: each supplier of its
-	// items (ASTSubsystem::FindSuppliersOf).
+	// Supply: each service taking one of its items from its station with its push or pull (Station is the service's name,
+	// Taken that service's take from this station, Rate what the service carries of the item). Demand: each supplier of
+	// its items (ASTSubsystem::FindSuppliersOf).
 	UPROPERTY()
 	TArray<FSTSourceView> Links;
 
@@ -267,7 +267,7 @@ struct SMARTTRAINS_API FSTTrainView
 	UPROPERTY()
 	TArray<FString> Lines;
 
-	// 0 not managed, 1 on its loop, 2 switching patterns, 3 held, 4 no loop, 5 at or heading to a depot signal.
+	// 0 not managed, 1 on its service, 2 switching patterns, 3 held, 4 no service, 5 at or heading to a depot signal.
 	UPROPERTY()
 	uint8 State = 0;
 
@@ -281,7 +281,7 @@ struct SMARTTRAINS_API FSTTrainView
 	UPROPERTY()
 	TArray<FSTStopView> Stops;
 
-	// Its consumer's loop: trains on it, the share it should have, how many wait at a depot signal now.
+	// Its consumer's service: trains on it, the share it should have, how many wait at a depot signal now.
 	UPROPERTY()
 	int32 PatternTrains = 0;
 
@@ -291,7 +291,7 @@ struct SMARTTRAINS_API FSTTrainView
 	UPROPERTY()
 	int32 PatternAtDepot = 0;
 
-	// Its consumer's most rate [car loads/min], the loop's round trip [s] and the share of its machines that want input.
+	// Its consumer's most rate [car loads/min], the service's round trip [s] and the share of its machines wanting input.
 	UPROPERTY()
 	float Rate = 0.f;
 
@@ -309,10 +309,10 @@ struct SMARTTRAINS_API FSTTrainView
 	int32 AppliedEdit = 0;
 };
 
-// A loop a station takes part in, for the station menu (Docs/Architecture.md, "Station menu"): its own (it is the
-// loop's consumer) or one loading or unloading there.
+// A service a station takes part in, for the station menu (Docs/Architecture.md, "Station menu"): its own (it is the
+// service's consumer) or one loading or unloading there.
 USTRUCT()
-struct SMARTTRAINS_API FSTLoopView
+struct SMARTTRAINS_API FSTServiceView
 {
 	GENERATED_BODY()
 
@@ -320,7 +320,7 @@ struct SMARTTRAINS_API FSTLoopView
 	UPROPERTY()
 	FString Name;
 
-	// The station is its consumer; else the station loads Items on it, or unloads them (bUnloads: a push loop's
+	// The station is its consumer; else the station loads Items on it, or unloads them (bUnloads: a push service's
 	// consumer), Taken in all. [car loads/min]
 	UPROPERTY()
 	bool bOwn = false;
@@ -352,7 +352,7 @@ struct SMARTTRAINS_API FSTLoopView
 	UPROPERTY()
 	int32 AtDepot = 0;
 
-	// Its priority, and why it runs above its platforms' own (FSTLoop::DescribeRaise).
+	// Its priority, and why it runs above its platforms' own (FSTService::DescribeRaise).
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
 
@@ -381,7 +381,7 @@ struct SMARTTRAINS_API FSTLoopView
 	UPROPERTY()
 	FString RunNote;
 
-	// A relay no loop needs the output of now: it gets no trains, and that is right.
+	// A relay no service needs the output of now: it gets no trains, and that is right.
 	UPROPERTY()
 	bool bIdle = false;
 };
@@ -425,16 +425,16 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	bool bPriorityMixed = false;
 
-	// Every loop it takes part in: its own first (a consumer), then those loading or unloading here, its own push loop
-	// first, then most taken first.
+	// Every service it takes part in: its own first (a consumer), then those loading or unloading here, its own push
+	// service first, then most taken first.
 	UPROPERTY()
-	TArray<FSTLoopView> Loops;
+	TArray<FSTServiceView> Services;
 
 	// The suppliers bringing its Demand platforms their items, one per supplier and item (ASTSubsystem::FindSuppliersOf).
 	UPROPERTY()
 	TArray<FSTSourceView> Suppliers;
 
-	// What it offers, one per item: its most rate and what loops take of it.
+	// What it offers, one per item: its most rate and what services take of it.
 	UPROPERTY()
 	TArray<FSTSourceView> Supplies;
 
@@ -445,8 +445,8 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	int32 AppliedEdit = 0;
 
-	// Its own loop (Loops' first when it is a consumer), or null.
-	const FSTLoopView* GetOwnLoop() const { return Loops.Num() > 0 && Loops[0].bOwn ? &Loops[0] : nullptr; }
+	// Its own service (Services' first when it is a consumer), or null.
+	const FSTServiceView* GetOwnService() const { return Services.Num() > 0 && Services[0].bOwn ? &Services[0] : nullptr; }
 };
 
 // One platform of a station in a migration preview.
@@ -660,7 +660,7 @@ struct SMARTTRAINS_API FSTMonitorRow
 	float Use = 1.f;
 };
 
-// The monitor's content ("/st monitor"): the loop plan as last worked out.
+// The monitor's content ("/st monitor"): the service plan as last worked out.
 USTRUCT()
 struct SMARTTRAINS_API FSTMonitorView
 {
@@ -679,7 +679,7 @@ struct SMARTTRAINS_API FSTMonitorView
 	UPROPERTY()
 	TArray<FSTMonitorRow> Consumers;
 
-	// Supplier stations per item. Columns: item, makes, taken by loops (items/min), taken per made.
+	// Supplier stations per item. Columns: item, makes, taken by services (items/min), taken per made.
 	UPROPERTY()
 	TArray<FSTMonitorRow> Suppliers;
 

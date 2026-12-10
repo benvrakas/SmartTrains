@@ -5,7 +5,7 @@
 #include "STConfig.h"
 #include "STTypes.h"
 #include "STDepotSignal.h"
-#include "STLoopModel.h"
+#include "STServiceModel.h"
 #include "STViews.h"
 #include "Subsystem/ModSubsystem.h"
 #include "STSubsystem.generated.h"
@@ -21,7 +21,7 @@ class AFGTrainStationIdentifier;
 class FSTTravel;
 class UFGItemDescriptor;
 
-// Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their loops
+// Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their services
 // (server).
 // A train's route to its current stop as the game's pathfinder finds it, ignoring other trains.
 struct FSTGameRoute
@@ -74,8 +74,8 @@ public:
 	void SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform, const TArray<TWeakObjectPtr<const AActor>>& Machines);
 
 	// Starts or ends management of Train. Starting saves its timetable; ending puts it back and lets it drive on.
-	// bJoinNearest: it starts on the loop of the nearest consumer it fits (JoinNearestLoop). Returns false with OutWhy
-	// set if it can't be managed (kept vanilla, no locomotive).
+	// bJoinNearest: it starts on the service of the nearest consumer it fits (JoinNearestService). Returns false with
+	// OutWhy set if it can't be managed (kept vanilla, no locomotive).
 	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest = false);
 	// Deletes everything in Train's freight cars. Returns the items removed (fluids in m3).
 	int32 EmptyTrainCars(AFGTrain* Train, const FString& Cause);
@@ -85,7 +85,7 @@ public:
 	// Managed trains, for commands that act on all of them.
 	TArray<AFGTrain*> GetManagedTrains() const;
 	void SetTrainKeepVanilla(AFGTrain* Train, bool bKeepVanilla, const FString& Cause);
-	// Hold: autopilot off and no loop until Resume, which writes its job again.
+	// Hold: autopilot off and no service until Resume, which writes its job again.
 	bool SetTrainHeld(AFGTrain* Train, bool bHold, const FString& Cause);
 
 	// Gives every other platform of the same cargo type in Platform's station Platform's settings. Returns how many
@@ -98,7 +98,7 @@ public:
 	//~ Readouts for the menus (sent through USTRemoteCallObject). AppliedEdit is echoed for the receiving player.
 	FSTPlatformView MakePlatformView(const AFGBuildableTrainPlatformCargo* Platform, int32 AppliedEdit) const;
 	FSTTrainView MakeTrainView(const AFGTrain* Train, int32 AppliedEdit) const;
-	// The train view's cars, stops, state and its loop's numbers (UI).
+	// The train view's cars, stops, state and its service's numbers (UI).
 	void FillTrainLayout(const FSTTrainState* State, FSTTrainView& View) const;
 	// Seconds until State's train gets to its current stop: 0 docked there, -1 if not known.
 	float SecondsToStop(const FSTTrainState& State) const;
@@ -108,14 +108,14 @@ public:
 	// Trains whose jobs load or unload at Station (only at Platform, when given), each at its next visit there; docked
 	// first, then soonest first, those with no time last.
 	TArray<FSTArrivalView> FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
-	// The loops taking Items from Station, one row per loop and item, most taken first (FSTPlatformView::Links). Null
-	// Items: any item; null Distribution: from Pull and Push platforms.
-	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items, const ESTDistribution* Distribution = nullptr) const;
+	// The services taking Items from Station, one row per service and item, most taken first (FSTPlatformView::Links).
+	// Null Items: any item; null Distribution: from Pull and Push platforms.
+	TArray<FSTSourceView> FindServicesTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items, const ESTDistribution* Distribution = nullptr) const;
 	// The suppliers bringing Station's Demand platforms their items (only Platform's, if given), one row per supplier and
-	// item, most taken first; a Push supplier's row is named by its push loop (FSTStationView::Suppliers).
+	// item, most taken first; a Push supplier's row is named by its push service (FSTStationView::Suppliers).
 	TArray<FSTSourceView> FindSuppliersOf(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
-	// A loop's card for the station menu; TotalNeed: GetTotalNeed.
-	FSTLoopView MakeLoopView(const FSTLoop& Loop, double TotalNeed) const;
+	// A service's card for the station menu; TotalNeed: GetTotalNeed.
+	FSTServiceView MakeServiceView(const FSTService& Service, double TotalNeed) const;
 	FSTStationView MakeStationView(const AFGTrainStationIdentifier* Station, int32 AppliedEdit) const;
 
 	//~ Readouts for chat and the migration report (STSubsystem.cpp; the plan's in STMonitor.cpp).
@@ -123,13 +123,13 @@ public:
 	TArray<FString> DescribeStation(const AFGTrainStationIdentifier* Station) const;
 	TArray<FString> DescribeTrain(const AFGTrain* Train) const;
 	TArray<FString> DescribeStatus() const;
-	// Loops, suppliers, items and trains of the loop plan ("/st monitor").
+	// Services, suppliers, items and trains of the service plan ("/st monitor").
 	FSTMonitorView MakeMonitorView() const;
 	TArray<FString> DescribeMonitor() const;
 	TArray<FString> DescribeJobs() const;
-	// Which loops Train fits and why not the others.
+	// Which services Train fits and why not the others.
 	TArray<FString> DescribeFit(const AFGTrain* Train) const;
-	// /st patterns: every loop's pattern and its trains.
+	// /st patterns: every service's pattern and its trains.
 	TArray<FString> DescribePatterns() const;
 
 	// Vehicles beside each platform of Station when Train docks there: learned if seen, else predicted. bLearned is set
@@ -142,7 +142,7 @@ public:
 	// True if Train has locomotives that can dock facing both ways.
 	static bool IsPushPull(const AFGTrain* Train);
 	float EstimateStaySeconds(const AFGTrainStationIdentifier* Station) const;
-	// Stops in the order of the shortest round from Anchor through all of them and back (STLoopMath::OrderRound);
+	// Stops in the order of the shortest round from Anchor through all of them and back (STServiceMath::OrderRound);
 	// OutSeconds, if given, gets that round's travel time.
 	TArray<AFGTrainStationIdentifier*> OrderStops(AFGTrainStationIdentifier* Anchor, const TArray<AFGTrainStationIdentifier*>& Stops, bool bPushPull,
 		double* OutSeconds = nullptr) const;
@@ -192,33 +192,33 @@ public:
 	// /st setup format|words: changes mNaming. Returns false with OutMessage on bad input.
 	bool SetNaming(const TArray<FString>& Words, const FString& Cause, FString& OutMessage);
 
-	//~ The loop plan (STLoopPlan.cpp), as last worked out.
-	const TArray<FSTLoop>& GetLoops() const { return mLoops; }
+	//~ The service plan (STServicePlan.cpp), as last worked out.
+	const TArray<FSTService>& GetServices() const { return mServices; }
 	const TArray<FSTSupplier>& GetSuppliers() const { return mSuppliers; }
 	const TArray<FSTDemand>& GetDemands() const { return mDemands; }
-	// The loop Key names, or nullptr.
-	const FSTLoop* FindLoop(const FSTLoopKey& Key) const;
-	FSTLoop* FindLoop(const FSTLoopKey& Key);
-	// The loop Station is a consumer of, or nullptr.
-	const FSTLoop* FindPullLoop(const AFGTrainStationIdentifier* Station) const;
-	// The push loop of Station's Push platforms, or nullptr.
-	const FSTLoop* FindPushLoop(const AFGTrainStationIdentifier* Station) const;
+	// The service Key names, or nullptr.
+	const FSTService* FindService(const FSTLoopKey& Key) const;
+	FSTService* FindService(const FSTLoopKey& Key);
+	// The service Station is a consumer of, or nullptr.
+	const FSTService* FindPullService(const AFGTrainStationIdentifier* Station) const;
+	// The push service of Station's Push platforms, or nullptr.
+	const FSTService* FindPushService(const AFGTrainStationIdentifier* Station) const;
 	// Station's Demand platforms, or nullptr.
 	const FSTDemand* FindDemand(const AFGTrainStationIdentifier* Station) const;
-	// The needs of the loops with trains or a target together: a loop's share of the trains is its need over this.
+	// The needs of the services with trains or a target together: a service's share of the trains is its need over this.
 	double GetTotalNeed() const;
-	// How far Train's consist is from Loop's stations: cars it carries nothing in, plus how many vehicles (locomotives
+	// How far Train's consist is from Service's stations: cars it carries nothing in, plus how many vehicles (locomotives
 	// included) it has more or fewer than the largest of its anchor stations with their platforms holds. 0 is an exact
-	// match; the split gives trains to the loops they match best first.
-	int32 GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) const;
-	// Whether Train's cars line up with Loop's slots (a freight car beside every slot's platform, whatever it holds, a
-	// different car for each) and, for a push loop, serve every consumer on its round (GetPushUnloads, without a
+	// match; the split gives trains to the services they match best first.
+	int32 GetMismatch(const AFGTrain* Train, const FSTService& Service) const;
+	// Whether Train's cars line up with Service's slots (a freight car beside every slot's platform, whatever it holds, a
+	// different car for each) and, for a push service, serve every consumer on its round (GetPushUnloads, without a
 	// conflict); OutCars gets the car beside each slot, OutWhy why not, bOutCarsFit whether the slots' cars line up.
-	bool FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy, bool* bOutCarsFit = nullptr) const;
-	// A push loop's unloads at Consumer for Train's slot cars (Cars, FitsLoop): each slot item the Demand platform
+	bool FitsService(const AFGTrain* Train, const FSTService& Service, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy, bool* bOutCarsFit = nullptr) const;
+	// A push service's unloads at Consumer for Train's slot cars (Cars, FitsService): each slot item the Demand platform
 	// beside the car takes, a full car planned. OutConflict: without Freight Car Control, a car the game would unload
 	// into a platform that doesn't take its item.
-	TArray<FSTCarWork> GetPushUnloads(const AFGTrain* Train, const FSTLoop& Loop, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
+	TArray<FSTCarWork> GetPushUnloads(const AFGTrain* Train, const FSTService& Service, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
 		FString& OutConflict) const;
 
 	//~ Begin AActor
@@ -250,8 +250,8 @@ private:
 	// a machine shared by several of the station's supply platforms counted in equal parts.
 	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// The items a consumer platform the train unloads at runs short of before the train could unload there, leaving its
-	// anchor now (STLoopMath::IsRunningShort): at its anchor what it loads again (its car holds none left), elsewhere what
-	// its car holds. OutWhy says how much each platform holds.
+	// anchor now (STServiceMath::IsRunningShort): at its anchor what it loads again (its car holds none left), elsewhere
+	// what its car holds. OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
 	// The most per second the factory behind the Demand platform Platform takes of Item (its demand's slot); below 0 if
 	// not known.
@@ -260,7 +260,7 @@ private:
 	// tracks or the tracks under Docked (GetBodyTracks), or a train waiting for Station to be free on one line;
 	// Docked and trains waiting at their anchors left out. Null if none.
 	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked);
-	// Holds a loop train that docked at its anchor; CheckAnchorWait lets it go.
+	// Holds a service train that docked at its anchor; CheckAnchorWait lets it go.
 	void BeginAnchorWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
 	// bDockOver: its dock just ended (stand or go now); else the regular look, every ConsumerCheckSeconds.
 	void CheckAnchorWait(FSTTrainState& State, bool bDockOver = false);
@@ -271,7 +271,7 @@ private:
 	void EndAnchorWait(FSTTrainState& State, const FString& Why, bool bDrive);
 	// Docks a train standing at its anchor again where it stands; false (and OutWhy) if it can't.
 	bool DockAgain(FSTTrainState& State, AFGTrainStationIdentifier* Station, FString& OutWhy);
-	//~ One line (Docs/Architecture.md, "One line"): a loop train goes on to a station on one line with the one it
+	//~ One line (Docs/Architecture.md, "One line"): a service train goes on to a station on one line with the one it
 	// leaves only once that station is free.
 	// Whether From and To are on one line for Train: the ways there and back run over the same tracks, so two trains
 	// going opposite ways between them can't pass. Kept per pair for a while.
@@ -288,7 +288,7 @@ private:
 	// Of Stops, the one to go to now: the first free one no train waiting longer wants; null to wait. OutWhy says what
 	// takes the others.
 	AFGTrainStationIdentifier* PickLineStop(const FSTTrainState& State, const TArray<AFGTrainStationIdentifier*>& Stops, FString& OutWhy) const;
-	// A loop train about to drive on from From toward leg Leg: true if it must first wait for a free station (it then
+	// A service train about to drive on from From toward leg Leg: true if it must first wait for a free station (it then
 	// stands with its autopilot off, bLineWait), or go to another station than the leg names.
 	bool BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIdentifier* From, int32 Leg);
 	// Every monitor pass while it waits: it goes to the first free station, its leg made there if that isn't the leg's.
@@ -309,17 +309,17 @@ private:
 	static bool CanReachNow(const AFGTrain* Train, const AFGTrainStationIdentifier* Station);
 	// Manage new trains (setting): new trains without a timetable, once their consist is settled. [5 s]
 	void ManageNewTrains();
-	// Ends State's job at once; the next loop check gives the train its loop again.
+	// Ends State's job at once; the next service check gives the train its service again.
 	void EndJob(FSTTrainState& State, const TCHAR* Why);
 
-	//~ The plan (STLoopPlan.cpp).
-	// Every LoopCheckSeconds: one factory scan, the consumers and suppliers, a new split when its inputs changed, and each
-	// managed train's job made to match.
-	void CheckLoops();
+	//~ The plan (STServicePlan.cpp).
+	// Every ServiceCheckSeconds: one factory scan, the consumers and suppliers, a new split when its inputs changed, and
+	// each managed train's job made to match.
+	void CheckServices();
 	// What the factory behind one station uses or makes at most (one station per check, oldest first).
 	void StepRateScan();
-	// The model: suppliers, demands, flows and loops from the platform settings and the scanned rates.
-	void BuildLoopModel();
+	// The model: suppliers, demands, flows and services from the platform settings and the scanned rates.
+	void BuildServiceModel();
 	// A supplier per station and Supply item, and a demand per station with Demand platforms (biggest first), with their
 	// rates: the scan's, else their machines' recipes.
 	void BuildSupplyAndDemand();
@@ -335,28 +335,28 @@ private:
 	// Each slot's effective priority (Docs/Architecture.md, "Priority"): its own, raised to that of every slot a flow from
 	// its factory's supplier station feeds.
 	void RaisePriorities();
-	// The loops from the flows (a consumer's flows make its loop), with their round trips, needs, supply shares and
+	// The services from the flows (a consumer's flows make its service), with their round trips, needs, supply shares and
 	// problems.
-	void FormLoops();
-	// Splits the trains over the loops by need and gives each train its loop, moving as few as it can.
+	void FormServices();
+	// Splits the trains over the services by need and gives each train its service, moving as few as it can.
 	void AssignTrains();
-	// Puts a train just managed by a player on the nearest loop it fits that has a need, by rail from where it stands; it
-	// stays there for a round trip (settling) and moves no other train (Docs/Architecture.md, "Joining a loop").
-	void JoinNearestLoop(FSTTrainState& State);
+	// Puts a train just managed by a player on the nearest service it fits that has a need, by rail from where it stands;
+	// it stays there for a round trip (settling) and moves no other train (Docs/Architecture.md, "Joining a service").
+	void JoinNearestService(FSTTrainState& State);
 
 	//~ Jobs (STJobs.cpp).
-	// Gives State's train the job its loop calls for: its loop, or first what switching patterns needs. After is
-	// the kind of job it just finished (Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
-	// Sink it starts its loop with what is left.
+	// Gives State's train the job its service calls for: its service, or first what switching patterns needs. After is
+	// the kind of job it just finished (ESTJobKind::Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
+	// Sink it starts its service with what is left.
 	void UpdateTrainJob(FSTTrainState& State, ESTJobKind After = ESTJobKind::Loop);
-	// State's job on Loop: its slots' cars, the supplier each car loads at, and the stops. False with OutWhy if no stop
+	// State's job on Service: its slots' cars, the supplier each car loads at, and the stops. False with OutWhy if no stop
 	// could be made.
-	bool MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, FSTJob& OutJob, FString& OutWhy) const;
-	// What State's train holds that its new loop doesn't carry in that car: false if nothing.
-	bool HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const;
+	bool MakeServiceJob(const FSTTrainState& State, const FSTService& Service, FSTJob& OutJob, FString& OutWhy) const;
+	// What State's train holds that its new service doesn't carry in that car: false if nothing.
+	bool HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Service) const;
 	// Unloads (once) what State's train holds at Station's unloading platforms of the right items (Deliver), or at its
-	// Sink platforms (Sink), except what Keep (its loop) carries in that car. False if no car of it stands beside such a
-	// platform holding such cargo.
+	// Sink platforms (Sink), except what Keep (its service) carries in that car. False if no car of it stands beside such
+	// a platform holding such cargo.
 	bool MakeUnloadJob(const FSTTrainState& State, AFGTrainStationIdentifier* Station, ESTJobKind Kind, const FSTJob& Keep, FSTJob& OutJob) const;
 	// The nearest station with a Sink platform State's cargo can go to, or null.
 	// The nearest station with Sink platforms that take some of State's cargo Keep doesn't carry and that no other train
@@ -373,25 +373,25 @@ private:
 	void FinishJob(FSTTrainState& State);
 	// Switches the train's autopilot off where it stands, with Why kept for readouts.
 	void Park(FSTTrainState& State, const TCHAR* Why);
-	// A train without a loop: parked if docked (or with nowhere to drive), else it drives on and is parked when it next
+	// A train without a service: parked if docked (or with nowhere to drive), else it drives on and is parked when it next
 	// docks, so it never stands out on the line.
 	void StopAtStation(FSTTrainState& State, const TCHAR* Why);
 
 	//~ Depot signals (Docs/Architecture.md, "Depot signals"): trains a consumer's use doesn't need now wait there.
-	// Measures each demand's Use, sets each loop's Use and Wanted; wakes depot trains of loops that need them back.
+	// Measures each demand's Use, sets each service's Use and Wanted; wakes depot trains of services that need them back.
 	void UpdateUse();
 	// Its loads done, before its first delivery: a train its consumers' use doesn't need now parks full. Full, it drives
 	// to a free depot signal; not yet full, it goes round its loads again (skipping its deliveries) while a depot signal
 	// is free for it, unless it just left them. True if its plan changed.
 	bool ParkIfSpare(FSTTrainState& State);
-	// Whether every car its loop loads is full.
-	bool IsLoopFull(const FSTTrainState& State) const;
+	// Whether every car its service loads is full.
+	bool IsServiceFull(const FSTTrainState& State) const;
 	// Sends State's train to the nearest free depot signal whose passing siding fits it. False if there is none or no
 	// way to one. bCheckOnly: only whether a free one fits it.
 	bool SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, bool bCheckOnly = false);
-	// Back to its loop from a depot signal.
+	// Back to its service from a depot signal.
 	void WakeFromDepot(FSTTrainState& State, const TCHAR* Why);
-	// A depot train's drive: parked once it stands at its spot; a drive that ends elsewhere puts it back on its loop.
+	// A depot train's drive: parked once it stands at its spot; a drive that ends elsewhere puts it back on its service.
 	void CheckDepotDrive(FSTTrainState& State);
 	struct FDepotTrip
 	{
@@ -417,7 +417,7 @@ private:
 	TMap<TWeakObjectPtr<AFGTrain>, FDepotTrip> mDepotTrips;
 	// Depot signals no way was found to for a train, and until when (Now()) they aren't offered to it again.
 	TMap<TPair<const AFGTrain*, const class ASTBuildableDepotSignal*>, double> mDepotNoWay;
-	// Each demand station's averaged use, kept across loop models, and when it was last sampled. [Now()]
+	// Each demand station's averaged use, kept across service models, and when it was last sampled. [Now()]
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, double> mUse;
 	double mUseSampledAt = -1.0;
 	FTimerHandle mUnlockTimer;
@@ -433,9 +433,9 @@ private:
 	void OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Station);
 	void OnUndocked(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay);
 	// The stop at Station is over after Stay seconds: what moved is counted and the job moves on to its next leg (a
-	// loop starts again, other jobs end).
+	// service starts again, other jobs end).
 	void FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay);
-	// A loop train that just left From: passes each stop ahead before its anchor with nothing to do, where every car
+	// A service train that just left From: passes each stop ahead before its anchor with nothing to do, where every car
 	// loading already holds enough to fill its consumer platform on arrival and no car unloading holds any of its item
 	// (Docs/Architecture.md, "Skipping a stop").
 	void SkipIdleStops(FSTTrainState& State, const AFGTrainStationIdentifier* From);
@@ -455,7 +455,7 @@ private:
 	void StepTravel();
 	void ReadSettings();
 
-	// Shows the loop in the train's name (setting) or puts the original back.
+	// Shows the service in the train's name (setting) or puts the original back.
 	void UpdateTrainName(FSTTrainState& State);
 
 	// Returns true if Train may serve Station (same rail network).
@@ -463,7 +463,7 @@ private:
 
 	// Items carried by Train's freight cars, by item class.
 	static TMap<UClass*, int32> GetCargo(const AFGTrain* Train);
-	// What a managed train does, for readouts: its loop, its migration step, or why it has none.
+	// What a managed train does, for readouts: its service, its migration step, or why it has none.
 	FString DescribeWork(const FSTTrainState& State) const;
 	// Once a minute: every managed train in one category (FLEET line).
 	void LogFleet();
@@ -501,7 +501,7 @@ private:
 	UPROPERTY(SaveGame)
 	double mClockAtSave = 0.0;
 
-	// 1 once jobs from before 0.50.0 (trips of the old dispatcher) were dropped for loops; 2 once station priorities
+	// 1 once jobs from before 0.50.0 (trips of the old dispatcher) were dropped for services; 2 once station priorities
 	// (before 0.81.0) were copied to their Demand platforms.
 	UPROPERTY(SaveGame)
 	int32 mLoopsVersion = 0;
@@ -518,17 +518,17 @@ private:
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, FStationRates> mStationRates;
 	// Stations whose platform settings changed: scanned again first.
 	TSet<TWeakObjectPtr<AFGTrainStationIdentifier>> mRatesDirty;
-	// The loop plan.
+	// The service plan.
 	TArray<FSTSupplier> mSuppliers;
 	TArray<FSTDemand> mDemands;
 	TArray<FSTFlow> mFlows;
-	TArray<FSTLoop> mLoops;
-	// The split's inputs when the trains were last assigned (loops, sources, priorities, trains): a new split only when it
-	// changes (Docs/Architecture.md, "Rebalancing").
+	TArray<FSTService> mServices;
+	// The split's inputs when the trains were last assigned (services, sources, priorities, trains): a new split only when
+	// it changes (Docs/Architecture.md, "Rebalancing").
 	FString mSplitInputs;
-	// Each loop's rate (times its run level and supply share) at the last split, by FSTLoop::GetId.
+	// Each service's rate (times its run level and supply share) at the last split, by FSTService::GetId.
 	TMap<FString, double> mSplitRates;
-	FTimerHandle mLoopTimer;
+	FTimerHandle mServiceTimer;
 	// When the consumers and suppliers were last worked out. [Now() s]
 	double mModelAt = -1.0e9;
 	// Trains with no state yet: vehicles when first seen and since when (Now()).
@@ -558,7 +558,7 @@ private:
 	FSTTravel* mTravel = nullptr;
 	// When the monitor report was last logged. [game s]
 	double mLastMonitorLog = 0.0;
-	// Auto Trains travel-time questions left this loop check (each is a search over the whole network).
+	// Auto Trains travel-time questions left this service check (each is a search over the whole network).
 	mutable int32 mAtTravelCallsLeft = 0;
 	// Auto Trains' travel times between stations, and when they were asked. [s]
 	mutable TMap<TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<AFGTrainStationIdentifier>>, TPair<float, double>> mAtTravel;
@@ -575,7 +575,7 @@ private:
 	TMap<TWeakObjectPtr<AFGBuildableRailroadStation>, double> mStaleDockLocks;
 	// Whether the first check (the state as loaded) has been logged.
 	bool bDockLocksLogged = false;
-	// The loop plan is worked out again at the next check (a train or platform changed).
+	// The service plan is worked out again at the next check (a train or platform changed).
 	bool bCheckSoon = false;
 
 public:

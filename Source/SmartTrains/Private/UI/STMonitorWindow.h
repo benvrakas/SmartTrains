@@ -13,11 +13,11 @@ class UVerticalBox;
 struct FSTMonitorRow;
 struct FSTMonitorView;
 
-// The loop plan's monitor opened by "/st monitor": tiles on top, then tabs: Overview (the network's health, its biggest
-// bottlenecks, what needs a look, unused output), Network (every item made and used on the rail network, biggest
-// bottleneck first), Consumers (each consumer's pattern, trains against its share, rate, round trip, what it can get),
-// Suppliers (what each makes and loops take) and Trains (state and loop). Network, Consumers and Suppliers have a sort
-// bar. Rows open their details on a click of their toggle. A popup on the viewport, refreshed
+// The service plan's monitor opened by "/st monitor": tiles on top, then tabs: Overview (the network's health, its
+// biggest bottlenecks, what needs a look, unused output), Network (every item made and used on the rail network,
+// biggest bottleneck first), Consumers (each consumer's pattern, trains against its share, rate, round trip, what it
+// can get), Suppliers (what each makes and services take) and Trains (state and service). Network, Consumers and
+// Suppliers have a sort bar. Rows open their details on a click of their toggle. A popup on the viewport, refreshed
 // every second; Close or Escape closes it.
 UCLASS()
 class USTMonitorWindow : public USTPanel

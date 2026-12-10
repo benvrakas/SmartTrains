@@ -9,7 +9,7 @@ Replace the [bracketed] placeholder before publishing.
 
 # SHORT DESCRIPTION
 
-Every consumer station gets looping trains that carry its car pattern, shared out by how much each one needs.
+Every consumer station gets trains that carry its car pattern round its suppliers, shared out by how much each one needs.
 
 # FULL DESCRIPTION
 

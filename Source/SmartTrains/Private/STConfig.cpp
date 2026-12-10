@@ -35,13 +35,13 @@ namespace
 	{
 		static const TArray<FBoolSetting> Settings = {
 			{TEXT("ObserveOnly"), &FSTSettings::bObserveOnly, LOCTEXT("ObserveOnly", "Observe only"),
-				LOCTEXT("ObserveOnlyTip", "SmartTrains works out each managed train's loop and writes it to the log (and /st jobs), but never changes a train's timetable or autopilot. Use it to check what it would do before letting it drive.")},
+				LOCTEXT("ObserveOnlyTip", "SmartTrains works out each managed train's service and writes it to the log (and /st jobs), but never changes a train's timetable or autopilot. Use it to check what it would do before letting it drive.")},
 			{TEXT("BetaTools"), &FSTSettings::bBetaTools, LOCTEXT("BetaTools", "Beta testing tools"),
 				LOCTEXT("BetaToolsTip", "Enables /st testcopy (saves the world as a separate session to test in) and /st backup (a timestamped save of this session).")},
 			{TEXT("DetailedLog"), &FSTSettings::bDetailedLog, LOCTEXT("DetailedLog", "Detailed log"),
-				LOCTEXT("DetailedLogTip", "Writes much more to FactoryGame.log: every loop plan, connection traces and dock maps. Turn it on to report a problem.")},
+				LOCTEXT("DetailedLogTip", "Writes much more to FactoryGame.log: every service plan, connection traces and dock maps. Turn it on to report a problem.")},
 			{TEXT("JobNames"), &FSTSettings::bJobNames, LOCTEXT("JobNames", "Show jobs in train names"),
-				LOCTEXT("JobNamesTip", "Renames each managed train to show its loop, e.g. \"ST: Iron Plate -> Steel Mill\". The original name comes back when this is turned off or the train is no longer managed.")},
+				LOCTEXT("JobNamesTip", "Renames each managed train to show its service, e.g. \"ST: Iron Plate -> Steel Mill\". The original name comes back when this is turned off or the train is no longer managed.")},
 			{TEXT("ManageNewTrains"), &FSTSettings::bManageNewTrains, LOCTEXT("ManageNewTrains", "Manage new trains"),
 				LOCTEXT("ManageNewTrainsTip", "A new train with freight cars and no timetable is managed by SmartTrains 30 seconds after its cars last changed. A train with a timetable of its own, kept vanilla, or switched off in its locomotive menu is left alone.")},
 			{TEXT("AdminsOnly"), &FSTSettings::bAdminsOnly, LOCTEXT("AdminsOnly", "Only admins change SmartTrains"),
@@ -56,13 +56,13 @@ namespace
 	{
 		static const TArray<FNumberSetting> Settings = {
 			{TEXT("SinkAfterMinutes"), &FSTSettings::SinkAfterMinutes, 0.f, 240.f, LOCTEXT("SinkAfter", "Send leftovers to a Sink after (minutes)"),
-				LOCTEXT("SinkAfterTip", "A train switching to another station's loop first unloads cargo its new loop doesn't carry at stations that use it. Only after this many minutes (or when no station takes it) does it take what is left to a Sink, one train per Sink at a time, 0 to 240.")},
+				LOCTEXT("SinkAfterTip", "A train switching to another station's service first unloads cargo its new service doesn't carry at stations that use it. Only after this many minutes (or when no station takes it) does it take what is left to a Sink, one train per Sink at a time, 0 to 240.")},
 			{TEXT("ResplitPercent"), &FSTSettings::ResplitPercent, 1.f, 100.f, LOCTEXT("Resplit", "Share trains out again after a rate change of (%)"),
 				LOCTEXT("ResplitTip", "Trains are shared out over the factories again only when a factory's rate, or what its suppliers can give of it, changes by more than this since the last time (or when stations, patterns, priorities or trains change), 1 to 100. Moving a train costs at least a round, so small changes move none.")},
 			{TEXT("UseAverageMinutes"), &FSTSettings::UseAverageMinutes, 1.f, 60.f, LOCTEXT("UseAverage", "Spare trains: average a factory's use over (minutes)"),
 				LOCTEXT("UseAverageTip", "How long a factory has to run below its most before its spare trains park at Depot Signals (and how quickly they come back), 1 to 60 minutes. Shorter reacts faster; longer ignores short stalls.")},
 			{TEXT("AverageSpeedKmh"), &FSTSettings::AverageSpeedKmh, 20.f, 300.f, LOCTEXT("Speed", "Speed estimate (km/h)"),
-				LOCTEXT("SpeedTip", "Average speed used to estimate travel times between stations (for each loop's round trip) until a trip between them has been timed, 20 to 300 km/h.")},
+				LOCTEXT("SpeedTip", "Average speed used to estimate travel times between stations (for each service's round trip) until a trip between them has been timed, 20 to 300 km/h.")},
 			{TEXT("DefaultStaySeconds"), &FSTSettings::DefaultStaySeconds, 0.f, 600.f, LOCTEXT("Stay", "Station stay estimate (seconds)"),
 				LOCTEXT("StayTip", "How long a stop is expected to take until stays at that station have been timed, 0 to 600 seconds.")},
 			{TEXT("ScanDepth"), &FSTSettings::ScanDepth, 1000.f, 500000.f, LOCTEXT("ScanDepth", "Factory scan depth (buildings and belts)"),

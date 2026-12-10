@@ -1,4 +1,4 @@
-#include "STLoopMath.h"
+#include "STServiceMath.h"
 
 namespace
 {
@@ -28,7 +28,7 @@ namespace
 	}
 }
 
-TArray<int32> STLoopMath::SplitByPriority(const TArray<double>& Needs, const TArray<uint8>& Tiers, const TArray<int32>& Caps, int32 Trains)
+TArray<int32> STServiceMath::SplitByPriority(const TArray<double>& Needs, const TArray<uint8>& Tiers, const TArray<int32>& Caps, int32 Trains)
 {
 	TArray<int32> Out;
 	Out.Init(0, Needs.Num());
@@ -112,7 +112,7 @@ TArray<int32> STLoopMath::SplitByPriority(const TArray<double>& Needs, const TAr
 	return Out;
 }
 
-TArray<int32> STLoopMath::Split(const TArray<double>& Weights, int32 Trains)
+TArray<int32> STServiceMath::Split(const TArray<double>& Weights, int32 Trains)
 {
 	TArray<int32> Out;
 	Out.Init(0, Weights.Num());
@@ -181,7 +181,7 @@ TArray<int32> STLoopMath::Split(const TArray<double>& Weights, int32 Trains)
 	return Out;
 }
 
-TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
+TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 {
 	TArray<double> Taken;
 	Taken.Init(0.0, Offers.Num());
@@ -225,7 +225,7 @@ TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
 	return Taken;
 }
 
-STLoopMath::EAnchorExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
+STServiceMath::EAnchorExit STServiceMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
 	int64 ShortPlanned, double Share)
 {
 	if (bNeeded)
@@ -243,7 +243,7 @@ STLoopMath::EAnchorExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsu
 	return Planned <= 0 || Have >= Planned * Share ? EAnchorExit::Round : EAnchorExit::Stay;
 }
 
-STLoopMath::EAnchorExit STLoopMath::DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull,
+STServiceMath::EAnchorExit STServiceMath::DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull,
 	int64 Taken, int64 Full, double Share)
 {
 	if (bNeeded)
@@ -261,12 +261,12 @@ STLoopMath::EAnchorExit STLoopMath::DecideSupplierExit(bool bNeeded, bool bShort
 	return Full <= 0 || Taken >= Full * Share ? EAnchorExit::Round : EAnchorExit::Stay;
 }
 
-bool STLoopMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)
+bool STServiceMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)
 {
 	return OnPlatform <= 0.0 || (PerSecond > 0.0 && OnPlatform < PerSecond * FMath::Max(0.0, Seconds));
 }
 
-double STLoopMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order)
+double STServiceMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order)
 {
 	auto Leg = [&Seconds](int32 From, int32 To)
 	{
@@ -283,7 +283,7 @@ double STLoopMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TAr
 	return Total + Leg(At, 0);
 }
 
-TArray<int32> STLoopMath::OrderRound(const TArray<TArray<double>>& Seconds)
+TArray<int32> STServiceMath::OrderRound(const TArray<TArray<double>>& Seconds)
 {
 	const int32 Pickups = Seconds.Num() - 1;
 	TArray<int32> Order;
@@ -330,7 +330,7 @@ TArray<int32> STLoopMath::OrderRound(const TArray<TArray<double>>& Seconds)
 	return Greedy;
 }
 
-bool STLoopMath::IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds)
+bool STServiceMath::IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds)
 {
 	if (PlatformCapacity <= 0.0 || Held <= 0.0)
 	{
@@ -341,7 +341,7 @@ bool STLoopMath::IsPickupCovered(double Held, double PlatformCapacity, double Pl
 	return Held >= Need;
 }
 
-bool STLoopMath::IsOneLine(const TArray<const void*>& There, const TArray<const void*>& Back, const TSet<const void*>& Own)
+bool STServiceMath::IsOneLine(const TArray<const void*>& There, const TArray<const void*>& Back, const TSet<const void*>& Own)
 {
 	TSet<const void*> A;
 	TSet<const void*> B;
@@ -373,7 +373,7 @@ bool STLoopMath::IsOneLine(const TArray<const void*>& There, const TArray<const 
 	return true;
 }
 
-int32 STLoopMath::PickFreeStop(const TArray<bool>& Free, const TArray<bool>& WantedEarlier)
+int32 STServiceMath::PickFreeStop(const TArray<bool>& Free, const TArray<bool>& WantedEarlier)
 {
 	for (int32 Index = 0; Index < Free.Num(); ++Index)
 	{
@@ -385,7 +385,7 @@ int32 STLoopMath::PickFreeStop(const TArray<bool>& Free, const TArray<bool>& Wan
 	return INDEX_NONE;
 }
 
-TArray<int32> STLoopMath::RaiseLevels(TArray<uint8>& Levels, const TArray<FFeed>& Feeds)
+TArray<int32> STServiceMath::RaiseLevels(TArray<uint8>& Levels, const TArray<FFeed>& Feeds)
 {
 	TArray<int32> RaisedBy;
 	RaisedBy.Init(INDEX_NONE, Levels.Num());

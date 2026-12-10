@@ -292,7 +292,7 @@ void USTMonitorWindow::Refresh(USTRemoteCallObject* RCO)
 	}
 	mShown = MoveTemp(Shown);
 	mShownTab = sTab;
-	mWindowText->SetText(LOCTEXT("MonitorWindow", "The loop plan as last worked out, updated every few seconds"));
+	mWindowText->SetText(LOCTEXT("MonitorWindow", "The service plan as last worked out, updated every few seconds"));
 	UpdateTabs(View);
 	ShowTiles(View);
 	ShowTab(View);
@@ -658,7 +658,7 @@ void USTMonitorWindow::ShowOverview(const FSTMonitorView& View)
 			: LOCTEXT("NoItemsYet", "No items on the rail network yet."), STStyle::Good);
 	}
 
-	// What needs a look: unserved consumers and trains without a loop.
+	// What needs a look: unserved consumers and trains without a service.
 	AddHeading(LOCTEXT("NeedsALook", "What needs a look"));
 	Shown = 0;
 	for (const TArray<FSTMonitorRow>* Rows : {&View.Consumers, &View.Trains})
@@ -678,7 +678,7 @@ void USTMonitorWindow::ShowOverview(const FSTMonitorView& View)
 	}
 	if (Shown == 0)
 	{
-		AddNote(View.Consumers.Num() > 0 ? LOCTEXT("AllServed", "Every consumer has trains on its loop.")
+		AddNote(View.Consumers.Num() > 0 ? LOCTEXT("AllServed", "Every consumer has trains on its service.")
 			: LOCTEXT("NoConsumersYet", "No consumers yet. Give a station's unloading platforms the Demand role in their menus, or use /st migrate."), STStyle::Good);
 	}
 
@@ -744,7 +744,7 @@ void USTMonitorWindow::ShowConsumers(const FSTMonitorView& View)
 			Pattern->AddChildToHorizontalBox(MakeItemIcon(Item, 24.f))->SetPadding(FMargin(0.f, 0.f, 3.f, 0.f));
 		}
 		AddCell(Line, Pattern, 150.f);
-		// Trains against its share: a pip per train, filled for those on the loop, hollow for the share it lacks.
+		// Trains against its share: a pip per train, filled for those on the service, hollow for the share it lacks.
 		UVerticalBox* Trains = MakeVBox(nullptr);
 		UHorizontalBox* Pips = MakeHBox(Trains);
 		const int32 Count = FMath::Min(FMath::Max(Row.Trains, Row.Target), 10);
@@ -797,7 +797,7 @@ void USTMonitorWindow::ShowSuppliers(const FSTMonitorView& View)
 
 void USTMonitorWindow::ShowTrains(const FSTMonitorView& View)
 {
-	AddHeader({{LOCTEXT("ColTrain", "Train"), 0.f}, {LOCTEXT("ColState", "State"), 150.f}, {LOCTEXT("ColLoop", "Its loop"), 260.f}, {FText::GetEmpty(), 64.f}});
+	AddHeader({{LOCTEXT("ColTrain", "Train"), 0.f}, {LOCTEXT("ColState", "State"), 150.f}, {LOCTEXT("ColService", "Its service"), 260.f}, {FText::GetEmpty(), 64.f}});
 	for (const FSTMonitorRow& Row : View.Trains)
 	{
 		UHorizontalBox* Line = AddRowCard(Row.Severity, USTRemoteCallObject::MonitorKey(TEXT('t'), Row.Title), Row.bHasDetails);

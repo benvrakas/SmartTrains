@@ -42,10 +42,10 @@ FText USTTrainDisplay::StateText(uint8 State)
 {
 	switch (State)
 	{
-	case 1: return LOCTEXT("StateLoop", "On its loop");
+	case 1: return LOCTEXT("StateService", "On its service");
 	case 2: return LOCTEXT("StateSwitching", "Switching patterns");
 	case 3: return LOCTEXT("StateHeld", "Held");
-	case 4: return LOCTEXT("StateNoLoop", "No loop");
+	case 4: return LOCTEXT("StateNoService", "No service");
 	case 5: return LOCTEXT("StateDepot", "At a depot");
 	case 6: return LOCTEXT("StateWaiting", "Waiting");
 	default: return LOCTEXT("StateOff", "Not managed");
@@ -80,7 +80,7 @@ void USTTrainDisplay::BuildTrainContent(UVerticalBox* Root)
 	mCars->SetInnerSlotPadding(FVector2D(4.f, 4.f));
 	mTrainSection->AddChildToVerticalBox(mCars);
 
-	MakeLabel(mTrainSection, LOCTEXT("LoopLabel", "Loop"));
+	MakeLabel(mTrainSection, LOCTEXT("ServiceLabel", "Service"));
 	mStops = MakeVBox(mTrainSection);
 
 	UHorizontalBox* Stats = MakeHBox(mTrainSection, FMargin(0.f, 8.f, 0.f, 0.f));

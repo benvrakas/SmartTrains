@@ -2,8 +2,8 @@
 
 #include "CoreMinimal.h"
 
-// The arithmetic of the loop plan (Docs/Architecture.md, "Loops"), apart from the game so the tests can reach it.
-namespace STLoopMath
+// The arithmetic of the service plan (Docs/Architecture.md, "Services"), apart from the game so the tests can reach it.
+namespace STServiceMath
 {
 	// Whole trains per weight in proportion to the weights, by largest remainder. With at least as many trains as
 	// positive weights, every positive weight gets at least one; with fewer, the largest weights get one each. Weights
@@ -31,7 +31,7 @@ namespace STLoopMath
 	// anyway. Returns the amount taken from each offer, in Offers' order, and lowers their Spare.
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
 
-	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a loop train standing at its anchor goes
+	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a service train standing at its anchor goes
 	// now. Stay; Needed: another train needs the station; Short: a consumer runs short of what its round brings; Round:
 	// its round has enough to do.
 	enum class EAnchorExit : uint8
@@ -41,13 +41,13 @@ namespace STLoopMath
 		Short,
 		Round,
 	};
-	// A pull loop's consumer. Another train needing the station sends it at once. The consumer running short of an item
+	// A pull service's consumer. Another train needing the station sends it at once. The consumer running short of an item
 	// the train has none left of (bShort) sends it once its suppliers hold Share of a full load of those items
 	// (ShortPlanned) for it (ShortHave). Otherwise it stays while the consumer has room for what it brought, then goes
 	// once its suppliers hold Share of a full load (Planned) for it (Have).
 	EAnchorExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave, int64 ShortPlanned,
 		double Share);
-	// A push loop's supplier. Another train needing the station sends it at once. A consumer on its round running short
+	// A push service's supplier. Another train needing the station sends it at once. A consumer on its round running short
 	// of items it carries (bShort) sends it once it holds Share of a full load of those items (ShortHeld of ShortFull).
 	// Otherwise it stays while the supplier has stock for its room and until it is full (bFull), then goes once its
 	// consumers will take Share of a full load (Full) of what it holds (Taken).
@@ -58,10 +58,10 @@ namespace STLoopMath
 	// takes at most PerSecond from it (below 0: not known). An empty platform always runs short.
 	bool IsRunningShort(double OnPlatform, double PerSecond, double Seconds);
 
-	// The order of a loop's pickups (Docs/Architecture.md, "A train's loop"). Seconds[From][To] is the travel time between
-	// two of its stations, index 0 the consumer and 1 to N the pickups; below 0 means no known way. Returns the pickups
-	// (1 to N) in the order of the shortest round from the consumer through all of them and back: every order up to
-	// ExactPickups pickups, else each next the nearest. A leg with no known way counts as NoWaySeconds.
+	// The order of a service's pickups (Docs/Architecture.md, "A train's service"). Seconds[From][To] is the travel time
+	// between two of its stations, index 0 the consumer and 1 to N the pickups; below 0 means no known way. Returns the
+	// pickups (1 to N) in the order of the shortest round from the consumer through all of them and back: every order up
+	// to ExactPickups pickups, else each next the nearest. A leg with no known way counts as NoWaySeconds.
 	constexpr int32 ExactPickups = 8;
 	constexpr double NoWaySeconds = 1.0e7;
 	TArray<int32> OrderRound(const TArray<TArray<double>>& Seconds);

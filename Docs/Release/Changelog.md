@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.85.0 (beta)
+
+- **Loops are called services again.** The menus, the monitor, chat replies, the log and the docs say service where
+  they said loop. Log lines read `SERVICE <train>: ...` and `SERVICES model: ...` instead of `LOOP` and `LOOPS`.
+  Saves load either way, and nothing else changes.
+
 ## 0.84.0 (beta)
 
 - **A factory's product is its main product.** On a plutonium line whose blenders make non-fissile uranium and water,

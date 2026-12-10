@@ -15,7 +15,7 @@ class UWidget;
 class UWrapBox;
 
 // What the locomotive panel and the ride HUD both show of a managed train: its state, its pattern as car tiles with
-// fill bars, its loop's stops and its consumer's numbers (Docs/Architecture.md, "UI").
+// fill bars, its service's stops and its consumer's numbers (Docs/Architecture.md, "UI").
 UCLASS(Abstract)
 class USTTrainDisplay : public USTPanel
 {
@@ -78,7 +78,7 @@ private:
 };
 
 // SmartTrains section in the Timetable column of the vanilla locomotive menu (Widget_Locomotive_Menu), under the
-// stop list: the managed switch, the train's state, pattern, loop and numbers, and Hold / Resume. While the train is
+// stop list: the managed switch, the train's state, pattern, service and numbers, and Hold / Resume. While the train is
 // managed, the vanilla "Edit timetable" button is switched off, so the timetable shows read-only.
 UCLASS()
 class USTTrainPanel : public USTTrainDisplay

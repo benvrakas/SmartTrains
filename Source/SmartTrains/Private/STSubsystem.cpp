@@ -48,11 +48,11 @@ namespace
 	constexpr int32 TripRecentCount = 8;
 	// A self-driving error is logged once it has lasted this long; shorter ones are the game re-routing. [s]
 	constexpr double SelfDrivingErrorLogSeconds = 5.0;
-	// A loop train standing this slowly in the station it left counts as about to leave it (Docs/Architecture.md,
+	// A service train standing this slowly in the station it left counts as about to leave it (Docs/Architecture.md,
 	// "One line"). [cm/s]
 	constexpr float LineStandSpeed = 50.f;
-	// How often the loops are checked (CheckLoops). [s]
-	constexpr float LoopCheckSeconds = 5.f;
+	// How often the services are checked (CheckServices). [s]
+	constexpr float ServiceCheckSeconds = 5.f;
 }
 
 ASTSubsystem* ASTSubsystem::Get(const UObject* WorldContext)
@@ -75,7 +75,7 @@ void ASTSubsystem::BeginPlay()
 	Timers.SetTimer(mDockLockTimer, this, &ASTSubsystem::CheckDockLocks, 0.25f, true, 0.01f);
 	Timers.SetTimer(mNewTrainTimer, this, &ASTSubsystem::ManageNewTrains, 5.f, true, 10.f);
 	Timers.SetTimer(mTravelTimer, this, &ASTSubsystem::StepTravel, 0.5f, true, 2.f);
-	Timers.SetTimer(mLoopTimer, this, &ASTSubsystem::CheckLoops, LoopCheckSeconds, true, 5.f);
+	Timers.SetTimer(mServiceTimer, this, &ASTSubsystem::CheckServices, ServiceCheckSeconds, true, 5.f);
 	Timers.SetTimer(mUnlockTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { STDepots::KeepUnlocked(GetWorld()); }), 5.f, true, 5.f);
 	int32 Managed = 0;
 	for (const FSTTrainState& State : mTrains)
@@ -154,7 +154,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 	}
 	if (mLoopsVersion < 1)
 	{
-		// Jobs from before 0.50.0 are trips of the old dispatcher: dropped; the loop plan gives every train its loop.
+		// Jobs from before 0.50.0 are trips of the old dispatcher: dropped; the service plan gives every train its service.
 		int32 Dropped = 0;
 		for (FSTTrainState& State : mTrains)
 		{
@@ -170,7 +170,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 				State.Phase = ESTTrainPhase::Idle;
 			}
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its loop"), Dropped);
+		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its service"), Dropped);
 	}
 	if (mLoopsVersion < 2)
 	{
@@ -188,7 +188,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
 	}
-	// Saves from before 0.80.0 name a train's loop and its loop job by the consumer station only.
+	// Saves from before 0.80.0 name a train's service and its service job by the consumer station only.
 	for (FSTTrainState& State : mTrains)
 	{
 		if (State.Loop.IsEmpty() && State.LoopConsumer)
@@ -505,7 +505,7 @@ bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString
 		}
 		if (bJoinNearest)
 		{
-			JoinNearestLoop(State);
+			JoinNearestService(State);
 		}
 		bCheckSoon = true;
 		return true;
@@ -783,13 +783,14 @@ void ASTSubsystem::MonitorTrains()
 				Error != 0 && State.bHasJob ? *FString::Printf(TEXT(" for %.0f s (job %d, stop %d)"), Time - State.SelfDrivingErrorSince, State.Job.Id, State.Job.Leg + 1) : TEXT(""));
 			State.LastSelfDrivingError = Error;
 		}
-		// A player in the driver's seat, logged when it changes: driving by hand takes it off its loop until autopilot is on.
+		// A player in the driver's seat, logged when it changes: driving by hand takes it off its service until autopilot
+		// is on.
 		const uint8 Aboard = !Train->IsPlayerDriven() ? 0 : (Train->IsSelfDrivingEnabled() ? 1 : 2);
 		if (Aboard != State.PlayerAboard)
 		{
 			UE_LOG(LogSmartTrains, Log, TEXT("PLAYER %s: %s"), *STLayout::Name(Train), Aboard == 0 ? TEXT("no player driving it now")
-				: (Aboard == 1 ? TEXT("a player is in the driver's seat with autopilot on; it keeps its loop")
-				: TEXT("a player drives it by hand (autopilot off); its loop waits until autopilot is on")));
+				: (Aboard == 1 ? TEXT("a player is in the driver's seat with autopilot on; it keeps its service")
+				: TEXT("a player drives it by hand (autopilot off); its service waits until autopilot is on")));
 			State.PlayerAboard = Aboard;
 			bCheckSoon = true;
 		}
@@ -811,7 +812,7 @@ void ASTSubsystem::MonitorTrains()
 		}
 		if (State.Phase == ESTTrainPhase::Parked && Train->IsSelfDrivingEnabled() && !bDocked && !State.bHasJob)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("%s: autopilot switched on while it stood without a loop; it is checked again"), *STLayout::Name(Train));
+			UE_LOG(LogSmartTrains, Log, TEXT("%s: autopilot switched on while it stood without a service; it is checked again"), *STLayout::Name(Train));
 			State.Phase = ESTTrainPhase::Idle;
 			bCheckSoon = true;
 		}
@@ -1107,15 +1108,15 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	if (!State.bHasJob || State.Job.Legs.Num() == 0)
 	{
 		UE_LOG(LogSmartTrains, Log, TEXT("%s docked at %s (%s, no job)"), *STLayout::Name(Train), *STLayout::Name(Station), STNames::Phase(State.Phase));
-		// Without a loop it stops here, in a station rather than out on the line.
+		// Without a service it stops here, in a station rather than out on the line.
 		if (State.bStopAtStation && !State.bHeld)
 		{
 			State.bStopAtStation = false;
-			Park(State, State.IdleReason.IsEmpty() ? TEXT("no loop") : *State.IdleReason);
+			Park(State, State.IdleReason.IsEmpty() ? TEXT("no service") : *State.IdleReason);
 		}
 		return;
 	}
-	// The stop it docked at: its current leg, else the next one of the job with that station (a loop counts round).
+	// The stop it docked at: its current leg, else the next one of the job with that station (a service counts round).
 	const int32 Count = State.Job.Legs.Num();
 	int32 Found = INDEX_NONE;
 	for (int32 Offset = 0; Offset < Count && Found == INDEX_NONE; ++Offset)
@@ -1170,7 +1171,7 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
 		bCheckSoon = true;
 	}
-	// At its loop's anchor SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the anchor").
+	// At its service's anchor SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the anchor").
 	BeginAnchorWait(State, Station);
 }
 
@@ -1211,8 +1212,8 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	{
 		AddHistory(Station, Line);
 	}
-	// Its loop's last delivery of the round: whether its consumers took everything the train brought (AssignTrains moves a
-	// train they didn't).
+	// Its service's last delivery of the round: whether its consumers took everything the train brought (AssignTrains
+	// moves a train they didn't).
 	const int32 LastUnload = State.Job.Legs.FindLastByPredicate([](const FSTJobLeg& Each)
 	{
 		return Each.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad; });
@@ -1225,7 +1226,7 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	State.Job.LegStartedAt = Now();
 	if (State.Job.Leg >= State.Job.Legs.Num())
 	{
-		// Other jobs end here; a loop starts its next round (its timetable repeats by itself).
+		// Other jobs end here; a service starts its next round (its timetable repeats by itself).
 		if (State.Job.Kind != ESTJobKind::Loop)
 		{
 			FinishJob(State);
@@ -1233,14 +1234,14 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 		}
 		State.Job.Leg = 0;
 		++State.Job.Rounds;
-		UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
-		// Still holding cargo its loop doesn't carry: every consumer that takes it gets another try, then a Sink, as when
+		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
+		// Still holding cargo its service doesn't carry: every consumer that takes it gets another try, then a Sink, as when
 		// it switched patterns (Docs/Architecture.md, "Switching patterns"). A consumer that had no room may have now:
 		// tried once only, such cargo rode along for good (on 2026-12-03 one train had carried Heavy Oil Residue round its
-		// Sulfur loop for 7 days, moving nothing).
+		// Sulfur service for 7 days, moving nothing).
 		if (HoldsOtherCargo(State, State.Job))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: still holds cargo its loop doesn't carry; tries the consumers that take it again"), *STLayout::Name(Train));
+			UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: still holds cargo its service doesn't carry; tries the consumers that take it again"), *STLayout::Name(Train));
 			State.ClearTried.Reset();
 			State.bHasJob = false;
 			State.Phase = ESTTrainPhase::Idle;
@@ -1347,7 +1348,7 @@ void ASTSubsystem::LearnTrip(AFGTrainStationIdentifier* From, AFGTrainStationIde
 		Trip->To = To;
 	}
 	// The trip on a clear way: the second fastest of the last TripRecentCount trips. Queues and jams only make trips
-	// slower, and counted in they raised the need for trains on the jammed loops, which made the jams worse
+	// slower, and counted in they raised the need for trains on the jammed services, which made the jams worse
 	// (Docs/Architecture.md, "Trip times"). A time learned before 0.57.0 seeds the list.
 	if (Trip->Recent.Num() == 0 && Trip->Samples > 0 && Trip->Seconds > 0.f)
 	{
@@ -1636,8 +1637,8 @@ void ASTSubsystem::UpdateTrainName(FSTTrainState& State)
 		State.OriginalName = Train->GetTrainName();
 		UE_LOG(LogSmartTrains, Log, TEXT("%s was renamed by a player; that name comes back when SmartTrains stops naming it"), *Current);
 	}
-	// Trains without a loop carry where they stand, so they can be told apart.
-	FString Name = State.bHasJob ? FString::Printf(TEXT("ST: %s"), *State.Job.Summary) : FString(TEXT("ST: no loop"));
+	// Trains without a service carry where they stand, so they can be told apart.
+	FString Name = State.bHasJob ? FString::Printf(TEXT("ST: %s"), *State.Job.Summary) : FString(TEXT("ST: no service"));
 	if (!State.bHasJob && State.LastStation)
 	{
 		Name += FString::Printf(TEXT(" at %s"), *STLayout::Name(State.LastStation));
@@ -1680,8 +1681,8 @@ TArray<FString> ASTSubsystem::DescribePlatform(const AFGBuildableTrainPlatformCa
 	for (const FSTSourceView& Link : View.Links)
 	{
 		Lines.Add(View.Role == ESTRole::Supply
-			? FString::Printf(TEXT("  Loop of %s: %d trains, takes %.2f car loads/min of %s from here"), *Link.Station, Link.Trains, Link.Taken, *STNames::Item(Link.Item.Get()))
-			: FString::Printf(TEXT("  Supplied from %s: the loop takes %.2f car loads/min of %s"), *Link.Station, Link.Taken, *STNames::Item(Link.Item.Get())));
+			? FString::Printf(TEXT("  Service of %s: %d trains, takes %.2f car loads/min of %s from here"), *Link.Station, Link.Trains, Link.Taken, *STNames::Item(Link.Item.Get()))
+			: FString::Printf(TEXT("  Supplied from %s: the service takes %.2f car loads/min of %s"), *Link.Station, Link.Taken, *STNames::Item(Link.Item.Get())));
 	}
 	for (const FString& Line : View.Lines)
 	{
@@ -1695,30 +1696,30 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 	TArray<FString> Lines;
 	const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
 	Lines.Add(FString::Printf(TEXT("Station %s"), *STLayout::Name(Station)));
-	if (const FSTLoop* Loop = FindPullLoop(Station))
+	if (const FSTService* Service = FindPullService(Station))
 	{
-		Lines.Add(FString::Printf(TEXT("  Consumer (%s priority): %.2f car loads/min, round trip %.1f min, %d trains on its loop (target %d)%s"), STNames::Priority(Loop->Priority),
-			Loop->Rate, Loop->RoundTrip / 60.0, Loop->Trains.Num(), Loop->Target, Loop->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Loop->Problem)));
-		const FString Raise = Loop->DescribeRaise();
+		Lines.Add(FString::Printf(TEXT("  Consumer (%s priority): %.2f car loads/min, round trip %.1f min, %d trains on its service (target %d)%s"), STNames::Priority(Service->Priority),
+			Service->Rate, Service->RoundTrip / 60.0, Service->Trains.Num(), Service->Target, Service->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Service->Problem)));
+		const FString Raise = Service->DescribeRaise();
 		if (!Raise.IsEmpty())
 		{
 			Lines.Add(TEXT("  ") + Raise);
 		}
 	}
-	if (const FSTLoop* Push = FindPushLoop(Station))
+	if (const FSTService* Push = FindPushService(Station))
 	{
 		TArray<FString> Consumers;
 		for (const AFGTrainStationIdentifier* Consumer : Push->GetConsumers())
 		{
 			Consumers.Add(STLayout::Name(Consumer));
 		}
-		Lines.Add(FString::Printf(TEXT("  Push loop (%s priority) to %s: %.2f car loads/min, round trip %.1f min, %d trains on it (target %d)%s"), STNames::Priority(Push->Priority),
+		Lines.Add(FString::Printf(TEXT("  Push service (%s priority) to %s: %.2f car loads/min, round trip %.1f min, %d trains on it (target %d)%s"), STNames::Priority(Push->Priority),
 			*FString::Join(Consumers, TEXT(", ")), Push->Rate, Push->RoundTrip / 60.0, Push->Trains.Num(), Push->Target,
 			Push->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Push->Problem)));
 	}
-	for (const FSTSourceView& Each : FindLoopsTaking(Station, nullptr))
+	for (const FSTSourceView& Each : FindServicesTaking(Station, nullptr))
 	{
-		Lines.Add(FString::Printf(TEXT("  Loop of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Item(Each.Item.Get()), Each.Taken, Each.Trains));
+		Lines.Add(FString::Printf(TEXT("  Service of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Item(Each.Item.Get()), Each.Taken, Each.Trains));
 	}
 	for (const FSTSourceView& Each : FindSuppliersOf(Station, nullptr))
 	{
@@ -1802,7 +1803,7 @@ void ASTSubsystem::LogFleet()
 		return;
 	}
 	mFleetLoggedAt = Time;
-	enum EKind { MovingLoaded, MovingEmpty, Docked, Standing, Switching, NoLoop, Kinds };
+	enum EKind { MovingLoaded, MovingEmpty, Docked, Standing, Switching, NoService, Kinds };
 	int32 Count[Kinds] = {};
 	double Fill[Kinds] = {};
 	for (const FSTTrainState& State : mTrains)
@@ -1814,14 +1815,14 @@ void ASTSubsystem::LogFleet()
 		}
 		const double Share = STLayout::GetFillShare(Train);
 		const bool bMoving = STLayout::GetTrainSpeed(Train) > 300.f;
-		const EKind Kind = !State.bHasJob ? NoLoop : State.Job.Kind != ESTJobKind::Loop ? Switching : Train->IsDocked() ? Docked : !bMoving ? Standing
+		const EKind Kind = !State.bHasJob ? NoService : State.Job.Kind != ESTJobKind::Loop ? Switching : Train->IsDocked() ? Docked : !bMoving ? Standing
 			: (Share > 0.001 ? MovingLoaded : MovingEmpty);
 		++Count[Kind];
 		Fill[Kind] += Share;
 	}
 	auto Avg = [&](EKind Kind) { return Count[Kind] > 0 ? 100.0 * Fill[Kind] / Count[Kind] : 0.0; };
-	UE_LOG(LogSmartTrains, Log, TEXT("FLEET moving loaded %d (fill %.0f%%), moving empty %d, docked %d (fill %.0f%%), standing on the way %d, switching patterns %d, without a loop %d"),
-		Count[MovingLoaded], Avg(MovingLoaded), Count[MovingEmpty], Count[Docked], Avg(Docked), Count[Standing], Count[Switching], Count[NoLoop]);
+	UE_LOG(LogSmartTrains, Log, TEXT("FLEET moving loaded %d (fill %.0f%%), moving empty %d, docked %d (fill %.0f%%), standing on the way %d, switching patterns %d, without a service %d"),
+		Count[MovingLoaded], Avg(MovingLoaded), Count[MovingEmpty], Count[Docked], Avg(Docked), Count[Standing], Count[Switching], Count[NoService]);
 }
 
 TMap<UClass*, int32> ASTSubsystem::GetCargo(const AFGTrain* Train)

@@ -80,7 +80,7 @@ private:
 	FLinearColor mFill = STStyle::Orange;
 };
 
-// A ring filled to its value (trains on a consumer's loop against its share), easing like the bar.
+// A ring filled to its value (trains on a consumer's service against its share), easing like the bar.
 UCLASS()
 class USTRing : public UUserWidget
 {

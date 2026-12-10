@@ -7,19 +7,19 @@
 // SmartTrains settings, read live from SML's Mods menu (the host's in multiplayer).
 struct FSTSettings
 {
-	// Works out loops and logs them but never touches a train.
+	// Works out services and logs them but never touches a train.
 	bool bObserveOnly = false;
 	// Enables /st testcopy and /st backup.
 	bool bBetaTools = true;
-	// Writes SmartTrains' Verbose lines (loop plans, traces, dock maps) to the log.
+	// Writes SmartTrains' Verbose lines (service plans, traces, dock maps) to the log.
 	bool bDetailedLog = false;
-	// Shows each managed train's loop in its name.
+	// Shows each managed train's service in its name.
 	bool bJobNames = false;
 	// New trains without a timetable are managed once their consist hasn't changed for a while.
 	bool bManageNewTrains = false;
 	// Only admins (the host, or dedicated server admins) may change platform, station and train settings.
 	bool bAdminsOnly = false;
-	// A loop's stops wait for full (loading) or empty (unloading) cars instead of moving what is there once.
+	// A service's stops wait for full (loading) or empty (unloading) cars instead of moving what is there once.
 	bool bWaitForFullCars = false;
 	// Switching patterns: how long a train unloads leftover cargo at consumers before it may take it to a Sink. [min]
 	float SinkAfterMinutes = 10.f;

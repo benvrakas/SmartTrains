@@ -727,7 +727,7 @@ namespace
 	}
 
 	// SmartTrains.PlaceDepotSignal auto <count> [min length m]: builds depot signals on passing sidings that fit a train of
-	// the minimum length (default: the longest train + the margin) and are the longer way round their loop, so through
+	// the minimum length (default: the longest train + the margin) and are the longer way round their service, so through
 	// trains take the other branch; one per siding, longest spots first.
 	void PlaceAutoDepotSignals(UWorld* World, int32 Count, float MinLength)
 	{
@@ -752,7 +752,7 @@ namespace
 		int32 Splits = 0;
 		int32 Merges = 0;
 		int32 AnyWayRound = 0;
-		int32 Loops = 0;
+		int32 Services = 0;
 		TArray<FString> Examples;
 		for (TActorIterator<AFGBuildableRailroadTrack> It(World); It; ++It)
 		{
@@ -817,7 +817,7 @@ namespace
 				{
 					continue;
 				}
-				++Loops;
+				++Services;
 				FCandidate& Best = BySwitch.FindOrAdd(Incoming);
 				if (Siding.Length > Best.Length)
 				{
@@ -831,7 +831,7 @@ namespace
 		BySwitch.GenerateValueArray(Sidings);
 		Sidings.Sort([](const FCandidate& A, const FCandidate& B) { return A.Length > B.Length; });
 		UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.PlaceDepotSignal auto: %d plain joint sides, %d make a passing-siding spot, %d at least %.0f m, %d behind a split, %d with a merge ahead, %d with a way round (any length; e.g. %s), %d the longer way round, on %d sidings"),
-			Joints, Usable, Long, MinLength / 100.f, Splits, Merges, AnyWayRound, Examples.Num() > 0 ? *FString::Join(Examples, TEXT("; ")) : TEXT("none"), Loops, Sidings.Num());
+			Joints, Usable, Long, MinLength / 100.f, Splits, Merges, AnyWayRound, Examples.Num() > 0 ? *FString::Join(Examples, TEXT("; ")) : TEXT("none"), Services, Sidings.Num());
 		int32 Built = 0;
 		for (const FCandidate& Candidate : Sidings)
 		{

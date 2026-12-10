@@ -35,8 +35,8 @@ namespace
 		switch (Role)
 		{
 		case ESTRole::Supply: return LOCTEXT("HintSupply", "Managed trains pick up these items here. The platform is set to load.");
-		case ESTRole::Demand: return LOCTEXT("HintDemand", "Managed trains deliver these items here: the car beside this platform carries one of them on every train of this station's loop. Several items make a group. The platform is set to unload.");
-		case ESTRole::Sink: return LOCTEXT("HintSink", "Cargo a train no longer needs (left over after switching loops, any item or fluid) is deleted from the car beside this platform as soon as it docks and counts for AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the platform.");
+		case ESTRole::Demand: return LOCTEXT("HintDemand", "Managed trains deliver these items here: the car beside this platform carries one of them on every train of this station's service. Several items make a group. The platform is set to unload.");
+		case ESTRole::Sink: return LOCTEXT("HintSink", "Cargo a train no longer needs (left over after switching services, any item or fluid) is deleted from the car beside this platform as soon as it docks and counts for AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the platform.");
 		default: return LOCTEXT("HintOff", "Off: the platform keeps its own load/unload setting and SmartTrains leaves it alone.");
 		}
 	}
@@ -45,7 +45,7 @@ namespace
 	{
 		return Distribution == ESTDistribution::Push
 			? LOCTEXT("HintPush", "Push: this station's own trains load here until full and take the items round the consumers that need them.")
-			: LOCTEXT("HintPull", "Pull: consumers' loops come here and load what their factories need.");
+			: LOCTEXT("HintPull", "Pull: consumers' services come here and load what their factories need.");
 	}
 
 	// Adds Child to Box, filling the rest of the line if bFill.
@@ -171,11 +171,11 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	mStatRate = MakeStat(A, LOCTEXT("PlatformRate", "per minute at most"));
 	UVerticalBox* B = MakeVBox(Stats, FMargin(4.f, 0.f, 0.f, 0.f));
 	SetFill(B);
-	mStatLoops = MakeStat(B, LOCTEXT("PlatformLoops", "loops"));
+	mStatServices = MakeStat(B, LOCTEXT("PlatformServices", "services"));
 	mNext = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Text, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
 	mLinksLabel = MakeLabel(mMain, LOCTEXT("LinksLabel", "Taken from here by"));
 	mLinks = MakeVBox(mMain);
-	mLinksHint = MakeTinted(mMain, LOCTEXT("LinksHint", "Loops belong to the station: its menu's SmartTrains tab shows each loop's cars, route and trains."), 9, STStyle::Muted,
+	mLinksHint = MakeTinted(mMain, LOCTEXT("LinksHint", "Services belong to the station: its menu's SmartTrains tab shows each service's cars, route and trains."), 9, STStyle::Muted,
 		false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 	mLines = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 	mEditedBy = MakeTinted(mMain, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
@@ -224,7 +224,7 @@ bool USTPlatformPanel::OnShown()
 	mTitle->SetText(LOCTEXT("Loading", "Asking the server..."));
 	// No number from the platform shown before until this one's arrives.
 	mStatRate.Value->SetText(FText::FromString(TEXT("-")));
-	mStatLoops.Value->SetText(FText::FromString(TEXT("-")));
+	mStatServices.Value->SetText(FText::FromString(TEXT("-")));
 	mNext->SetVisibility(ESlateVisibility::Collapsed);
 	ClosePicker();
 	const AFGBuildableTrainPlatformCargo* Platform = GetPlatform();
@@ -277,10 +277,10 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 		: FString(TEXT("-"))));
 	mStatRate.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("PlatformRateSupply", "the station makes per minute at most")
 		: LOCTEXT("PlatformRateDemand", "the station uses per minute at most"));
-	mStatLoops.Value->SetText(FText::AsNumber(View->Loops));
-	mStatLoops.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("PlatformLoopsSupply", "loops take from here") : LOCTEXT("PlatformLoopsDemand", "trains on its loop"));
+	mStatServices.Value->SetText(FText::AsNumber(View->Services));
+	mStatServices.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("PlatformServicesSupply", "services take from here") : LOCTEXT("PlatformServicesDemand", "trains on its service"));
 	mStatRate.Value->GetParent()->GetParent()->SetVisibility(bWorks ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	mStatLoops.Value->GetParent()->GetParent()->SetVisibility(bWorks ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mStatServices.Value->GetParent()->GetParent()->SetVisibility(bWorks ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	RefreshLinks(*View, bWorks);
 	// The train docked here and the next one due, for any role trains come to (Sink included).
 	const bool bNext = bWorks || View->Arrivals.Num() > 0;
@@ -290,7 +290,7 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 	TArray<FString> Notes;
 	for (const FString& Line : View->Lines)
 	{
-		if (!Line.StartsWith(TEXT("Recent: ")) && !Line.StartsWith(TEXT("Its station's loop")))
+		if (!Line.StartsWith(TEXT("Recent: ")) && !Line.StartsWith(TEXT("Its station's service")))
 		{
 			Notes.Add(Line);
 		}

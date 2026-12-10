@@ -7,20 +7,21 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 
 ## Readouts
 
-- `/st status`: platform counts, Freight Car Control availability, and the loop plan's fleet lines.
-- `/st jobs`: each managed train's loop (or migration step, or why it has none) and its stops.
+- `/st status`: platform counts, Freight Car Control availability, and the service plan's fleet lines.
+- `/st jobs`: each managed train's service (or migration step, or why it has none) and its stops.
 - `/st fit`: for the train you drive or look at, which consumers' patterns its cars line up with, and why not the
   others.
 - `/st patterns`: every consumer's pattern (the item for the car beside each unloading platform) and the trains on its
-  loop.
+  service.
 - `/st monitor`: opens the monitor: an overview (the network's health, its biggest bottlenecks, what needs a look),
   the network per item (made, used, balance), consumers (pattern, rate, round trip, share, trains, what they can get),
-  suppliers (what they make, taken by loops) and trains (state, loop, what it does). `/st monitor text` prints it in chat; from the server console it
-  always prints.
+  suppliers (what they make, taken by services) and trains (state, service, what it does). `/st monitor text` prints it
+  in chat; from the server console it always prints.
 
 ## Platforms (look at a freight or fluid platform)
 
-- `/st platform`: shows the platform's role, its items with stock and traced rate, the trains due there, the loops taking from it (supply) or its suppliers (demand), and recent stops.
+- `/st platform`: shows the platform's role, its items with stock and traced rate, the trains due there, the services
+  taking from it (supply) or its suppliers (demand), and recent stops.
 - `/st platform supply Iron Plate`: picked up by managed trains. Several items: `supply Iron Plate, Screw`.
 - `/st platform demand Coal`: managed trains deliver it here. Several items make an item group: the car beside the
   platform carries one of them.
@@ -28,18 +29,18 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 - `/st platform off`: back to vanilla. The platform gets its own load/unload setting back.
 - `/st platform copy`: copies this platform's settings to the other platforms of its station of the same kind.
 - `/st platform push` or `pull`: a Supply platform's push or pull (Pull by default). With Push the station's own push
-  loop loads there until full and takes the items round the consumers that need them; consumers' loops no longer load
-  there.
+  service loads there until full and takes the items round the consumers that need them; consumers' services no longer
+  load there.
 - `/st distribution push` or `pull`: sets every Supply platform on the map at once (admin only).
-- `/st platform priority low`, `medium` or `high`: a Demand platform's priority (Medium by default). Its loop runs at
-  its platforms' highest; the inputs of a factory feeding a higher priority loop run at that priority too, and
+- `/st platform priority low`, `medium` or `high`: a Demand platform's priority (Medium by default). Its service runs at
+  its platforms' highest; the inputs of a factory feeding a higher priority service run at that priority too, and
   `/st platform` says so ("Runs as High: raised by downstream X.").
 
 Setting a role switches the platform to load (supply) or unload (demand and sink).
 
 ## Stations (look at a station or one of its platforms)
 
-- `/st station`: its platform layout, for a consumer its loop (priority, rate, round trip, trains), and the loops
+- `/st station`: its platform layout, for a consumer its service (priority, rate, round trip, trains), and the services
   loading there.
 - `/st station priority low`, `medium` or `high`: sets every Demand platform of the station.
 
@@ -71,7 +72,7 @@ Setting a role switches the platform to load (supply) or unload (demand and sink
 - `/st train manage`: SmartTrains takes over its timetable. The old timetable and autopilot setting are saved.
 - `/st train unmanage`: gives the saved timetable and autopilot back.
 - `/st train keepvanilla on|off`: never managed or proposed by the migration tool.
-- `/st train hold` / `resume`: stops the managed train (autopilot off, no loop) until resume, which carries on with
+- `/st train hold` / `resume`: stops the managed train (autopilot off, no service) until resume, which carries on with
   its job.
 - `/st emptycars`: deletes all cargo in the freight cars of the train you drive or look at (admin only, no undo).
   `/st emptycars all confirm` does it for every managed train. Logged as `EMPTY <train> by <player>: removed ...`.

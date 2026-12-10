@@ -21,7 +21,7 @@ platforms' roles and items and the trains need migrating, and that the station s
   after the preview appears (`StepNaming`). With **Station names** switched on in the window's apply bar, or `rename` (chat), apply
   renames the ticked stations.
 - **Trains:** every train with a timetable that SmartTrains doesn't manage yet. Ticked when it has a locomotive that
-  can dock and isn't kept vanilla. A managed train gets a loop for a consumer its cars line up with;
+  can dock and isn't kept vanilla. A managed train gets a service for a consumer its cars line up with;
   untick any you want to keep on its own timetable.
 - **DynamicTimeTable:** not read any more. If it is installed, the preview says to uninstall it before managing
   trains, as both would write the same timetables.

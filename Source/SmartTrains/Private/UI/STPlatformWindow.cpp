@@ -174,7 +174,7 @@ void USTPlatformLauncher::BuildContent(UVerticalBox* Root)
 	mRate = MakeStat(A, LOCTEXT("LauncherRate", "per minute at most"));
 	UVerticalBox* B = MakeVBox(mStats, FMargin(4.f, 0.f, 0.f, 0.f));
 	SetFill(B);
-	mLoops = MakeStat(B, LOCTEXT("LauncherLoops", "loops"));
+	mServices = MakeStat(B, LOCTEXT("LauncherServices", "services"));
 	mStatus = MakeTinted(Root, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 6.f));
 	MakeButton(Root, LOCTEXT("OpenPlatformWindow", "Settings"), [this]() { USTPlatformWindow::Open(GetMenu()); });
 	// Copy and Paste, half the width each, as in the settings window.
@@ -213,7 +213,7 @@ bool USTPlatformLauncher::OnShown()
 	// The game reuses menu widgets: no number from the platform shown before until this one's arrives.
 	mStats->SetVisibility(ESlateVisibility::Collapsed);
 	mRate.Value->SetText(FText::FromString(TEXT("-")));
-	mLoops.Value->SetText(FText::FromString(TEXT("-")));
+	mServices.Value->SetText(FText::FromString(TEXT("-")));
 	mItemRows->ClearChildren();
 	mShownItems.Reset();
 	bItemsShown = false;
@@ -250,8 +250,8 @@ void USTPlatformLauncher::Refresh(USTRemoteCallObject* RCO)
 	mRate.Value->SetText(FText::FromString(View->RatePerMinute >= 0.f ? FString::Printf(TEXT("%.0f%s"), View->RatePerMinute, View->bFluid ? TEXT(" m³") : TEXT(""))
 		: FString(TEXT("-"))));
 	mRate.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("LauncherRateSupply", "the station makes per minute at most") : LOCTEXT("LauncherRateDemand", "the station uses per minute at most"));
-	mLoops.Value->SetText(FText::AsNumber(View->Loops));
-	mLoops.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("LauncherLoopsSupply", "loops take from here") : LOCTEXT("LauncherLoopsDemand", "trains on its loop"));
+	mServices.Value->SetText(FText::AsNumber(View->Services));
+	mServices.Label->SetText(View->Role == ESTRole::Supply ? LOCTEXT("LauncherServicesSupply", "services take from here") : LOCTEXT("LauncherServicesDemand", "trains on its service"));
 	ShowItems(View->Role == ESTRole::Off || View->Role == ESTRole::Sink ? TArray<FSTItemRule>() : View->Items);
 	mPaste->SetIsEnabled(RCO->HasClipboard(View->bFluid));
 	// The train docked here and the next one due, as in the settings window.

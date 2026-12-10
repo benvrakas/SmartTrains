@@ -61,7 +61,7 @@ private:
 
 	FBadge mRole;
 	FStat mRate;
-	FStat mLoops;
+	FStat mServices;
 
 	UPROPERTY()
 	TObjectPtr<UHorizontalBox> mStats;

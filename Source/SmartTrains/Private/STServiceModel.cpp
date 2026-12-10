@@ -1,16 +1,16 @@
-#include "STLoopModel.h"
+#include "STServiceModel.h"
 #include "FGTrainStationIdentifier.h"
 #include "STLayout.h"
 #include "STTypes.h"
 
-FString FSTLoopSlot::DescribeRaise() const
+FString FSTServiceSlot::DescribeRaise() const
 {
 	return Effective > Priority
 		? FString::Printf(TEXT("Runs as %s: raised by downstream %s."), STNames::Priority(Effective), *STLayout::Name(RaisedBy.Get()))
 		: FString();
 }
 
-FSTLoopKey FSTLoop::GetKey() const
+FSTLoopKey FSTService::GetKey() const
 {
 	FSTLoopKey Key;
 	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
@@ -24,7 +24,7 @@ FSTLoopKey FSTLoop::GetKey() const
 	return Key;
 }
 
-bool FSTLoop::Matches(const FSTLoopKey& Key) const
+bool FSTService::Matches(const FSTLoopKey& Key) const
 {
 	auto Same = [](const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Mine, const TArray<TObjectPtr<AFGTrainStationIdentifier>>& Theirs)
 	{
@@ -45,7 +45,7 @@ bool FSTLoop::Matches(const FSTLoopKey& Key) const
 	return Pulls.Num() + Pushes.Num() > 0 && Same(Pulls, Key.Pulls) && Same(Pushes, Key.Pushes);
 }
 
-AFGTrainStationIdentifier* FSTLoop::GetAnchor() const
+AFGTrainStationIdentifier* FSTService::GetAnchor() const
 {
 	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Pulls, &Pushes})
 	{
@@ -60,7 +60,7 @@ AFGTrainStationIdentifier* FSTLoop::GetAnchor() const
 	return nullptr;
 }
 
-TArray<AFGTrainStationIdentifier*> FSTLoop::GetConsumers() const
+TArray<AFGTrainStationIdentifier*> FSTService::GetConsumers() const
 {
 	TArray<AFGTrainStationIdentifier*> Consumers;
 	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : IsPush() ? Round : Pulls)
@@ -73,12 +73,12 @@ TArray<AFGTrainStationIdentifier*> FSTLoop::GetConsumers() const
 	return Consumers;
 }
 
-FString FSTLoop::GetName() const
+FString FSTService::GetName() const
 {
 	return GetKey().GetName();
 }
 
-FString FSTLoop::GetId() const
+FString FSTService::GetId() const
 {
 	FString Id;
 	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
@@ -92,10 +92,10 @@ FString FSTLoop::GetId() const
 	return Id;
 }
 
-FString FSTLoop::DescribePattern() const
+FString FSTService::DescribePattern() const
 {
 	TArray<FString> Parts;
-	for (const FSTLoopSlot& Slot : Slots)
+	for (const FSTServiceSlot& Slot : Slots)
 	{
 		TArray<FString> Names;
 		for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
@@ -107,10 +107,10 @@ FString FSTLoop::DescribePattern() const
 	return FString::Join(Parts, TEXT(" | "));
 }
 
-FString FSTLoop::DescribeRaise() const
+FString FSTService::DescribeRaise() const
 {
-	const FSTLoopSlot* Raised = nullptr;
-	for (const FSTLoopSlot& Slot : Slots)
+	const FSTServiceSlot* Raised = nullptr;
+	for (const FSTServiceSlot& Slot : Slots)
 	{
 		if (Slot.Priority >= Priority)
 		{

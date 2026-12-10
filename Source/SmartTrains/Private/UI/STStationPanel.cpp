@@ -59,9 +59,9 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	mStrip->SetInnerSlotPadding(FVector2D(4.f, 4.f));
 	Root->AddChildToVerticalBox(mStrip);
 	mSink = MakeButton(Root, LOCTEXT("SinkStationMake", "Make it a Sink station"), [this]() { ClickSink(); }, FMargin(0.f, 6.f, 0.f, 0.f));
-	mSinkHint = MakeTinted(Root, LOCTEXT("SinkStationHint", "Cargo trains no longer need (left over after switching loops, any item or fluid) is deleted here as they dock and counts for AWESOME Sink points. Nothing needs to be connected."),
+	mSinkHint = MakeTinted(Root, LOCTEXT("SinkStationHint", "Cargo trains no longer need (left over after switching services, any item or fluid) is deleted here as they dock and counts for AWESOME Sink points. Nothing needs to be connected."),
 		10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
-	mLoopsLabel = MakeLabel(Root, LOCTEXT("LoopsLabel", "Loops"));
+	mServicesLabel = MakeLabel(Root, LOCTEXT("ServicesLabel", "Services"));
 	mConsumer = MakeCard(Root, STStyle::Header, FMargin(10.f, 8.f), FMargin(0.f, 2.f, 0.f, 0.f));
 	UHorizontalBox* Top = MakeHBox(mConsumer);
 	USizeBox* RingSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
@@ -103,7 +103,7 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	mPriorityHint = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 	mPriorityNote = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 
-	mLoops = MakeVBox(Root);
+	mServices = MakeVBox(Root);
 
 	mArrivalsLabel = MakeLabel(Root, LOCTEXT("ArrivalsLabel", "Trains due"));
 	mArrivals = MakeVBox(Root);
@@ -131,8 +131,8 @@ bool USTStationPanel::OnShown()
 	mPriority = ESTPriority::Medium;
 	bPriorityMixed = false;
 	bSinkArmed = false;
-	// Nor the trains and loops of the station shown before (the set-up bar has none of these lists).
-	for (UVerticalBox* List : {mArrivals.Get(), mSupplied.Get(), mSources.Get(), mLoops.Get()})
+	// Nor the trains and services of the station shown before (the set-up bar has none of these lists).
+	for (UVerticalBox* List : {mArrivals.Get(), mSupplied.Get(), mSources.Get(), mServices.Get()})
 	{
 		if (List)
 		{
@@ -140,7 +140,7 @@ bool USTStationPanel::OnShown()
 			List->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
-	for (UTextBlock* Text : {mArrivalsLabel.Get(), mNoArrivals.Get(), mSuppliedLabel.Get(), mSourcesLabel.Get(), mLoopsLabel.Get()})
+	for (UTextBlock* Text : {mArrivalsLabel.Get(), mNoArrivals.Get(), mSuppliedLabel.Get(), mSourcesLabel.Get(), mServicesLabel.Get()})
 	{
 		if (Text)
 		{
@@ -150,7 +150,7 @@ bool USTStationPanel::OnShown()
 	mArrivalsKey.Reset();
 	mSuppliedKey.Reset();
 	mSourcesKey.Reset();
-	mLoopsKey.Reset();
+	mServicesKey.Reset();
 	mOwnRouteKey.Reset();
 	if (mOwnRoute)
 	{
@@ -271,8 +271,8 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	{
 		return;
 	}
-	// The role badge: what the station is to the loops; under it what it loads and unloads.
-	const FSTLoopView* Own = View->GetOwnLoop();
+	// The role badge: what the station is to the services; under it what it loads and unloads.
+	const FSTServiceView* Own = View->GetOwnService();
 	const bool bConsumer = Own != nullptr || View->Suppliers.Num() > 0;
 	const bool bSupplier = View->Supplies.Num() > 0;
 	bAllSink = View->Platforms.Num() > 0 && !View->Platforms.ContainsByPredicate([](const FSTPlatformChip& Chip) { return Chip.Role != ESTRole::Sink; });
@@ -367,10 +367,10 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		}
 	}
 
-	// Its loops: its own (the consumer card), then a card per loop loading or unloading here.
-	mLoopsLabel->SetVisibility(View->Loops.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	// Its services: its own (the consumer card), then a card per service loading or unloading here.
+	mServicesLabel->SetVisibility(View->Services.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mConsumer->SetVisibility(Own ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	FillLoopCards(View->Loops);
+	FillServiceCards(View->Services);
 	if (Own)
 	{
 		mRing->SetValue(Own->Target > 0 ? FMath::Clamp(static_cast<float>(Own->Trains) / Own->Target, 0.f, 1.f) : 0.f);
@@ -411,7 +411,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		}
 		SelectSegment(mPrioritySegments, bPriorityMixed ? INDEX_NONE : static_cast<int32>(mPriority));
 		mPriorityHint->SetText(bPriorityMixed
-			? FText::Format(LOCTEXT("PriorityMixed", "Its Demand platforms have different priorities, so its loop runs at the highest, {0}. Pick one to give it to them all."),
+			? FText::Format(LOCTEXT("PriorityMixed", "Its Demand platforms have different priorities, so its service runs at the highest, {0}. Pick one to give it to them all."),
 				FText::FromString(STNames::Priority(mPriority)))
 			: PriorityHint(mPriority));
 		mPriorityNote->SetText(FText::FromString(Own->PriorityNote));
@@ -449,8 +449,8 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 			UTextBlock* Name = MakeTinted(Line, FText::FromString(STNames::Item(Source.Item)), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
 			SetFill(Name);
 			SetVAlignCenter(Name);
-			const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f, loops take %.2f"), Source.Rate, Source.Taken)
-				: FString::Printf(TEXT("loops take %.2f"), Source.Taken);
+			const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f, services take %.2f"), Source.Rate, Source.Taken)
+				: FString::Printf(TEXT("services take %.2f"), Source.Taken);
 			UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
 			SetVAlignCenter(Side);
 		}
@@ -460,69 +460,69 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	mSources->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void USTStationPanel::AddRouteLine(UPanelWidget* Parent, const FSTLoopView& Loop)
+void USTStationPanel::AddRouteLine(UPanelWidget* Parent, const FSTServiceView& Service)
 {
 	UHorizontalBox* Line = MakeHBox(Parent, FMargin(0.f, 5.f, 0.f, 0.f));
-	for (const TSubclassOf<UFGItemDescriptor>& Car : Loop.Cars)
+	for (const TSubclassOf<UFGItemDescriptor>& Car : Service.Cars)
 	{
 		SetIcon(MakeIcon(Line, 18.f, FMargin(0.f, 0.f, 2.f, 0.f)), Car.Get());
 	}
-	UTextBlock* Route = MakeTinted(Line, FText::FromString(FString::Join(Loop.Route, TEXT(" > "))), 9, STStyle::Muted, false, true, FMargin(6.f, 0.f, 0.f, 0.f));
+	UTextBlock* Route = MakeTinted(Line, FText::FromString(FString::Join(Service.Route, TEXT(" > "))), 9, STStyle::Muted, false, true, FMargin(6.f, 0.f, 0.f, 0.f));
 	SetFill(Route);
 	SetVAlignCenter(Route);
 }
 
-void USTStationPanel::FillLoopCards(const TArray<FSTLoopView>& Loops)
+void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 {
 	FString Key;
-	for (const FSTLoopView& Loop : Loops)
+	for (const FSTServiceView& Service : Services)
 	{
-		if (!Loop.bOwn)
+		if (!Service.bOwn)
 		{
-			Key += Loop.Name + FString::Join(Loop.Route, TEXT("|")) + Loop.Problem + Loop.PriorityNote
-				+ FString::Printf(TEXT("#%d:%d:%d:%d:%d:%.2f:%.0f;"), Loop.Cars.Num(), Loop.bUnloads ? 1 : 0, Loop.Trains, Loop.Target, Loop.AtDepot, Loop.Taken, Loop.RoundTrip);
+			Key += Service.Name + FString::Join(Service.Route, TEXT("|")) + Service.Problem + Service.PriorityNote
+				+ FString::Printf(TEXT("#%d:%d:%d:%d:%d:%.2f:%.0f;"), Service.Cars.Num(), Service.bUnloads ? 1 : 0, Service.Trains, Service.Target, Service.AtDepot, Service.Taken, Service.RoundTrip);
 		}
 	}
-	mLoops->SetVisibility(Key.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-	if (Key == mLoopsKey)
+	mServices->SetVisibility(Key.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	if (Key == mServicesKey)
 	{
 		return;
 	}
-	mLoopsKey = Key;
-	mLoops->ClearChildren();
-	for (const FSTLoopView& Loop : Loops)
+	mServicesKey = Key;
+	mServices->ClearChildren();
+	for (const FSTServiceView& Service : Services)
 	{
-		if (Loop.bOwn)
+		if (Service.bOwn)
 		{
 			continue;
 		}
-		UVerticalBox* Card = MakeCard(mLoops, STStyle::Inset, FMargin(8.f, 6.f), FMargin(0.f, 2.f));
+		UVerticalBox* Card = MakeCard(mServices, STStyle::Inset, FMargin(8.f, 6.f), FMargin(0.f, 2.f));
 		UHorizontalBox* Top = MakeHBox(Card);
-		UTextBlock* Name = MakeTinted(Top, FText::FromString(Loop.Name), 11, STStyle::Text, true, true);
+		UTextBlock* Name = MakeTinted(Top, FText::FromString(Service.Name), 11, STStyle::Text, true, true);
 		SetFill(Name);
 		SetVAlignCenter(Name);
-		const FString Trains = Loop.bIdle ? FString(TEXT("idle")) : FString::Printf(TEXT("%d of %d trains%s"), Loop.Trains, Loop.Target,
-			Loop.AtDepot > 0 ? *FString::Printf(TEXT(", %d at a depot"), Loop.AtDepot) : TEXT(""));
-		SetVAlignCenter(MakeTinted(Top, FText::FromString(Trains), 9, Loop.Trains == 0 && !Loop.bIdle ? STStyle::Orange : STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f)));
+		const FString Trains = Service.bIdle ? FString(TEXT("idle")) : FString::Printf(TEXT("%d of %d trains%s"), Service.Trains, Service.Target,
+			Service.AtDepot > 0 ? *FString::Printf(TEXT(", %d at a depot"), Service.AtDepot) : TEXT(""));
+		SetVAlignCenter(MakeTinted(Top, FText::FromString(Trains), 9, Service.Trains == 0 && !Service.bIdle ? STStyle::Orange : STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f)));
 		TArray<FString> Items;
-		for (const TSubclassOf<UFGItemDescriptor>& Item : Loop.Items)
+		for (const TSubclassOf<UFGItemDescriptor>& Item : Service.Items)
 		{
 			Items.Add(STNames::Item(Item));
 		}
-		FString Detail = FString::Printf(TEXT("%s %s here: %.2f car loads/min"), Loop.bUnloads ? TEXT("Unloads") : TEXT("Loads"), *FString::Join(Items, TEXT(", ")), Loop.Taken);
-		if (Loop.RoundTrip > 0.f)
+		FString Detail = FString::Printf(TEXT("%s %s here: %.2f car loads/min"), Service.bUnloads ? TEXT("Unloads") : TEXT("Loads"), *FString::Join(Items, TEXT(", ")), Service.Taken);
+		if (Service.RoundTrip > 0.f)
 		{
-			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Loop.RoundTrip));
+			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Service.RoundTrip));
 		}
-		if (Loop.Priority != ESTPriority::Medium || !Loop.PriorityNote.IsEmpty())
+		if (Service.Priority != ESTPriority::Medium || !Service.PriorityNote.IsEmpty())
 		{
-			Detail += FString::Printf(TEXT(" · %s priority%s"), STNames::Priority(Loop.Priority), Loop.PriorityNote.IsEmpty() ? TEXT("") : TEXT(" (raised)"));
+			Detail += FString::Printf(TEXT(" · %s priority%s"), STNames::Priority(Service.Priority), Service.PriorityNote.IsEmpty() ? TEXT("") : TEXT(" (raised)"));
 		}
 		MakeTinted(Card, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
-		AddRouteLine(Card, Loop);
-		if (!Loop.Problem.IsEmpty())
+		AddRouteLine(Card, Service);
+		if (!Service.Problem.IsEmpty())
 		{
-			MakeTinted(Card, FText::FromString(Loop.Problem), 9, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
+			MakeTinted(Card, FText::FromString(Service.Problem), 9, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 		}
 	}
 }

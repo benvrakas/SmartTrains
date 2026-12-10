@@ -27,25 +27,25 @@ enum class ESTRole : uint8
 	Sink,
 };
 
-// How a loop gets trains when there aren't enough for every loop's full need (Docs/Architecture.md, "Priority"). Set
-// per Demand platform; a loop runs at its platforms' highest, raised by what the factories they feed need.
+// How a service gets trains when there aren't enough for every service's full need (Docs/Architecture.md, "Priority").
+// Set per Demand platform; a service runs at its platforms' highest, raised by what the factories they feed need.
 UENUM()
 enum class ESTPriority : uint8
 {
-	// Trains only once every Medium and High loop has its full need.
+	// Trains only once every Medium and High service has its full need.
 	Low,
-	// The default: shares what High loops leave, by need.
+	// The default: shares what High services leave, by need.
 	Medium,
-	// Takes trains from Medium and Low loops until it has its full need.
+	// Takes trains from Medium and Low services until it has its full need.
 	High,
 };
 
 // How a Supply platform's items reach consumers (Docs/Architecture.md, "Push and pull"). The setting is saved and shown;
-// loops still pull from every platform until supplier loops are built.
+// services still pull from every platform until supplier services are built.
 UENUM()
 enum class ESTDistribution : uint8
 {
-	// The default: consumers' loops come and load what they need.
+	// The default: consumers' services come and load what they need.
 	Pull,
 	// Its station's own trains load here and take the items round the consumers that need them.
 	Push,
@@ -55,7 +55,7 @@ enum class ESTDistribution : uint8
 UENUM()
 enum class ESTTrainPhase : uint8
 {
-	// No loop: its timetable as it was (driving on to its next station, where it is stopped).
+	// No service: its timetable as it was (driving on to its next station, where it is stopped).
 	Idle,
 	// Following its job's stops.
 	Working,
@@ -67,7 +67,7 @@ enum class ESTTrainPhase : uint8
 UENUM()
 enum class ESTJobKind : uint8
 {
-	// The train's loop: its suppliers, then its consumer, repeated by its timetable.
+	// The train's service: its suppliers, then its consumer, repeated by its timetable.
 	Loop,
 	// Switching patterns: what it holds goes to the consumer it served before.
 	Deliver,
@@ -131,7 +131,7 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	UPROPERTY(SaveGame)
 	ESTDistribution Distribution = ESTDistribution::Pull;
 
-	// Demand platforms: how the loop unloading here gets trains (ESTPriority).
+	// Demand platforms: how the service unloading here gets trains (ESTPriority).
 	UPROPERTY(SaveGame)
 	ESTPriority Priority = ESTPriority::Medium;
 
@@ -244,12 +244,12 @@ struct SMARTTRAINS_API FSTJobLeg
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGRailroadVehicle>> SkipCars;
 
-	// The loop's own station for this stop while the train goes to another doing the same work, because its own was
+	// The service's own station for this stop while the train goes to another doing the same work, because its own was
 	// taken on one line (Docs/Architecture.md, "One line"); null otherwise.
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> PlannedStation = nullptr;
 
-	// The loop's own station for this stop: PlannedStation while the train goes to another, else Station.
+	// The service's own station for this stop: PlannedStation while the train goes to another, else Station.
 	AFGTrainStationIdentifier* GetPlannedStation() const;
 	// Items loaded (bLoad) or unloaded here, each once.
 	TArray<UClass*> GetItems(bool bWantLoad) const;
@@ -269,14 +269,14 @@ struct SMARTTRAINS_API FSTCarItems
 	TArray<TSubclassOf<UFGItemDescriptor>> Items;
 };
 
-// Which loop a train runs (Docs/Architecture.md, "Loops"): the consumer stations whose flows make it. A train keeps its
-// loop by it from one loop plan to the next.
+// Which service a train runs (Docs/Architecture.md, "Services"): the consumer stations whose flows make it. A train
+// keeps its service by it from one service plan to the next.
 USTRUCT()
 struct SMARTTRAINS_API FSTLoopKey
 {
 	GENERATED_BODY()
 
-	// A pull loop's consumer stations, or a push loop's supplier station (Docs/Architecture.md, "Push and pull").
+	// A pull service's consumer stations, or a push service's supplier station (Docs/Architecture.md, "Push and pull").
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pulls;
 
@@ -284,7 +284,7 @@ struct SMARTTRAINS_API FSTLoopKey
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pushes;
 
 	bool IsEmpty() const { return Pulls.Num() == 0 && Pushes.Num() == 0; }
-	// Its first consumer station, or null (a push loop).
+	// Its first consumer station, or null (a push service).
 	AFGTrainStationIdentifier* GetFirst() const;
 	bool Contains(const AFGTrainStationIdentifier* Station) const;
 	// Its stations' names, "A + B", or "S (push)".
@@ -293,8 +293,8 @@ struct SMARTTRAINS_API FSTLoopKey
 	bool operator!=(const FSTLoopKey& Other) const { return !(*this == Other); }
 };
 
-// A managed train's work: stops in order, written into its timetable. A Loop repeats; Deliver and Sink end after their
-// last stop.
+// A managed train's work: stops in order, written into its timetable. A service job (ESTJobKind::Loop) repeats; Deliver
+// and Sink end after their last stop.
 USTRUCT()
 struct SMARTTRAINS_API FSTJob
 {
@@ -319,16 +319,16 @@ struct SMARTTRAINS_API FSTJob
 	UPROPERTY(SaveGame)
 	double LegStartedAt = 0.0;
 
-	// The station it is for: its loop's anchor, its consumer or its supplier (Loop), where the cargo goes back to (Deliver)
-	// or is sunk (Sink).
+	// The station it is for: its service's anchor, its consumer or its supplier (service job), where the cargo goes back
+	// to (Deliver) or is sunk (Sink).
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> AnchorStation = nullptr;
 
-	// Loop: the loop it runs.
+	// Service job: the service it runs.
 	UPROPERTY(SaveGame)
 	FSTLoopKey Loop;
 
-	// Loops run so far.
+	// Rounds run so far.
 	UPROPERTY(SaveGame)
 	int32 Rounds = 0;
 
@@ -400,29 +400,29 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	bool bHasJob = false;
 
-	// Held by a player (locomotive menu Hold): autopilot off, no loop given, until Resume.
+	// Held by a player (locomotive menu Hold): autopilot off, no service given, until Resume.
 	UPROPERTY(SaveGame)
 	bool bHeld = false;
 
 	UPROPERTY(SaveGame)
 	FSTJob Job;
 
-	// The loop the train is given (Docs/Architecture.md, "Loops"); empty if none.
+	// The service the train is given (Docs/Architecture.md, "Services"); empty if none.
 	UPROPERTY(SaveGame)
 	FSTLoopKey Loop;
 
-	// Its loop's first station, for builds before 0.80.0: written on save, read on load when Loop is empty.
+	// Its service's first station, for builds before 0.80.0: written on save, read on load when Loop is empty.
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> LoopConsumer = nullptr;
 
-	// It left its loop's consumer last time still holding cargo for it: the consumer had no room (not saved).
+	// It left its service's consumer last time still holding cargo for it: the consumer had no room (not saved).
 	bool bConsumerFull = false;
 
-	// A player just managed it and it joined the nearest loop (ASTSubsystem::JoinNearestLoop): while it settles there it
-	// is one train over that loop's target, so no other train moves for it (not saved).
+	// A player just managed it and it joined the nearest service (ASTSubsystem::JoinNearestService): while it settles
+	// there it is one train over that service's target, so no other train moves for it (not saved).
 	bool bJoined = false;
 
-	// Its consumer's use doesn't need it now: it waits at a depot signal (or is on its way there), still on that loop.
+	// Its consumer's use doesn't need it now: it waits at a depot signal (or is on its way there), still on that service.
 	UPROPERTY(SaveGame)
 	bool bDepot = false;
 
@@ -433,7 +433,7 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	double LastDepartureAt = 0.0;
 
-	// Switching patterns: when it started clearing cargo its new loop doesn't carry (game seconds), -1 when not.
+	// Switching patterns: when it started clearing cargo its new service doesn't carry (game seconds), -1 when not.
 	UPROPERTY(SaveGame)
 	double ClearingSince = -1.0;
 
@@ -453,7 +453,7 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	bool bHasSaved = false;
 
-	// Name before SmartTrains showed its loop in it.
+	// Name before SmartTrains showed its service in it.
 	UPROPERTY(SaveGame)
 	FText OriginalName;
 
@@ -464,7 +464,7 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> WrittenStations;
 
-	// The items each freight car carries on its loop, front to back (Docs/Architecture.md, "Car patterns").
+	// The items each freight car carries on its service, front to back (Docs/Architecture.md, "Car patterns").
 	UPROPERTY(SaveGame)
 	TArray<FSTCarItems> CarSets;
 
@@ -472,8 +472,8 @@ struct SMARTTRAINS_API FSTTrainState
 	FString LastWrittenName;
 	// Runtime only: one key per stop SmartTrains last wrote (station, rules, skipped cars), to skip rewriting the same.
 	TArray<FString> WrittenStopKeys;
-	// Runtime only: when it was given its loop's consumer; within one round trip of that it isn't moved again.
-	double LoopSince = 0.0;
+	// Runtime only: when it was given its service's consumer; within one round trip of that it isn't moved again.
+	double ServiceSince = 0.0;
 	// Runtime only: docking state at the last check, when the current dock began, and where.
 	bool bWasDocked = false;
 	double DockedAt = 0.0;
@@ -493,20 +493,20 @@ struct SMARTTRAINS_API FSTTrainState
 	// Runtime only: timetable changes by others this minute, and when the count started.
 	int32 ExternalChanges = 0;
 	double ExternalChangesSince = 0.0;
-	// Runtime only: why it has no loop, for readouts; empty when it has one.
+	// Runtime only: why it has no service, for readouts; empty when it has one.
 	FString IdleReason;
-	// Runtime only: without a loop, it drives on to its timetable's next station and stops there, never on the line.
+	// Runtime only: without a service, it drives on to its timetable's next station and stops there, never on the line.
 	bool bStopAtStation = false;
-	// It stands in its loop's anchor station (a consumer, or a push loop's supplier) with its autopilot off between docks
-	// (Docs/Architecture.md, "Leaving the anchor"), where, and the timetable stop it goes on to. Named for consumers,
-	// as saves keep them by name.
+	// It stands in its service's anchor station (a consumer, or a push service's supplier) with its autopilot off between
+	// docks (Docs/Architecture.md, "Leaving the anchor"), where, and the timetable stop it goes on to. Named for
+	// consumers, as saves keep them by name.
 	UPROPERTY(SaveGame)
 	bool bConsumerStanding = false;
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> ConsumerWaitStation = nullptr;
 	UPROPERTY(SaveGame)
 	int32 ConsumerNextStop = INDEX_NONE;
-	// Runtime only: it is at its loop's anchor and SmartTrains decides when it leaves; since when, when it was last
+	// Runtime only: it is at its service's anchor and SmartTrains decides when it leaves; since when, when it was last
 	// checked, and whether its wait was logged.
 	bool bConsumerWait = false;
 	double ConsumerWaitSince = 0.0;

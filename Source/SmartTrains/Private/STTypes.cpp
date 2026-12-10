@@ -51,7 +51,7 @@ const TCHAR* STNames::JobKind(ESTJobKind Kind)
 	{
 	case ESTJobKind::Deliver: return TEXT("deliver");
 	case ESTJobKind::Sink: return TEXT("sink");
-	default: return TEXT("loop");
+	default: return TEXT("service");
 	}
 }
 

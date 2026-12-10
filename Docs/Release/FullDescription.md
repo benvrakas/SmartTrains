@@ -1,7 +1,7 @@
 ## SmartTrains
 
 Trains that serve your factories on their own. Mark which platforms supply and which unload, and SmartTrains gives every
-consumer station trains that carry its car pattern, looping between its suppliers and it. How many trains each consumer
+consumer station trains that carry its car pattern, running between its suppliers and it. How many trains each consumer
 gets follows how much it needs compared with the rest of your network. You don't plan a train per factory.
 
 **Beta.** Try it on a copy of your save first (`/st testcopy`).
@@ -13,14 +13,14 @@ gets follows how much it needs compared with the rest of your network. You don't
 
 - **Platforms:** open a freight or fluid platform: the SmartTrains panel beside it shows its role, items, rate, the
   train docked there and the next one due, with when it arrives; **Settings** opens the editor, which also lists the
-  loops taking from a supply platform and where a demand platform's items come from.
-  - **Supply:** managed trains pick items up here. **Push or pull** (Pull by default): with Pull, consumers' loops
-    come and load what their factories need. With Push, the station gets its own loop: its trains load
+  services taking from a supply platform and where a demand platform's items come from.
+  - **Supply:** managed trains pick items up here. **Push or pull** (Pull by default): with Pull, consumers' services
+    come and load what their factories need. With Push, the station gets its own service: its trains load
     there until full and take the items round the consumers that need them. `/st distribution push` or `pull` sets
     every Supply platform at once.
   - **Demand:** managed trains deliver here. Several items on one platform make an item group: the car beside it
     carries one of them.
-  - **Sink:** cargo a train no longer needs after switching loops (any item or fluid) that no station took within
+  - **Sink:** cargo a train no longer needs after switching services (any item or fluid) that no station took within
     **Send leftovers to a Sink after** (Mods menu, 10 minutes) is deleted from the car beside it as soon as the train
     docks and earns its AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the
     platform. One train per Sink at a time. **Make it a Sink station** in the station menu sets every platform of a
@@ -35,13 +35,13 @@ gets follows how much it needs compared with the rest of your network. You don't
   makes from it, e.g. "Rocky Desert Nitric Acid Silica In 1 (150)". Each shows what it would do first; click again to do it.
   `/st setup all` does every station; the name format and words are yours (`/st setup format`, `/st setup words`).
 - **Station menu:** its **SmartTrains** tab shows the station's platforms, the trains due there and what each loads
-  or unloads, its loop and its suppliers, and the loops taking from it.
+  or unloads, its service and its suppliers, and the services taking from it.
 - **Priority:** a consumer station's SmartTrains tab has **Low**, **Medium** and **High**, for when there aren't enough trains
-  for every factory: High takes trains from other loops until it has enough for its factory's full input, Low waits
-  until every Medium and High loop has.
+  for every factory: High takes trains from other services until it has enough for its factory's full input, Low waits
+  until every Medium and High service has.
 - **Trains:** in the locomotive menu, switch **Managed** on. SmartTrains writes its timetable; the game, or Auto
-  Trains, drives it. The menu shows its pattern as car tiles with fill bars, its loop's stops and how many trains share
-  its pattern; while you ride it, the same shows as a card at the top right of the screen.
+  Trains, drives it. The menu shows its pattern as car tiles with fill bars, its service's stops and how many trains
+  share its pattern; while you ride it, the same shows as a card at the top right of the screen.
 - **Depot Signals** (build menu, next to the Block Signal): when a factory runs well below its most (machines on
   standby, without power or backed up), its spare trains fill up at its suppliers and wait full at the nearest free
   depot signal's passing siding, then deliver straight away when it picks up. Without one they keep circulating.
@@ -50,17 +50,17 @@ gets follows how much it needs compared with the rest of your network. You don't
   its one item (or one of its group). A train only serves stations its cars line up with, and goes first to stations
   its whole consist matches: as many cars as the pattern, and as long as the station and its platforms, locomotives
   at the front and back included.
-- **Loops:** each train serving a consumer runs one loop, over and over: it loads what each supplier of its pattern has,
-  then unloads what fits at the consumer, and goes round again. It never waits at a platform for more cargo or room,
-  so it doesn't hold up the trains behind it; partly filled cars just mean another round. An emptied train waits at
-  its consumer until its suppliers hold at least half a load for it, instead of driving there for nothing; a full train
-  whose consumer has no room waits there too and docks again as the factory makes room. It waits standing in the
-  station with its autopilot off, not docked, so you can open the train and the platforms; it leaves at once if another
-  train needs that station. Its timetable repeats by
+- **Services:** each train serving a consumer runs one service, over and over: it loads what each supplier of its
+  pattern has, then unloads what fits at the consumer, and goes round again. It never waits at a platform for more cargo
+  or room, so it doesn't hold up the trains behind it; partly filled cars just mean another round. An emptied train
+  waits at its consumer until its suppliers hold at least half a load for it, instead of driving there for nothing; a
+  full train whose consumer has no room waits there too and docks again as the factory makes room. It waits standing in
+  the station with its autopilot off, not docked, so you can open the train and the platforms; it leaves at once if
+  another train needs that station. Its timetable repeats by
   itself. The Mods menu setting **Wait for full cars** (off by default) makes it wait at suppliers until its cars are
   full and at the consumer until they are empty.
 - **How many trains each consumer gets:** what its factory uses at most, its theoretical rate from the belts and
-  machines behind it (the same scan that names stations), in car loads per minute, times how long its loop takes. A
+  machines behind it (the same scan that names stations), in car loads per minute, times how long its service takes. A
   station unloading into storage or a sink counts what its own belts or pipes carry; one whose machines have no
   recipe yet waits until they do.
   Every managed train is shared out over the consumers in that proportion: a consumer using twice as much, or twice as
@@ -69,7 +69,7 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Suppliers:** each item comes from the nearest supplier with rate to spare, then the next nearest for the rest;
   a supplier's most rate is shared out over the consumers that use it. A consumer whose suppliers can't keep up gets
   trains only for what they can give, so no train runs near empty.
-- **Shortest round:** a loop visits its suppliers in the order that makes the whole round shortest, the way back to
+- **Shortest round:** a service visits its suppliers in the order that makes the whole round shortest, the way back to
   its consumer included. A train passes a supplier when the cars that load there already hold enough to fill their
   platforms at the consumer, counting what the factory can use at most before the train arrives.
 - **Fewer trains than consumers:** the consumers with the smallest needs get none, Low priority ones first; the
@@ -78,19 +78,19 @@ gets follows how much it needs compared with the rest of your network. You don't
   set of managed trains changes, and then as few trains as possible change station. A train switching station first
   unloads what it holds at stations that use it, its old one first, loading nothing; only what no station took within
   **Send leftovers to a Sink after** goes to a Sink platform, one train per Sink at a time, so no train queues for
-  one. Then it starts its new loop, empty.
+  one. Then it starts its new service, empty.
 
 ### Highly recommended mods
 
 Both are optional: SmartTrains finds them while the game runs and uses them when they're there.
 
 **[Auto Trains](https://ficsit.app/mod/AutoTrains)** drives the trains without signals. SmartTrains uses its travel
-times for each loop's round trip and tells it when a timetable changes. Without it, the game's own self-driving and
+times for each service's round trip and tells it when a timetable changes. Without it, the game's own self-driving and
 your signals keep trains apart, as in vanilla: you need a properly signalled network.
 
 **[Freight Car Control](https://ficsit.app/mod/FreightCarControl)** (1.1.0 or later) lets each car skip a stop: at a
 supplier only the cars loading its item stop at its platforms, so no car picks up an item it doesn't carry. Without
-it, every car loads or unloads at the platform it stops beside, as in vanilla, so loops work best where each
+it, every car loads or unloads at the platform it stops beside, as in vanilla, so services work best where each
 supplier's platforms line up with the cars that load there.
 
 ### Tools
@@ -105,12 +105,12 @@ supplier's platforms line up with the cars that load there.
   - **Network:** every item on the rail network, what is made and used and the balance, biggest bottleneck first:
     the place to look for what factory to build next.
   - **Consumers and Suppliers:** each consumer's pattern as icons, a pip per train against its share, its rate, round
-    trip and how much of its use it can get; each supplier's rate, what the loops take and taken per made. Sort them,
+    trip and how much of its use it can get; each supplier's rate, what the services take and taken per made. Sort them,
     for example by what is most out of balance.
-  - **Trains:** each train's loop, or why it has none. **More** on a row opens its details.
+  - **Trains:** each train's service, or why it has none. **More** on a row opens its details.
 - **Depots** (`/st depots`): each depot signal's spot, or why it can't be used, and the train parked there.
-- **Status, jobs, fit, patterns** (`/st status`, `/st jobs`, `/st fit`, `/st patterns`): the loop plan in chat, each
-  train's loop, which consumers a train fits, and every consumer's pattern with its trains.
+- **Status, jobs, fit, patterns** (`/st status`, `/st jobs`, `/st fit`, `/st patterns`): the service plan in chat, each
+  train's service, which consumers a train fits, and every consumer's pattern with its trains.
 - **Empty cars** (`/st emptycars`, admin): deletes the cargo of the train you drive or look at;
   `/st emptycars all confirm` empties every managed train.
 - **Clear a factory** (`/st clear <radius m> confirm`, admin): deletes everything the belts, pipes, splitters,
@@ -119,7 +119,7 @@ supplier's platforms line up with the cars that load there.
   Without `confirm` it only counts them.
 - **Platforms only take their own items.** A Supply platform loads only its items and a Demand platform unloads only
   its items, whatever train docks there, so a car holding something else keeps it.
-- **Hold / Resume** in a managed train's locomotive menu: a held train stops and gets no loop until Resume.
+- **Hold / Resume** in a managed train's locomotive menu: a held train stops and gets no service until Resume.
 - **Manage new trains** (Mods menu, off by default): new trains with freight cars and no timetable are managed 30 s
   after you last added a car.
 
@@ -133,9 +133,9 @@ supplier's platforms line up with the cars that load there.
 
 ### Updating from 0.43 or earlier
 
-0.50.0 replaces trip-by-trip dispatching with loops. Loading an older save drops the trips trains were on; each
-managed train then gets its loop. Platform roles and items carry over; the removed settings (targets, least per visit,
-priority, manual rates) are ignored. Depot Signals (0.52.0) now only hold spare trains of a factory running below
+0.50.0 replaces trip-by-trip dispatching with services. Loading an older save drops the trips trains were on; each
+managed train then gets its service. Platform roles and items carry over; the removed settings (targets, least per
+visit, priority, manual rates) are ignored. Depot Signals (0.52.0) now only hold spare trains of a factory running below
 its most.
 
 ### Multiplayer

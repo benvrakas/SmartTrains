@@ -3,7 +3,7 @@
 namespace
 {
 	constexpr double FlowEpsilon = 1e-9;
-	// Upper bound on augmenting paths, so a numerical corner case can't loop for long.
+	// Upper bound on augmenting paths, so a numerical corner case can't service for long.
 	constexpr int32 MaxAugmentations = 10000;
 }
 

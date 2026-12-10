@@ -11,8 +11,8 @@ class USTButton;
 class UTextBlock;
 
 // "SmartTrains" section added under the train and station lists of the vanilla station menu (Widget_TrainStationNew):
-// its platforms in order with their roles and items, and for a consumer its loop (trains against its share, rate,
-// round trip, use) and suppliers; for a supplier what it offers and what loops take.
+// its platforms in order with their roles and items, and for a consumer its service (trains against its share, rate,
+// round trip, use) and suppliers; for a supplier what it offers and what services take.
 UCLASS()
 class USTStationPanel : public USTPanel
 {
@@ -30,10 +30,10 @@ protected:
 
 	// Sends a priority for every Demand platform of the station.
 	void SetPriority(ESTPriority NewPriority);
-	// A loop's cars (an icon each) and its stops in order, as a line of Parent.
-	void AddRouteLine(UPanelWidget* Parent, const struct FSTLoopView& Loop);
-	// Fills mLoops with a card per loop loading here (Loops without the station's own), when they changed.
-	void FillLoopCards(const TArray<struct FSTLoopView>& Loops);
+	// A service's cars (an icon each) and its stops in order, as a line of Parent.
+	void AddRouteLine(UPanelWidget* Parent, const struct FSTServiceView& Service);
+	// Fills mServices with a card per service loading here (Services without the station's own), when they changed.
+	void FillServiceCards(const TArray<struct FSTServiceView>& Services);
 
 	// Station name from its factory: shows it (bApply false) or renames the station.
 	void SendRename(bool bApply);
@@ -79,14 +79,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNote;
 
-	// Its own loop's cars and route (AddRouteLine), rebuilt when they change.
+	// Its own service's cars and route (AddRouteLine), rebuilt when they change.
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mOwnRoute;
 
 	FString mOwnRouteKey;
 
 	// Its Demand platforms' priority: Low, Medium and High (none selected while they differ), what the choice does, and
-	// why its loop runs at a higher one (FSTStationView::PriorityNote).
+	// why its service runs at a higher one (FSTStationView::PriorityNote).
 	UPROPERTY()
 	TArray<TObjectPtr<class USTSegment>> mPrioritySegments;
 
@@ -125,19 +125,19 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mSources;
 
-	// Every loop it takes part in: its own (mConsumer), then a card per loop loading here (FillLoopCards).
+	// Every service it takes part in: its own (mConsumer), then a card per service loading here (FillServiceCards).
 	UPROPERTY()
-	TObjectPtr<UTextBlock> mLoopsLabel;
+	TObjectPtr<UTextBlock> mServicesLabel;
 
 	UPROPERTY()
-	TObjectPtr<UVerticalBox> mLoops;
+	TObjectPtr<UVerticalBox> mServices;
 
 	// What the strip and each list were built for.
 	FString mStripKey;
 	FString mSourcesKey;
 	FString mArrivalsKey;
 	FString mSuppliedKey;
-	FString mLoopsKey;
+	FString mServicesKey;
 
 	UPROPERTY()
 	TObjectPtr<USTButton> mRename;

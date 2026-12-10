@@ -1,5 +1,5 @@
 // Automation tests for the one-line rule (Docs/Architecture.md, "One line"; Docs/Testing.md, "Automated tests"): the
-// arithmetic, and a simulation of loop trains on push-pull lines that applies it.
+// arithmetic, and a simulation of service trains on push-pull lines that applies it.
 // Run in the editor: sfmod test SmartTrains --filter SmartTrains.Lines
 
 #include "CoreMinimal.h"
@@ -7,7 +7,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "STLoopMath.h"
+#include "STServiceMath.h"
 
 namespace
 {
@@ -26,11 +26,11 @@ bool FSTLineOneLineTest::RunTest(const FString& Parameters)
 	const void* StationB = &Tracks[4];
 	const void* Other = &Tracks[5];
 	const TSet<const void*> Own = {StationA, StationB};
-	TestTrue(TEXT("the water line"), STLoopMath::IsOneLine({ApproachA, Single, ApproachB, StationB}, {ApproachB, Single, ApproachA, StationA}, Own));
-	TestTrue(TEXT("backing out over its own platforms doesn't count"), STLoopMath::IsOneLine({StationA, ApproachA, Single, ApproachB}, {ApproachB, Single, ApproachA}, Own));
-	TestFalse(TEXT("double track"), STLoopMath::IsOneLine({ApproachA, Single, ApproachB}, {ApproachB, Other, ApproachA}, Own));
-	TestFalse(TEXT("a passing loop one way"), STLoopMath::IsOneLine({ApproachA, Single, ApproachB}, {ApproachB, Single, Other, ApproachA}, Own));
-	TestFalse(TEXT("no way back"), STLoopMath::IsOneLine({ApproachA, Single, ApproachB}, {}, Own));
+	TestTrue(TEXT("the water line"), STServiceMath::IsOneLine({ApproachA, Single, ApproachB, StationB}, {ApproachB, Single, ApproachA, StationA}, Own));
+	TestTrue(TEXT("backing out over its own platforms doesn't count"), STServiceMath::IsOneLine({StationA, ApproachA, Single, ApproachB}, {ApproachB, Single, ApproachA}, Own));
+	TestFalse(TEXT("double track"), STServiceMath::IsOneLine({ApproachA, Single, ApproachB}, {ApproachB, Other, ApproachA}, Own));
+	TestFalse(TEXT("a passing loop one way"), STServiceMath::IsOneLine({ApproachA, Single, ApproachB}, {ApproachB, Single, Other, ApproachA}, Own));
+	TestFalse(TEXT("no way back"), STServiceMath::IsOneLine({ApproachA, Single, ApproachB}, {}, Own));
 	return true;
 }
 
@@ -38,11 +38,11 @@ bool FSTLineOneLineTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLinePickTest, "SmartTrains.Lines.PickFreeStop", LineTestFlags)
 bool FSTLinePickTest::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("its own when free"), STLoopMath::PickFreeStop({true, true}, {false, false}), 0);
-	TestEqual(TEXT("the other when its own is taken"), STLoopMath::PickFreeStop({false, true}, {false, false}), 1);
-	TestEqual(TEXT("none free: wait"), STLoopMath::PickFreeStop({false, false}, {false, false}), INDEX_NONE);
-	TestEqual(TEXT("a train waiting longer goes first"), STLoopMath::PickFreeStop({true, true}, {true, false}), 1);
-	TestEqual(TEXT("and takes the last one"), STLoopMath::PickFreeStop({true}, {true}), INDEX_NONE);
+	TestEqual(TEXT("its own when free"), STServiceMath::PickFreeStop({true, true}, {false, false}), 0);
+	TestEqual(TEXT("the other when its own is taken"), STServiceMath::PickFreeStop({false, true}, {false, false}), 1);
+	TestEqual(TEXT("none free: wait"), STServiceMath::PickFreeStop({false, false}, {false, false}), INDEX_NONE);
+	TestEqual(TEXT("a train waiting longer goes first"), STServiceMath::PickFreeStop({true, true}, {true, false}), 1);
+	TestEqual(TEXT("and takes the last one"), STServiceMath::PickFreeStop({true}, {true}), INDEX_NONE);
 	return true;
 }
 
@@ -60,9 +60,9 @@ namespace STLineSim
 	struct FTrain
 	{
 		FString Name;
-		// The loop's own stations in order, repeating.
-		TArray<int32> Loop;
-		// The loop stop it stands at or drives to.
+		// The service's own stations in order, repeating.
+		TArray<int32> Route;
+		// The service stop it stands at or drives to.
 		int32 Leg = 0;
 		// The station it stands in, or INDEX_NONE on the line.
 		int32 At = INDEX_NONE;
@@ -102,13 +102,13 @@ namespace STLineSim
 			return Stations.Add({Name, End, Kind, bConsumer});
 		}
 
-		void AddTrain(const FString& Name, const TArray<int32>& Loop, int32 Leg)
+		void AddTrain(const FString& Name, const TArray<int32>& Route, int32 Leg)
 		{
 			FTrain& Train = Trains.AddDefaulted_GetRef();
 			Train.Name = Name;
-			Train.Loop = Loop;
+			Train.Route = Route;
 			Train.Leg = Leg;
-			Train.At = Loop[Leg];
+			Train.At = Route[Leg];
 			Train.Until = Random.FRandRange(0.f, static_cast<float>(MaxStay));
 		}
 
@@ -160,7 +160,7 @@ namespace STLineSim
 
 		void Step(FTrain& Train)
 		{
-			const int32 Next = Train.Loop[(Train.Leg + 1) % Train.Loop.Num()];
+			const int32 Next = Train.Route[(Train.Leg + 1) % Train.Route.Num()];
 			// On the line: arrives, or (without the rule) stands at the line's end while its station is taken.
 			if (Train.At == INDEX_NONE)
 			{
@@ -182,7 +182,7 @@ namespace STLineSim
 				}
 				Train.At = Train.To;
 				Train.To = INDEX_NONE;
-				Train.Leg = (Train.Leg + 1) % Train.Loop.Num();
+				Train.Leg = (Train.Leg + 1) % Train.Route.Num();
 				Train.Until = Time + Random.FRandRange(static_cast<float>(MinStay), static_cast<float>(MaxStay));
 				Train.HoldUntil = Stations[Train.At].bConsumer ? Train.Until + Random.FRandRange(0.f, static_cast<float>(ConsumerHold)) : Train.Until;
 				Train.Rounds += Stations[Train.At].bConsumer ? 1 : 0;
@@ -222,7 +222,7 @@ namespace STLineSim
 							return &Other != &Train && Other.WaitSince >= 0.0 && Other.WaitSince < Since && Other.WaitFor.Contains(Stop);
 						}));
 					}
-					const int32 Pick = STLoopMath::PickFreeStop(Free, Earlier);
+					const int32 Pick = STServiceMath::PickFreeStop(Free, Earlier);
 					if (Pick == INDEX_NONE)
 					{
 						if (Train.WaitSince < 0.0)
@@ -305,8 +305,8 @@ namespace STLineSim
 
 using namespace STLineSim;
 
-// Three trains on the water line, two loops on In 1 and one on In 2, two of them sharing Out 1: the free station walks
-// round (the harmonic drive) and no train meets another.
+// Three trains on the water line, two services on In 1 and one on In 2, two of them sharing Out 1: the free station
+// walks round (the harmonic drive) and no train meets another.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLineWaterThreeTest, "SmartTrains.Lines.WaterThreeTrains", LineTestFlags)
 bool FSTLineWaterThreeTest::RunTest(const FString& Parameters)
 {
@@ -419,7 +419,7 @@ bool FSTLineLadderTest::RunTest(const FString& Parameters)
 	{
 		FTrain& Train = World.Trains[Index];
 		Train.At = Starts[Index];
-		Train.Leg = Train.Loop.IndexOfByKey(Starts[Index]) != INDEX_NONE ? Train.Loop.IndexOfByKey(Starts[Index]) : Train.Leg;
+		Train.Leg = Train.Route.IndexOfByKey(Starts[Index]) != INDEX_NONE ? Train.Route.IndexOfByKey(Starts[Index]) : Train.Leg;
 	}
 	World.Run(4 * 3600.0);
 	AddInfo(World.Report());
