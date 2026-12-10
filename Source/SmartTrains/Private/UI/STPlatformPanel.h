@@ -128,6 +128,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mLinks;
 
+	// Where the loops are shown: the station menu.
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mLinksHint;
+
 	// What the cards were built for.
 	FString mLinksKey;
 

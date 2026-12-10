@@ -1722,6 +1722,10 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 			Lines.Add(TEXT("  ") + Raise);
 		}
 	}
+	for (const FSTSourceView& Each : FindLoopsTaking(Station, nullptr))
+	{
+		Lines.Add(FString::Printf(TEXT("  Loop of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Item(Each.Item.Get()), Each.Taken, Each.Trains));
+	}
 	FString Layout;
 	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))
 	{

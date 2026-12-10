@@ -56,6 +56,37 @@ void ASTSubsystem::ApplyPlatformSettings(AFGBuildableTrainPlatformCargo* Platfor
 	SetPlatformPriority(Platform, Settings.Priority, Cause);
 }
 
+FSTLoopView ASTSubsystem::MakeLoopView(const FSTLoop& Loop, double TotalNeed) const
+{
+	FSTLoopView View;
+	View.Name = Loop.GetName();
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Stop : Loop.Round)
+	{
+		View.Route.Add(STLayout::Name(Stop.Get()));
+	}
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
+	{
+		View.Route.Add(STLayout::Name(Pull.Get()));
+	}
+	for (const FSTLoopSlot& Slot : Loop.Slots)
+	{
+		View.Cars.Add(Slot.Items.Num() > 0 ? Slot.Items[0].Get() : nullptr);
+	}
+	View.Trains = Loop.Trains.Num();
+	View.Target = Loop.Target;
+	View.AtDepot = Loop.AtDepot;
+	View.Priority = Loop.Priority;
+	View.PriorityNote = Loop.DescribeRaise();
+	View.Rate = static_cast<float>(Loop.Rate);
+	View.RoundTrip = static_cast<float>(Loop.RoundTrip);
+	View.Share = TotalNeed > 0.0 && (Loop.Trains.Num() > 0 || Loop.Target > 0) ? static_cast<float>(Loop.Need / TotalNeed) : -1.f;
+	View.Use = static_cast<float>(Loop.Use);
+	View.Problem = Loop.Problem;
+	View.bIdle = Loop.RunLevel <= 0.0 && Loop.Sources.Num() > 0 && Loop.Trains.Num() == 0;
+	View.RunNote = Loop.RunWhy.IsEmpty() || Loop.RunLevel <= 0.0 ? FString() : FString::Printf(TEXT("Runs at %.0f %%: %s."), 100.0 * Loop.RunLevel, *Loop.RunWhy);
+	return View;
+}
+
 FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCargo* Platform, int32 AppliedEdit) const
 {
 	FSTPlatformView View;
@@ -307,18 +338,8 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 	const double TotalNeed = GetTotalNeed();
 	if (Loop)
 	{
-		View.bConsumer = true;
-		View.PriorityNote = Loop->DescribeRaise();
-		View.Rate = static_cast<float>(Loop->Rate);
-		View.RoundTrip = static_cast<float>(Loop->RoundTrip);
-		View.Share = TotalNeed > 0.0 && (Loop->Trains.Num() > 0 || Loop->Target > 0) ? static_cast<float>(Loop->Need / TotalNeed) : -1.f;
-		View.Use = static_cast<float>(Loop->Use);
-		View.Trains = Loop->Trains.Num();
-		View.Target = Loop->Target;
-		View.AtDepot = Loop->AtDepot;
-		View.Problem = Loop->Problem;
-		View.bIdle = Loop->RunLevel <= 0.0 && Loop->Sources.Num() > 0 && Loop->Trains.Num() == 0;
-		View.RunNote = Loop->RunWhy.IsEmpty() || Loop->RunLevel <= 0.0 ? FString() : FString::Printf(TEXT("Runs at %.0f %%: %s."), 100.0 * Loop->RunLevel, *Loop->RunWhy);
+		FSTLoopView& Own = View.Loops.Add_GetRef(MakeLoopView(*Loop, TotalNeed));
+		Own.bOwn = true;
 		// One row per supplier and item: the slots taking the same item from it together.
 		TMap<TPair<int32, UClass*>, int32> Rows;
 		for (const FSTLoopSource& Source : Loop->Sources)
@@ -341,7 +362,29 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			Each.Taken = static_cast<float>(Source.Taken);
 		}
 	}
-	View.Loops = FindLoopsTaking(Station, nullptr);
+	// The loops loading here, most taken first.
+	TArray<FSTLoopView> Loading;
+	for (const FSTLoop& Each : mLoops)
+	{
+		TArray<TSubclassOf<UFGItemDescriptor>> Items;
+		float Taken = 0.f;
+		for (const FSTLoopSource& Source : Each.Sources)
+		{
+			if (mSuppliers.IsValidIndex(Source.Supplier) && mSuppliers[Source.Supplier].Station.Get() == Station)
+			{
+				Items.AddUnique(Source.Item.Get());
+				Taken += static_cast<float>(Source.Taken);
+			}
+		}
+		if (&Each != Loop && Items.Num() > 0)
+		{
+			FSTLoopView& Card = Loading.Add_GetRef(MakeLoopView(Each, TotalNeed));
+			Card.Items = MoveTemp(Items);
+			Card.Taken = Taken;
+		}
+	}
+	Loading.Sort([](const FSTLoopView& A, const FSTLoopView& B) { return A.Taken > B.Taken; });
+	View.Loops.Append(MoveTemp(Loading));
 	View.Arrivals = FindArrivals(Station, nullptr);
 	for (const FSTSupplier& Supplier : mSuppliers)
 	{

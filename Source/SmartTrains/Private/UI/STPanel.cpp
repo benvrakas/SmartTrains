@@ -686,11 +686,7 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		FString Right;
 		if (bLoops)
 		{
-			Right = FString::Printf(TEXT("%d %s"), Link.Trains, Link.Trains == 1 ? TEXT("train") : TEXT("trains"));
-			if (Link.AtDepot > 0)
-			{
-				Right += FString::Printf(TEXT(", %d at a depot"), Link.AtDepot);
-			}
+			Right = FString::Printf(TEXT("%.2f / min"), Link.Taken);
 		}
 		else
 		{

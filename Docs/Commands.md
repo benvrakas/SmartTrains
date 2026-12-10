@@ -38,7 +38,8 @@ Setting a role switches the platform to load (supply) or unload (demand and sink
 
 ## Stations (look at a station or one of its platforms)
 
-- `/st station`: its platform layout and, for a consumer, its loop (priority, rate, round trip, trains).
+- `/st station`: its platform layout, for a consumer its loop (priority, rate, round trip, trains), and the loops
+  loading there.
 - `/st station priority low`, `medium` or `high`: sets every Demand platform of the station.
 
 ## Station set-up

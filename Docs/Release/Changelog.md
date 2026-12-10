@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.82.0 (beta)
+
+- **Loops on the station menu.** The station menu's SmartTrains tab is now the place for a station's loops: under its
+  platforms it says what the station loads and unloads, then shows its own loop (trains, rate, round trip, priority,
+  the cars and the route in the order trains run it) and a card for every loop loading there (what it takes, its
+  trains, round trip, priority, cars, route and any problem). The platform menus keep their own flows (who takes from a
+  Supply platform and how much, a Demand platform's suppliers) and point to the station menu for the loops.
+- `/st station` also lists the loops loading there.
+
 ## 0.81.0 (beta)
 
 - **Priority per Demand platform.** Each Demand platform's menu has Low / Medium / High (Medium by default); a station's

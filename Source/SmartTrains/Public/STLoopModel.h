@@ -125,8 +125,9 @@ struct FSTLoop
 	// Its consumer's run level, and why it is below 1 (FSTDemand).
 	double RunLevel = 1.0;
 	FString RunWhy;
-	// Round trip over its suppliers with the stays. [s]
+	// Round trip over its suppliers with the stays [s], and their stations in the order of that round.
 	double RoundTrip = 0.0;
+	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Round;
 	// Some item's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
 	// trains serve it.
 	bool bPushPullOnly = false;

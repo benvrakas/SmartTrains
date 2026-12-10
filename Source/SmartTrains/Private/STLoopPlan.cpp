@@ -627,9 +627,10 @@ void ASTSubsystem::FormLoops()
 		double Travel = 0.0;
 		const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), Loop.bPushPullOnly, &Travel);
 		RoundTrip += Travel;
-		for (const AFGTrainStationIdentifier* Each : Round)
+		for (AFGTrainStationIdentifier* Each : Round)
 		{
 			RoundTrip += EstimateStaySeconds(Each);
+			Loop.Round.Add(Each);
 		}
 		Loop.RoundTrip = RoundTrip;
 		Loop.Need = Loop.Sources.Num() > 0 ? Loop.Rate * Loop.RunLevel * RoundTrip / 60.0 : 0.0;

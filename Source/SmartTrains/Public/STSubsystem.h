@@ -111,6 +111,8 @@ public:
 	// The loops taking Items from Station, one row per loop and item, most taken first (FSTPlatformView::Links). Null
 	// Items: any item.
 	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
+	// A loop's card for the station menu; TotalNeed: GetTotalNeed.
+	FSTLoopView MakeLoopView(const FSTLoop& Loop, double TotalNeed) const;
 	FSTStationView MakeStationView(const AFGTrainStationIdentifier* Station, int32 AppliedEdit) const;
 
 	//~ Readouts for chat and the migration report (STSubsystem.cpp; the plan's in STMonitor.cpp).

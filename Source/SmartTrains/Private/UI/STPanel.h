@@ -135,8 +135,8 @@ protected:
 	static FText PriorityHint(ESTPriority Priority);
 	// Fills Box with a card per due train (at most Max), rebuilding only when the rows changed since Key.
 	void FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key);
-	// Fills Box with a card per link: bLoops, loops taking from a supplier (consumer, trains, take); else a consumer's
-	// suppliers (travel time, take of what they make). Rebuilt only when the rows changed since Key.
+	// Fills Box with a card per link: bLoops, loops taking from a supplier (consumer, take); else a consumer's suppliers
+	// (travel time, take of what they make). Rebuilt only when the rows changed since Key.
 	void FillLinkCards(UVerticalBox* Box, const TArray<struct FSTSourceView>& Links, bool bLoops, FString& Key);
 
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;

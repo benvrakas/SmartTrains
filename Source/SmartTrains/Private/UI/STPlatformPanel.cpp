@@ -173,8 +173,10 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	SetFill(B);
 	mStatLoops = MakeStat(B, LOCTEXT("PlatformLoops", "loops"));
 	mNext = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Text, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
-	mLinksLabel = MakeLabel(mMain, LOCTEXT("LinksLabel", "Loops taking from here"));
+	mLinksLabel = MakeLabel(mMain, LOCTEXT("LinksLabel", "Taken from here by"));
 	mLinks = MakeVBox(mMain);
+	mLinksHint = MakeTinted(mMain, LOCTEXT("LinksHint", "Loops belong to the station: its menu's SmartTrains tab shows each loop's cars, route and trains."), 9, STStyle::Muted,
+		false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 	mLines = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 	mEditedBy = MakeTinted(mMain, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
@@ -304,10 +306,11 @@ void USTPlatformPanel::RefreshLinks(const FSTPlatformView& View, bool bWorks)
 {
 	const bool bSupply = View.Role == ESTRole::Supply;
 	FillLinkCards(mLinks, View.Links, bSupply, mLinksKey);
-	mLinksLabel->SetText(FText::FromString((bSupply ? FString(TEXT("Loops taking from here")) : FString(TEXT("Supplied from"))).ToUpper()));
+	mLinksLabel->SetText(FText::FromString((bSupply ? FString(TEXT("Taken from here by")) : FString(TEXT("Supplied from"))).ToUpper()));
 	const bool bShow = bWorks && View.Links.Num() > 0;
 	mLinksLabel->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mLinks->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mLinksHint->SetVisibility(bWorks && View.bOnStation ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void USTPlatformPanel::SendEdit(const TCHAR* What)

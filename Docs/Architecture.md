@@ -863,8 +863,12 @@ second after it opens, to check that.
   none), its pattern and its loop's stops, in a scroll box at most 230 px tall. (0.3.0 had it in the info column, where it covered the power and speed
   stats and ran off the bottom.) "Keep vanilla" is only in chat and the migration tool. While the train is managed,
   the vanilla "Edit timetable" button is disabled on every refresh, and enabled again when the menu closes.
-- **Station panel.** Layout, the station's loop (as a consumer) and the network's status; everything per platform is
-  in the platform menus.
+- **Station panel.** The hub for the station's loops (0.82.0): what it loads and unloads, its platform tiles, then
+  **Loops**: its own loop's card (it unloads there: trains ring, rate, round trip, share, priority row, cars and route)
+  and a card per loop loading there (`FSTLoopView` from `MakeLoopView`: consumers, items and take here, trains of
+  target, round trip, priority, cars, route in the order of its round, problem). Then trains due, its own loop's
+  suppliers and what it offers. Loops belong to stations, so the platform menus show only their own flows (Supply: who
+  takes from it and how much; Demand: its suppliers) and point to the station menu for the loops.
 - **Migration window** (`USTMigrationWindow`). Not part of any vanilla menu: `/st migrate` without a step sends
   `Client_OpenMigrationWindow` to the player, which adds the window to the viewport 0.2 s later (after the chat has
   closed and given the input back) and takes the input in UI-only mode. Close or Escape removes it and gives the

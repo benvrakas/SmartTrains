@@ -309,6 +309,78 @@ struct SMARTTRAINS_API FSTTrainView
 };
 
 // What the server sends the station menu about one station and the network.
+// A loop a station takes part in, for the station menu (Docs/Architecture.md, "Station menu"): its own (it unloads
+// there) or one loading there.
+USTRUCT()
+struct SMARTTRAINS_API FSTLoopView
+{
+	GENERATED_BODY()
+
+	// Its consumers' names, "A + B".
+	UPROPERTY()
+	FString Name;
+
+	// The station unloads on it; else it loads Items there, Taken in all. [car loads/min]
+	UPROPERTY()
+	bool bOwn = false;
+
+	UPROPERTY()
+	TArray<TSubclassOf<UFGItemDescriptor>> Items;
+
+	UPROPERTY()
+	float Taken = 0.f;
+
+	// Its stops in the order its trains run them: the pickups, then its consumers.
+	UPROPERTY()
+	TArray<FString> Route;
+
+	// A car per slot, by its first item.
+	UPROPERTY()
+	TArray<TSubclassOf<UFGItemDescriptor>> Cars;
+
+	UPROPERTY()
+	int32 Trains = 0;
+
+	UPROPERTY()
+	int32 Target = 0;
+
+	UPROPERTY()
+	int32 AtDepot = 0;
+
+	// Its priority, and why it runs above its platforms' own (FSTLoop::DescribeRaise).
+	UPROPERTY()
+	ESTPriority Priority = ESTPriority::Medium;
+
+	UPROPERTY()
+	FString PriorityNote;
+
+	// Its busiest slot's rate [car loads/min], its round trip [s], and its share of all managed trains' need (-1 if it
+	// has none). [0..1]
+	UPROPERTY()
+	float Rate = 0.f;
+
+	UPROPERTY()
+	float RoundTrip = 0.f;
+
+	UPROPERTY()
+	float Share = -1.f;
+
+	// Share of its machines that want input now. [0..1]
+	UPROPERTY()
+	float Use = 1.f;
+
+	UPROPERTY()
+	FString Problem;
+
+	// A relay running below its full rate: "Runs at 40 %: ..." (Docs/Architecture.md, "Relays").
+	UPROPERTY()
+	FString RunNote;
+
+	// A relay no loop needs the output of now: it gets no trains, and that is right.
+	UPROPERTY()
+	bool bIdle = false;
+};
+
 USTRUCT()
 struct SMARTTRAINS_API FSTStationView
 {
@@ -340,63 +412,24 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	TArray<FSTPlatformChip> Platforms;
 
-	// It is a consumer (its loop's numbers below), and a supplier (Supplies).
-	UPROPERTY()
-	bool bConsumer = false;
-
-	// Its Demand platforms' priority; bPriorityMixed when they differ (Priority is then the highest). PriorityNote: why
-	// its loop runs at a higher one, as FSTPlatformView::PriorityNote.
+	// Its Demand platforms' priority; bPriorityMixed when they differ (Priority is then the highest).
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
 
 	UPROPERTY()
 	bool bPriorityMixed = false;
 
+	// Every loop it takes part in: its own first (a consumer), then those loading here, most taken first.
 	UPROPERTY()
-	FString PriorityNote;
+	TArray<FSTLoopView> Loops;
 
-	UPROPERTY()
-	float Rate = 0.f;
-
-	UPROPERTY()
-	float RoundTrip = 0.f;
-
-	// Its share of all managed trains' need, -1 if it has none. [0..1]
-	UPROPERTY()
-	float Share = -1.f;
-
-	UPROPERTY()
-	float Use = 1.f;
-
-	UPROPERTY()
-	int32 Trains = 0;
-
-	UPROPERTY()
-	int32 Target = 0;
-
-	UPROPERTY()
-	int32 AtDepot = 0;
-
-	UPROPERTY()
-	FString Problem;
-
-	// A relay running below its full rate: "Runs at 40 %: ..." (Docs/Architecture.md, "Relays").
-	UPROPERTY()
-	FString RunNote;
-
-	// A relay no loop needs the output of now: it gets no trains, and that is right.
-	UPROPERTY()
-	bool bIdle = false;
-
+	// Its own loop's suppliers, one per supplier and item.
 	UPROPERTY()
 	TArray<FSTSourceView> Suppliers;
 
+	// What it offers, one per item: its most rate and what loops take of it.
 	UPROPERTY()
 	TArray<FSTSourceView> Supplies;
-
-	// A supplier: each loop taking one of its items (as FSTPlatformView::Links for a supply platform).
-	UPROPERTY()
-	TArray<FSTSourceView> Loops;
 
 	// Trains due to load or unload at any of its platforms, as FSTPlatformView::Arrivals.
 	UPROPERTY()
@@ -404,6 +437,9 @@ struct SMARTTRAINS_API FSTStationView
 
 	UPROPERTY()
 	int32 AppliedEdit = 0;
+
+	// Its own loop (Loops' first when it is a consumer), or null.
+	const FSTLoopView* GetOwnLoop() const { return Loops.Num() > 0 && Loops[0].bOwn ? &Loops[0] : nullptr; }
 };
 
 // One platform of a station in a migration preview.

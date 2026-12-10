@@ -30,6 +30,10 @@ protected:
 
 	// Sends a priority for every Demand platform of the station.
 	void SetPriority(ESTPriority NewPriority);
+	// A loop's cars (an icon each) and its stops in order, as a line of Parent.
+	void AddRouteLine(UPanelWidget* Parent, const struct FSTLoopView& Loop);
+	// Fills mLoops with a card per loop loading here (Loops without the station's own), when they changed.
+	void FillLoopCards(const TArray<struct FSTLoopView>& Loops);
 
 	// Station name from its factory: shows it (bApply false) or renames the station.
 	void SendRename(bool bApply);
@@ -37,6 +41,10 @@ protected:
 	void ShowSetUp(const TArray<FString>& Lines, uint8 Ready);
 	// The station panel's widgets (none of them in the set-up bar, which shares the class).
 	FBadge mRole;
+
+	// "Loads Iron Plate · Unloads Iron Ore", from its platforms.
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mSummary;
 
 	UPROPERTY()
 	TObjectPtr<class UWrapBox> mStrip;
@@ -70,6 +78,12 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNote;
+
+	// Its own loop's cars and route (AddRouteLine), rebuilt when they change.
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mOwnRoute;
+
+	FString mOwnRouteKey;
 
 	// Its Demand platforms' priority: Low, Medium and High (none selected while they differ), what the choice does, and
 	// why its loop runs at a higher one (FSTStationView::PriorityNote).
@@ -111,7 +125,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mSources;
 
-	// The loops taking from a supplier (FillLinkCards).
+	// Every loop it takes part in: its own (mConsumer), then a card per loop loading here (FillLoopCards).
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mLoopsLabel;
 
