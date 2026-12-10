@@ -1077,7 +1077,7 @@ four tables:
   - Details: every supplier and consumer of the item, and what a short item holds back: the products of the factories
     behind its short consumers (their scanned outputs).
   - It reads only what suppliers make, what consumers use and what services take, not which station anchors a service,
-    so it stays as it is when suppliers get services of their own (plan: supplier services, "push" distribution).
+    so it stays as it is whichever station a service stands at and when services merge.
 - **Consumers:** pattern, rate (car loads per minute), round trip, share of the need, trains, and what its suppliers
   can give of what it uses ("Can get"); details: pattern, suppliers taken, and the consumer's problem. Unserved first.
 - **Suppliers:** per station and item, what it makes and what services take (items or m3 per minute), and taken per
