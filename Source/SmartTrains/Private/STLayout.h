@@ -41,7 +41,7 @@ public:
 	// Narrows Platform's load or unload filter to its SmartTrains items, or blocks the transfer if none are left.
 	static void LimitTransfer(AFGBuildableTrainPlatformCargo* Platform);
 
-	// The stay of the train docked at Station (Docs/Architecture.md, "Leaving the consumer"). bHold: it stays until
+	// The stay of the train docked at Station (Docs/Architecture.md, "Leaving the anchor"). bHold: it stays until
 	// released, unloading as room appears, for at most Seconds more; otherwise it leaves once its platforms finish the
 	// transfer under way. Changes only the station's copy of the docked stop's rules, which its platforms read on every
 	// docking update, not the timetable.

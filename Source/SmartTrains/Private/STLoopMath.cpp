@@ -225,22 +225,40 @@ TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
 	return Taken;
 }
 
-STLoopMath::EConsumerExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
+STLoopMath::EAnchorExit STLoopMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
 	int64 ShortPlanned, double Share)
 {
 	if (bNeeded)
 	{
-		return EConsumerExit::Needed;
+		return EAnchorExit::Needed;
 	}
 	if (bShort && ShortPlanned > 0 && ShortHave >= ShortPlanned * Share)
 	{
-		return EConsumerExit::Short;
+		return EAnchorExit::Short;
 	}
 	if (bConsumerTakesMore)
 	{
-		return EConsumerExit::Stay;
+		return EAnchorExit::Stay;
 	}
-	return Planned <= 0 || Have >= Planned * Share ? EConsumerExit::Supply : EConsumerExit::Stay;
+	return Planned <= 0 || Have >= Planned * Share ? EAnchorExit::Round : EAnchorExit::Stay;
+}
+
+STLoopMath::EAnchorExit STLoopMath::DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull,
+	int64 Taken, int64 Full, double Share)
+{
+	if (bNeeded)
+	{
+		return EAnchorExit::Needed;
+	}
+	if (bShort && ShortFull > 0 && ShortHeld >= ShortFull * Share)
+	{
+		return EAnchorExit::Short;
+	}
+	if (bSupplierGivesMore || !bFull)
+	{
+		return EAnchorExit::Stay;
+	}
+	return Full <= 0 || Taken >= Full * Share ? EAnchorExit::Round : EAnchorExit::Stay;
 }
 
 bool STLoopMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)

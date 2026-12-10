@@ -31,19 +31,27 @@ namespace STLoopMath
 	// anyway. Returns the amount taken from each offer, in Offers' order, and lowers their Spare.
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
 
-	// Leaving the consumer (Docs/Architecture.md, "Leaving the consumer"): whether a loop train docked at its consumer
-	// goes now. Another train needing the station sends it at once. The consumer running short of an item the train has
-	// none left of (bShort) sends it once its suppliers hold Share of a full load of those items (ShortPlanned) for it
-	// (ShortHave). Otherwise it stays while the consumer has room for what it brought, then goes once its suppliers hold
-	// Share of a full load (Planned) for it (Have).
-	enum class EConsumerExit : uint8
+	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a loop train standing at its anchor goes
+	// now. Stay; Needed: another train needs the station; Short: a consumer runs short of what its round brings; Round:
+	// its round has enough to do.
+	enum class EAnchorExit : uint8
 	{
 		Stay,
 		Needed,
 		Short,
-		Supply,
+		Round,
 	};
-	EConsumerExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave, int64 ShortPlanned,
+	// A pull loop's consumer. Another train needing the station sends it at once. The consumer running short of an item
+	// the train has none left of (bShort) sends it once its suppliers hold Share of a full load of those items
+	// (ShortPlanned) for it (ShortHave). Otherwise it stays while the consumer has room for what it brought, then goes
+	// once its suppliers hold Share of a full load (Planned) for it (Have).
+	EAnchorExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave, int64 ShortPlanned,
+		double Share);
+	// A push loop's supplier. Another train needing the station sends it at once. A consumer on its round running short
+	// of items it carries (bShort) sends it once it holds Share of a full load of those items (ShortHeld of ShortFull).
+	// Otherwise it stays while the supplier has stock for its room and until it is full (bFull), then goes once its
+	// consumers will take Share of a full load (Full) of what it holds (Taken).
+	EAnchorExit DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull, int64 Taken, int64 Full,
 		double Share);
 
 	// Whether a consumer platform holding OnPlatform runs dry before a train leaving now is back in Seconds; its factory
@@ -60,7 +68,7 @@ namespace STLoopMath
 	// The time of that round, the stays left out. [s]
 	double RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order);
 
-	// Skipping a pickup (Docs/Architecture.md, "Skipping a pickup"): whether a car holding Held needs no more to fill its
+	// Skipping a stop (Docs/Architecture.md, "Skipping a stop"): whether a car holding Held needs no more to fill its
 	// consumer platform when it arrives in Seconds. The platform holds PlatformHeld of PlatformCapacity and its
 	// factory takes at most PerSecond from it (below 0: not known, so the platform may be empty by then).
 	bool IsPickupCovered(double Held, double PlatformCapacity, double PlatformHeld, double PerSecond, double Seconds);

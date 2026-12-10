@@ -723,7 +723,7 @@ void ASTSubsystem::MonitorTrains()
 		}
 		if (State.bConsumerWait)
 		{
-			CheckConsumerWait(State);
+			CheckAnchorWait(State);
 		}
 		// On one line: waiting for a free station, or standing in the station it left about to go on to a taken one
 		// (a new job, or a dock over the hook didn't see; Docs/Architecture.md, "One line").
@@ -960,7 +960,7 @@ bool ASTSubsystem::SetTrainHeld(AFGTrain* Train, bool bHold, const FString& Caus
 	State->bHeld = bHold;
 	if (State->bConsumerWait)
 	{
-		EndConsumerWait(*State, TEXT("held by the Hold button"), true);
+		EndAnchorWait(*State, TEXT("held by the Hold button"), true);
 	}
 	UE_LOG(LogSmartTrains, Log, TEXT("HOLD %s %s by %s%s"), *STLayout::Name(Train), bHold ? TEXT("held") : TEXT("resumed"), *Cause,
 		State->bHasJob ? *FString::Printf(TEXT(" (job %d: %s)"), State->Job.Id, *State->Job.Summary) : TEXT(""));
@@ -1190,8 +1190,8 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
 		bCheckSoon = true;
 	}
-	// At its loop's consumer SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the consumer").
-	BeginConsumerWait(State, Station);
+	// At its loop's anchor SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the anchor").
+	BeginAnchorWait(State, Station);
 }
 
 void ASTSubsystem::OnUndocked(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay)
@@ -1231,26 +1231,26 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	{
 		AddHistory(Station, Line);
 	}
-	// Its loop's consumer: whether it took everything the train brought (AssignTrains moves a train it didn't).
-	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == State.Job.Legs.Num() - 1)
+	// Its loop's last delivery of the round: whether its consumers took everything the train brought (AssignTrains moves a
+	// train they didn't).
+	const int32 LastUnload = State.Job.Legs.FindLastByPredicate([](const FSTJobLeg& Each)
+	{
+		return Each.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad; });
+	});
+	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == LastUnload)
 	{
 		State.bConsumerFull = Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad && CountInCar(Work.Car, Work.Item) > 0; });
 	}
 	++State.Job.Leg;
 	State.Job.LegStartedAt = Now();
-	SkipCoveredPickups(State, Station);
-	// Its loop's last supplier done: a spare train parks full instead of delivering (Docs/Architecture.md, "Depot signals").
-	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == State.Job.Legs.Num() - 1 && ParkIfSpare(State))
+	if (State.Job.Leg >= State.Job.Legs.Num())
 	{
-		return;
-	}
-	if (State.Job.Leg < State.Job.Legs.Num())
-	{
-		return;
-	}
-	// A loop starts its next round (its timetable repeats by itself); other jobs end here.
-	if (State.Job.Kind == ESTJobKind::Loop)
-	{
+		// Other jobs end here; a loop starts its next round (its timetable repeats by itself).
+		if (State.Job.Kind != ESTJobKind::Loop)
+		{
+			FinishJob(State);
+			return;
+		}
 		State.Job.Leg = 0;
 		++State.Job.Rounds;
 		UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
@@ -1268,10 +1268,13 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 			return;
 		}
 		State.ClearingSince = -1.0;
-		SkipCoveredPickups(State, Station);
-		return;
 	}
-	FinishJob(State);
+	SkipIdleStops(State, Station);
+	// Its loads done, about to deliver: a spare train parks full instead (Docs/Architecture.md, "Depot signals").
+	if (State.Job.Kind == ESTJobKind::Loop && State.Job.Leg == State.Job.GetFirstLeg(false))
+	{
+		ParkIfSpare(State);
+	}
 }
 
 void ASTSubsystem::LearnDockMap(AFGTrain* Train, AFGTrainStationIdentifier* Station)

@@ -44,7 +44,7 @@ namespace
 	FText DistributionHint(ESTDistribution Distribution)
 	{
 		return Distribution == ESTDistribution::Push
-			? LOCTEXT("HintPush", "Push: this station's own trains load here and take the items round the consumers that need them. Not active yet: consumers' loops still fetch from here until supplier loops are built.")
+			? LOCTEXT("HintPush", "Push: this station's own trains load here until full and take the items round the consumers that need them.")
 			: LOCTEXT("HintPull", "Pull: consumers' loops come here and load what their factories need.");
 	}
 

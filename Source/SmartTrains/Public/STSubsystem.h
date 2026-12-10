@@ -220,8 +220,14 @@ public:
 	// match; the split gives trains to the loops they match best first.
 	int32 GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) const;
 	// Whether Train's cars line up with Loop's slots (a freight car beside every slot's platform, whatever it holds, a
-	// different car for each); OutCars gets the car beside each slot, OutWhy why not.
-	bool FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const;
+	// different car for each) and, for a push loop, serve every consumer on its round (GetPushUnloads, without a
+	// conflict); OutCars gets the car beside each slot, OutWhy why not, bOutCarsFit whether the slots' cars line up.
+	bool FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy, bool* bOutCarsFit = nullptr) const;
+	// A push loop's unloads at Consumer for Train's slot cars (Cars, FitsLoop): each slot item the Demand platform
+	// beside the car takes, a full car planned. OutConflict: without Freight Car Control, a car the game would unload
+	// into a platform that doesn't take its item.
+	TArray<FSTCarWork> GetPushUnloads(const AFGTrain* Train, const FSTLoop& Loop, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
+		FString& OutConflict) const;
 
 	//~ Begin AActor
 	virtual void BeginPlay() override;
@@ -237,33 +243,41 @@ public:
 private:
 	// Fast checks of every managed train: docking, job progress, external timetable changes. [0.25 s]
 	void MonitorTrains();
-	//~ Leaving the consumer (STStops.cpp; Docs/Architecture.md, "Leaving the consumer").
+	//~ Leaving the anchor (STStops.cpp; Docs/Architecture.md, "Leaving the anchor").
+	// When the train would reach each stop of its job leaving its anchor (the last stop) now, its anchor last: travel and
+	// the stays before. [s] -1 from the first trip with no known way.
+	TArray<double> GetArrivals(const FSTTrainState& State) const;
 	// A full round's load (OutPlanned), what the train would load in its next round (OutWant) and what its suppliers'
-	// platforms hold for it now, less what trains heading there before it will take (OutHave); a fluid in inventory units.
-	// With Items, only the loads of those items count.
+	// platforms will hold for it when it gets there, less what trains heading there before it will take (OutHave); a
+	// fluid in inventory units. With Items, only the loads of those items count.
 	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items = nullptr) const;
+	// A push train at its supplier: a full load (OutFull), what its cars hold of it (OutHeld) and what its consumers'
+	// platforms will have room for of that when it gets there (OutTaken). With Items, only those items count.
+	void GetRoundDemand(const FSTTrainState& State, int64& OutHeld, int64& OutTaken, int64& OutFull, const TSet<UClass*>* Items = nullptr) const;
 	// What the machines behind supply platform Platform make of Item per second now (recipe rate times productivity),
 	// a machine shared by several of the station's supply platforms counted in equal parts.
 	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
-	// The items the consumer of the train's loop runs short of (STLoopMath::IsRunningShort over the loop's round trip)
-	// whose cars hold none left; OutWhy says how much each platform holds.
+	// The items a consumer platform the train unloads at runs short of before the train could unload there, leaving its
+	// anchor now (STLoopMath::IsRunningShort): at its anchor what it loads again (its car holds none left), elsewhere what
+	// its car holds. OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
 	// The most per second the factory behind the Demand platform Platform takes of Item (its demand's slot); below 0 if
 	// not known.
 	double GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
 	// tracks or the tracks under Docked (GetBodyTracks), or a train waiting for Station to be free on one line;
-	// Docked and trains waiting at their consumers left out. Null if none.
+	// Docked and trains waiting at their anchors left out. Null if none.
 	AFGTrain* FindTrainNeeding(const AFGTrainStationIdentifier* Station, const AFGTrain* Docked);
-	// Holds a loop train that docked at its consumer; CheckConsumerWait lets it go.
-	void BeginConsumerWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
+	// Holds a loop train that docked at its anchor; CheckAnchorWait lets it go.
+	void BeginAnchorWait(FSTTrainState& State, AFGTrainStationIdentifier* Station);
 	// bDockOver: its dock just ended (stand or go now); else the regular look, every ConsumerCheckSeconds.
-	void CheckConsumerWait(FSTTrainState& State, bool bDockOver = false);
-	// True if a platform at its consumer has room for half a car of what the train holds for it, or all of it.
-	bool HasConsumerRoom(const FSTTrainState& State, FString& OutWhy) const;
+	void CheckAnchorWait(FSTTrainState& State, bool bDockOver = false);
+	// True if cargo can move at its anchor now: a platform there has room for half a car of what the train holds for it
+	// (or all of it), or holds half a car (or all its room) for a car loading there.
+	bool HasAnchorWork(const FSTTrainState& State, FString& OutWhy) const;
 	// Ends the wait; a train standing between docks finishes its stop there, and bDrive switches its autopilot on again.
-	void EndConsumerWait(FSTTrainState& State, const FString& Why, bool bDrive);
-	// Docks a train standing at its consumer again where it stands; false (and OutWhy) if it can't.
+	void EndAnchorWait(FSTTrainState& State, const FString& Why, bool bDrive);
+	// Docks a train standing at its anchor again where it stands; false (and OutWhy) if it can't.
 	bool DockAgain(FSTTrainState& State, AFGTrainStationIdentifier* Station, FString& OutWhy);
 	//~ One line (Docs/Architecture.md, "One line"): a loop train goes on to a station on one line with the one it
 	// leaves only once that station is free.
@@ -374,9 +388,9 @@ private:
 	//~ Depot signals (Docs/Architecture.md, "Depot signals"): trains a consumer's use doesn't need now wait there.
 	// Measures each demand's Use, sets each loop's Use and Wanted; wakes depot trains of loops that need them back.
 	void UpdateUse();
-	// After its loop's last supplier: a train its consumer's use doesn't need now parks full. Full, it drives to a free
-	// depot signal; not yet full, it goes round its suppliers again (skipping its consumer) while a depot signal is
-	// free for it. True if its plan changed.
+	// Its loads done, before its first delivery: a train its consumers' use doesn't need now parks full. Full, it drives
+	// to a free depot signal; not yet full, it goes round its loads again (skipping its deliveries) while a depot signal
+	// is free for it, unless it just left them. True if its plan changed.
 	bool ParkIfSpare(FSTTrainState& State);
 	// Whether every car its loop loads is full.
 	bool IsLoopFull(const FSTTrainState& State) const;
@@ -429,9 +443,10 @@ private:
 	// The stop at Station is over after Stay seconds: what moved is counted and the job moves on to its next leg (a
 	// loop starts again, other jobs end).
 	void FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* Station, double Stay);
-	// A loop train that just left From: passes each pickup ahead whose cars already hold enough to fill their consumer
-	// platforms on arrival (Docs/Architecture.md, "Skipping a pickup").
-	void SkipCoveredPickups(FSTTrainState& State, const AFGTrainStationIdentifier* From);
+	// A loop train that just left From: passes each stop ahead before its anchor with nothing to do, where every car
+	// loading already holds enough to fill its consumer platform on arrival and no car unloading holds any of its item
+	// (Docs/Architecture.md, "Skipping a stop").
+	void SkipIdleStops(FSTTrainState& State, const AFGTrainStationIdentifier* From);
 	// Whether Load's car already holds enough to fill its consumer platform when it gets there in Seconds; OutWhy says
 	// how much it holds and needs.
 	bool IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, double Seconds, FString& OutWhy) const;

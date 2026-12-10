@@ -933,20 +933,22 @@ int32 ASTSubsystem::GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) cons
 	return IdleCars + FMath::Abs(STLayout::GetVehicles(Train).Num() - Places);
 }
 
-bool ASTSubsystem::FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const
+bool ASTSubsystem::FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy, bool* bOutCarsFit) const
 {
 	OutCars.Reset();
-	if (Loop.IsPush())
+	if (bOutCarsFit)
 	{
-		OutWhy = TEXT("push loops get trains in the next step");
-		return false;
+		*bOutCarsFit = false;
 	}
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
+	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Loop.Pulls, &Loop.Pushes})
 	{
-		if (!CanServe(Train, Pull.Get()))
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Anchor : *List)
 		{
-			OutWhy = TEXT("not on its rail network");
-			return false;
+			if (!CanServe(Train, Anchor.Get()))
+			{
+				OutWhy = TEXT("not on its rail network");
+				return false;
+			}
 		}
 	}
 	if (Loop.bPushPullOnly && !IsPushPull(Train))
@@ -983,6 +985,22 @@ bool ASTSubsystem::FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<A
 		// (HoldsOtherCargo), so what it holds now doesn't matter.
 		OutCars.Add(Car);
 	}
+	if (bOutCarsFit)
+	{
+		*bOutCarsFit = true;
+	}
+	// A push loop: every consumer on its round gets something from its cars.
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Consumer : Loop.IsPush() ? Loop.Round : TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>())
+	{
+		FString Conflict;
+		const bool bServed = GetPushUnloads(Train, Loop, OutCars, Consumer.Get(), Conflict).Num() > 0;
+		if (!bServed || !Conflict.IsEmpty())
+		{
+			OutWhy = bServed ? Conflict : FString::Printf(TEXT("none of its cars stands beside a Demand platform of %s that takes what the car carries"), *STLayout::Name(Consumer.Get()));
+			OutCars.Reset();
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -1008,11 +1026,16 @@ void ASTSubsystem::AssignTrains()
 		const int32* Index = OnNow.Find(State);
 		return Index ? *Index : INDEX_NONE;
 	};
-	// Which loops each train fits, and how far its consist is from each one's stations (GetMismatch).
+	// Which loops each train fits, and how far its consist is from each one's stations (GetMismatch). A push loop keeps
+	// why the first train whose cars line up with its slots doesn't fit it.
 	TMap<const FSTTrainState*, TArray<int32>> Fits;
 	TMap<TPair<const FSTTrainState*, int32>, int32> Mismatch;
 	TArray<int32> Fitting;
 	Fitting.Init(0, mLoops.Num());
+	for (FSTLoop& Loop : mLoops)
+	{
+		Loop.FitWhy.Reset();
+	}
 	for (const FSTTrainState* State : Available)
 	{
 		TArray<int32>& List = Fits.Add(State);
@@ -1020,11 +1043,16 @@ void ASTSubsystem::AssignTrains()
 		{
 			TArray<AFGFreightWagon*> Cars;
 			FString Why;
-			if (FitsLoop(State->Train, mLoops[Index], Cars, Why))
+			bool bCarsFit = false;
+			if (FitsLoop(State->Train, mLoops[Index], Cars, Why, &bCarsFit))
 			{
 				List.Add(Index);
 				++Fitting[Index];
 				Mismatch.Add(TPair<const FSTTrainState*, int32>(State, Index), GetMismatch(State->Train, mLoops[Index]));
+			}
+			else if (bCarsFit && mLoops[Index].FitWhy.IsEmpty())
+			{
+				mLoops[Index].FitWhy = FString::Printf(TEXT("%s: %s"), *STLayout::Name(State->Train), *Why);
 			}
 		}
 	}
@@ -1102,6 +1130,11 @@ void ASTSubsystem::AssignTrains()
 		Loop.Problem = Loop.ModelProblem;
 		Loop.Cause = Loop.ModelCause;
 		Tiers.Add(static_cast<uint8>(Loop.Priority));
+		if (Fitting[Index] == 0 && Loop.Problem.IsEmpty() && !Loop.FitWhy.IsEmpty())
+		{
+			Loop.Problem = FString::Printf(TEXT("no managed train serves every consumer on its round (%s)"), *Loop.FitWhy);
+			Loop.Cause = TEXT("no train serves all its consumers");
+		}
 		if (Fitting[Index] == 0 && Loop.Problem.IsEmpty())
 		{
 			// The platforms it needs a freight car beside.

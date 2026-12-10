@@ -72,7 +72,8 @@ FString ASTSubsystem::DescribeWork(const FSTTrainState& State) const
 	{
 		const FSTLoop* Loop = FindLoop(State.Loop);
 		return FString::Printf(TEXT("%s: %s uses %.0f %% of its machines now"), State.Phase == ESTTrainPhase::Parked ? TEXT("waiting full at a depot signal")
-			: mDepotTrips.Contains(State.Train) ? TEXT("on its way to a depot signal, full") : TEXT("spare, filling up at its suppliers before it parks"),
+			: mDepotTrips.Contains(State.Train) ? TEXT("on its way to a depot signal, full")
+			: State.Loop.Pushes.Num() > 0 ? TEXT("spare, filling up at its supplier before it parks") : TEXT("spare, filling up at its suppliers before it parks"),
 			Loop ? *Loop->GetName() : TEXT("its consumer"), Loop ? 100.0 * Loop->Use : 0.0);
 	}
 	if (!State.bHasJob)
@@ -129,7 +130,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Idle += State.bHasJob ? 0 : 1;
 		FSTMonitorRow& Row = View.Trains.AddDefaulted_GetRef();
 		Row.Title = STLayout::Name(State.Train);
-		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait && State.bConsumerStanding ? TEXT("Waiting at its consumer") : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
+		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait && State.bConsumerStanding ? (State.Job.Loop.Pushes.Num() > 0 ? TEXT("Waiting at its supplier") : TEXT("Waiting at its consumer")) : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
 		Row.Severity = !State.bHasJob && !State.bHeld ? 1 : 0;
 		Row.Columns.Add(State.Loop.IsEmpty() ? FString(TEXT("-")) : State.Loop.GetName());
 		Row.Details.Add(DescribeWork(State));

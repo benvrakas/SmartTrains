@@ -41,9 +41,10 @@ notes are in the git history of this file.
    like inventories (`FStationRates`). A `FACTORY` line logs each scan.
 2. **The model** (`BuildLoopModel`, at most every 30 s or when something changed), in steps:
    - **Supply and demand** (`BuildSupplyAndDemand`), platforms grouped by station:
-     - A **supplier** (`FSTSupplier`) per station and Supply item: the scan's rate for its product, else what the
-       machines behind its platforms make by their recipes (each machine once), in car loads per minute
-       (`GetCarCapacity`); unknown (-1) counts as enough.
+     - A **supplier** (`FSTSupplier`) per station, Supply item and distribution (Push or Pull platforms, see "Push and
+       pull"): the scan's rate for its product, else what the machines behind its platforms make by their recipes
+       (each machine once), in car loads per minute (`GetCarCapacity`), shared between its Push and Pull suppliers by
+       their platform counts; unknown (-1) counts as enough.
      - A **demand** (`FSTDemand`) per station with Demand platforms: a slot (`FSTLoopSlot`) per Demand platform in
        platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
        recipes, shared over the station's slots taking it) and the slot's rate (their sum). The demand's rate is its
@@ -57,20 +58,31 @@ notes are in the git history of this file.
      at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its push-pull
      train no loop ("no consumer it fits has a known need"). Flows and run levels are worked out a few times
      (`UpdateRunLevels`, see Relays).
-   - **Loops** (`FormLoops`, `FSTLoop`): the flows one train route carries. One rule so far, **pull**: a demand's flows
-     make its loop, its suppliers then its station (the loop's consumer, `FSTLoop::Pulls`); its sources
-     (`FSTLoopSource`) are those flows. A loop with a push-pull flow is **push-pull only** (`bPushPullOnly`): its round
-     trip is timed for push-pull trains and `FitsLoop` turns away trains with one locomotive.
-   - **Round trip:** from the consumer to the nearest supplier still to visit, and so on, then back, plus the stays
-     (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x run level x round trip x supply share.
+   - **Loops** (`FormLoops`, `FSTLoop`): the flows one train route carries. Two rules:
+     - **Pull:** a demand's flows from Pull suppliers make its loop, its suppliers then its station (the loop's
+       consumer and anchor, `FSTLoop::Pulls`); its sources (`FSTLoopSource`) are those flows. A slot item that Push
+       suppliers bring too counts at its Pull share; one only they bring is left out, and so is a slot left with no
+       item (a demand fed only by push has no pull loop).
+     - **Push:** a station's flows from its Push suppliers make its push loop (`FSTLoop::Pushes`, named "S (push)"),
+       its consumers then it (the loop's supplier and anchor). A slot per Push platform shipping an item the flows
+       take, each item's rate what they take of it shared over its Push platforms; a slot's priority is the highest
+       of the demand slots its items go to; run level 1.
+
+     A loop with a push-pull flow is **push-pull only** (`bPushPullOnly`): its round trip is timed for push-pull
+     trains and `FitsLoop` turns away trains with one locomotive.
+   - **Round trip:** from the anchor through its other stations in the order of the shortest round (`OrderStops`) and
+     back, plus the stays (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x run level x round trip x
+     supply share.
    - **Supply share** (`FSTLoop::Supply`): what its suppliers can give of it. A supplier taken beyond its rate shares
      its rate out in proportion; below 90 % the loop shows "supply N %". So no loop gets trains that would run near
      empty for want of supply.
 3. **The split** (`AssignTrains`): the available trains (managed, not held, not driven by hand) and the loops each
    fits (`FitsLoop`). The targets are `STLoopMath::SplitByPriority` of the trains that fit some loop over the needs of
    the loops some train fits (see Priority below); loops left with none are unserved (`FSTLoop::Problem`, and `Cause`
-   in a few words for the monitor's row). A train keeps its loop by key (`FSTLoopKey`: the loop's consumer stations,
-   in `FSTTrainState::Loop` and the loop job's `FSTJob::Loop`), so the same loop is found again in the next model.
+   in a few words for the monitor's row). A train keeps its loop by key (`FSTLoopKey`: the loop's consumer stations or
+   its push supplier, in `FSTTrainState::Loop` and the loop job's `FSTJob::Loop`), so the same loop is found again in
+   the next model. A push loop that no train fits names the first train whose cars line up with its Push platforms
+   and the consumer it can't serve (`FSTLoop::FitWhy`).
 4. **Each train's job** (`UpdateTrainJob`): its loop, unless it is switching patterns.
 
 ### Relays
@@ -152,8 +164,8 @@ train whose consumer changes logs a `LOOP` line; each split logs a `SPLIT` line.
 `MakeLoopJob`: the car beside each slot's platform (`FitsLoop`, the first dock map at the slot's station), the item it carries (a
 group's item, and the supplier where there are several, picked by the train's rank among the consumer's trains so
 the loop's trains share them by rate, `PickByRank`), and the supplier it loads at: its source, else any source of the
-item where that car stands beside a Supply platform of it. Pickups are ordered for the shortest round from the
-consumer through all of them and back (`OrderPickups`, `STLoopMath::OrderRound`, 0.65.0): every order is tried up to 8
+item where that car stands beside a Pull Supply platform of it. Pickups are ordered for the shortest round from the
+consumer through all of them and back (`OrderStops`, `STLoopMath::OrderRound`, 0.65.0): every order is tried up to 8
 pickups (8! = 40,320 rounds), else each next the nearest. A pair with no known way counts as 10^7 s, so an order with a
 way wins. Travel is `EstimateTravelSeconds`: the learned clear-way time, else Auto Trains' or SmartTrains' estimate. Time
 rather than track length, so reversing and slow track count. Before, the order was nearest-first and left out the way
@@ -161,11 +173,27 @@ back to the consumer. The consumer's round trip (its need for trains) uses the s
 consumer is the last stop. Every car that has no work at a stop skips it (Freight Car Control). `FSTTrainState::CarSets`
 holds the pattern. `UpdateTrainJob` leaves a loop alone while its stops, cars and items stay the same.
 
-### Skipping a pickup
+A **push loop's** job (0.83.0) is its consumers in the order of its round, then its supplier, the anchor:
+
+- At the supplier every slot's car loads its item (a group's item picked by rank, as above), a full car planned.
+- At each consumer, every car unloads its item where the Demand platform beside it takes it (`GetPushUnloads`, a
+  full car planned: the platform takes what it has room for, so one car can serve several consumers). A consumer
+  this round's items don't serve is left out; cargo left after the last consumer rides back and the next load tops
+  it up.
+- `FitsLoop` wants a car beside each Push platform at the supplier and, at every consumer on the round, a car
+  beside a Demand platform taking what that car carries. Without Freight Car Control no car skips a stop, and the
+  game would unload an item from every car beside a Demand platform there, also into one that doesn't take it: such
+  a train doesn't fit.
+- A loop train starts at the first stop that unloads cargo it holds, else at the first that loads.
+- Loads of a pull loop never use a Push platform (`MakeLoopJob`, `MakeSameWork`): that cargo is its push loop's.
+
+### Skipping a stop
 
 Since 0.65.0 a loop train passes a pickup when every car loading there already holds enough to fill its consumer
-platform when it gets there (`SkipCoveredPickups`, after each stop in `FinishLeg`; `IsPickupCovered`,
-`STLoopMath::IsPickupCovered`).
+platform when it gets there (`SkipIdleStops`, after each stop in `FinishLeg`; `IsPickupCovered`,
+`STLoopMath::IsPickupCovered`). Since 0.83.0 one rule for any stop before the anchor: it is passed when it has nothing
+to do there, every load covered and no car unloading there holding any of its item (a push train passes a consumer
+it has nothing left for).
 
 - Enough: the platform's room now plus what its factory takes at most in the time until the train docks at the
   consumer, never more than the whole platform. The top rate is the consumer slot's item rate (`FSTLoopSlot::ItemRates`,
@@ -175,14 +203,14 @@ platform when it gets there (`SkipCoveredPickups`, after each stop in `FinishLeg
   unknown trip passes nothing.
 - With **Wait for full cars** only a full car passes its pickup.
 - The timetable is moved on to the next stop (`SetCurrentStop`; Auto Trains is told), only while it is heading for that
-  pickup. Several pickups in a row may be passed; the consumer never is.
+  stop. Several stops in a row may be passed; the anchor never is.
 - Never a pickup whose next stop is the station the train just left (0.65.1). In 0.65.0 a train leaving its full
   consumer (another train needed the station, or its suppliers held half a load) passed its only pickup and docked at
   the consumer again at once: on the IB server on 2026-12-07, 52 trains did so 12,204 times in 12 h. Trains of one
   consumer pushed each other out in turn (11,995 of 12,556 consumer departures), and Auto Trains logged 2,978
   STOP BACK lines. A train leaving its consumer therefore always visits at least its last pickup.
 - Log: `SKIP <train> passes <station>, stop N of M: at its consumer in T s, holds X, needs Y (platform P of C, rate for
-  T s)`.
+  T s)`, or for unloads `car N holds no X`.
 
 ### Trip times
 
@@ -292,7 +320,7 @@ walks round the line, like the teeth of a harmonic drive.
 - **Which** (`PickLineStop`, `STLoopMath::PickFreeStop`): the first free one that no train waiting longer wants. A
   train waits in turn.
 - **When** (`BeginLineWaitIfTaken`): as its dock ends (the hook after `AFGTrain::OnDockingComplete`, before the train
-  drives on), as it goes on from waiting at its consumer (`EndConsumerWait`), and from the monitor for a loop train
+  drives on), as it goes on from waiting at its anchor (`EndAnchorWait`), and from the monitor for a loop train
   standing in the station it left with its autopilot on (a new job written there, or a dock the hook missed).
 - **Waiting** (`bLineWait`, saved; `CheckLineWait` every monitor pass): it stands in its station with its autopilot
   off until one is free. Its stop is then made at that station (`FSTJobLeg::PlannedStation` keeps its own;
@@ -317,10 +345,16 @@ swap ends); four trains stall with the rule too, standing in stations; eight tra
 stations with two items run. Auto Trains' own simulations (`AutoTrains.Sim.*`, branch at-pushpull) dispatch the same
 way and show its planner moving them on the water line, ladders, passing loops and a wye.
 
-### Leaving the consumer
+### Leaving the anchor
 
-Since 0.64.0 SmartTrains decides when a loop train leaves its consumer: one rule for a full train and an emptied one
-(`BeginConsumerWait`, `CheckConsumerWait`, the decision in `STLoopMath::DecideConsumerExit`).
+A loop's **anchor** is its last stop, where its trains stand between rounds (`FSTLoop::GetAnchor`): a pull loop's
+consumer, a push loop's supplier. SmartTrains decides when a loop train leaves it (`BeginAnchorWait`,
+`CheckAnchorWait`, `EndAnchorWait`): since 0.64.0 at a consumer (`STLoopMath::DecideConsumerExit`), since 0.83.0 also at
+a push supplier (`STLoopMath::DecideSupplierExit`, below). The stand itself is the same at both: standing with its
+autopilot off between docks, docking again where it stands while cargo can move there (`HasAnchorWork`: room for what
+it holds, or stock for its room), going when another train needs the station.
+
+**At a consumer**, one rule for a full train and an emptied one:
 
 - Why: an empty lap is traffic through the busiest junctions for nothing. On the IB server on 2026-12-05, 83 of 196
   consumer visits moved nothing. A full train found its consumer full, unloaded nothing, then visited its full
@@ -339,7 +373,7 @@ How it works:
    `ConsumerNextStop`). Since 0.67.0: until then it stayed docked (the station's live rules set to *fully unload* for an
    hour, `SetDockStay`), so players couldn't open the train or its platforms for as long as it waited.
 2. Standing, it is looked at every 2 s. When a platform has room for half a car of what the train holds for it, or all
-   of it (`HasConsumerRoom`), it docks again where it stands (`DockAgain`, see "Docking again where it stands" below)
+   of it (`HasAnchorWork`), it docks again where it stands (`DockAgain`, see "Docking again where it stands" below)
    and unloads once more; the rule is taken again when that dock is over. If it can't, it goes with its cargo. It goes (the timetable set to `ConsumerNextStop`, the leg
    finished as on leaving, autopilot on) when any of these holds:
    - **Another train needs the station.** That is any self-driving train whose next stop is the station, or whose
@@ -352,7 +386,7 @@ How it works:
      (`FindTrainNeeding`, `FindGameRoute`). So a train Auto Trains or a signal holds back still counts, and it works
      the same with signals and without Auto Trains. Routes are kept per train while it drives along them, at most
      4 searches per monitor pass. Trains waiting at their own consumers don't count.
-   - **The consumer has no room for what it brought** (`HasConsumerRoom` false) **and its suppliers hold half a full
+   - **The consumer has no room for what it brought** (`HasAnchorWork` false) **and its suppliers hold half a full
      load for it** (`SupplyShare`). That is
      counted over its round, less what trains heading to those suppliers will take first (`GetRoundSupply`). Since
      0.69.2 each supply platform counts what it will hold when the train would get there, leaving now: what it holds
@@ -363,8 +397,9 @@ How it works:
      train facing a full consumer therefore stays and docks again as room appears; an emptied train waits for supply.
    - **The consumer runs short of an item the train has none left of** (`FindShortItems`) **and its suppliers hold half
      a full load of those items for it** (`GetRoundSupply` over those items). Running short means the item's platform
-     runs dry before the train could be back: it holds less than the factory's top rate from it times the consumer's
-     round trip, or nothing at all when the rate isn't known (`STLoopMath::IsRunningShort`). This goes before the
+     runs dry before the train could be back: it holds less than the factory's top rate from it times the time until
+     the train would unload there again, leaving now (`GetArrivals`: the trips and stays of its round; the loop's
+     round trip when a trip isn't known), or nothing at all when the rate isn't known (`STLoopMath::IsRunningShort`). This goes before the
      consumer having room, so a train still unloading other cargo leaves with it. Since 0.65.2.
    - Its loop changed, it was held, a player switched its autopilot on, or a player drove it out of the station.
 
@@ -399,9 +434,25 @@ How it works:
    Heat Sink station 23 times in 53 min. Three more left their consumer as if leaving a pickup and stood over 10
    minutes on the consumer's track, heading for it.
 
-Not with **Wait for full cars**, for held or depot trains, or in observe-only mode. Log: `CONSUMER ... waits at ..., standing
-with its autopilot off` once a train is done unloading and still waits, `CONSUMER ... docks again at` for each top-up, `CONSUMER ... goes on from ... after N s: why` when it goes (Verbose for a
-train that only unloaded). Fleet view: "Waiting at its consumer".
+**At a push loop's supplier** (0.83.0) the train loads until it is full, so every round starts with a full load
+(the point of push: the most cargo per docking). It goes (`STLoopMath::DecideSupplierExit`) when:
+- **another train needs the station**, as at a consumer;
+- **a consumer on its round runs short of an item it carries** (`FindShortItems`: that consumer's platform runs dry
+  before the train would get there, leaving now) **and it holds half a full load of those items** (`GetRoundDemand`
+  over them);
+- **it is full** (`IsLoopFull`, every car 98 %) **and its consumers will take half a full load of what it holds by the
+  time it gets there** (`GetRoundDemand`: each consumer platform's room now plus what its factory takes at most until
+  the train arrives, shared over the cars that unload there in the order of the round).
+
+Otherwise it stays: while the supplier's platforms hold stock for its room it docks again and loads (`HasAnchorWork`),
+and while it isn't full it waits for them to fill. At its consumers a push train unloads once per stop and goes on.
+
+Not with **Wait for full cars** (then the game's *fully* rules do it: full at loads, full or empty at the anchor, once at
+a push loop's consumers, as a car may serve several), for held or depot trains, or in observe-only mode. Log:
+`CONSUMER ... waits at ..., standing with its autopilot off` (at a supplier `SUPPLIER ...`) once a train is done
+moving cargo and still waits, `CONSUMER ... docks again at` for each top-up, `CONSUMER ... goes on from ... after N s:
+why` when it goes (Verbose for a train that only moved its cargo). Fleet view: "Waiting at its consumer" or "Waiting at
+its supplier".
 
 The game side, read from the shipped DLL (game 1.2.5.1):
 - `StartDocking` docks the cars (`DockVehiclesToPlatforms`), then copies the timetable stop's rules into
@@ -847,7 +898,7 @@ second after it opens, to check that.
   with their last leg. The time is what is left of its current stay (or its way to its current stop and that whole
   stay), then each further leg's travel (`EstimateTravelSeconds`) and stay (`EstimateStaySeconds`). A loop's consumer
   on the way, the current stop included, ends the estimate: the train may wait there for its suppliers' stock
-  ("Leaving the consumer"), so it shows "after its stop at" the consumer instead of a time that would be wrong. Depot
+  ("Leaving the anchor"), so it shows "after its stop at" the consumer instead of a time that would be wrong. Depot
   and held trains have no time either. Sorted docked, then soonest, then untimed by stops away. One set of texts and
   cards serves every menu (`USTPanel::DescribeWhen`, `DescribeNextTrains`, `FillArrivalCards`, `FillLinkCards`):
   the launcher and the settings window show the docked and next train as lines, the station tab up to six cards.
@@ -927,11 +978,13 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
   Averaged with a 300 s time constant, kept across loop models (`mUse`). Without traced machines it counts as 1.
 - **Wanted** = its trains times its use, rounded up, at least one. Use is averaged over **Spare trains: average a
   factory's use over** (`UseAverageMinutes`, 5).
-- **Spare trains park full** (`ParkIfSpare`, after its loop's last supplier): with more trains running than Wanted,
-  a full train (`IsLoopFull`: every loaded car at 98 % or more) goes to the nearest free fitting spot
-  (`SendToDepotSignal`): far end first, the way in clear. One not yet full goes round its suppliers again, skipping
-  its consumer, while a free spot fits it (`SendToDepotSignal` with `bCheckOnly`). It counts as spare (`bDepot`)
-  from the moment it is picked. Back on its loop, a train holding its loop's cargo starts at its consumer. It keeps its loop (`FSTTrainState::Loop`), marked `bDepot`
+- **Spare trains park full** (`ParkIfSpare`, after its loads, before its first delivery: a pull loop's last
+  supplier, a push loop's supplier): with more trains running than Wanted, a full train (`IsLoopFull`: every loaded
+  car at 98 % or more) goes to the nearest free fitting spot (`SendToDepotSignal`): far end first, the way in clear.
+  One not yet full goes round its loads again, skipping its deliveries, while a free spot fits it
+  (`SendToDepotSignal` with `bCheckOnly`), unless it just left them (a push train its supplier sent on early
+  delivers). It counts as spare (`bDepot`) from the moment it is picked. Back on its loop, a train holding its loop's
+  cargo starts at the first stop that unloads it. A loop's use is its consumers' highest. It keeps its loop (`FSTTrainState::Loop`), marked `bDepot`
   (saved), so it still counts for its share; Auto Trains drives it (`STAt::DriveTo`), or without Auto Trains the game
   along a path with the signal held at stop. Arrived, its autopilot goes off (Parked).
 - **Back** (`UpdateUse`): while a consumer runs fewer than Wanted, its depot trains with a clear way out
@@ -941,9 +994,17 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
 ## Push and pull
 
 Each Supply platform has a push or pull setting (`FSTPlatformConfig::Distribution`, saved, Pull by default; 0.73.0).
-Pull is how loops have always worked: a consumer's loop comes and loads. Push is meant to give the supplier its own
-loop, whose trains load there and take the items round the consumers that need them. That backend isn't built yet
-(plan: `smarttrains-push-distribution.md` in the plans folder): every loop still pulls, and the panels say so.
+Pull is how loops have always worked: a consumer's loop comes and loads. Push (working since 0.83.0) gives the supplier
+its own loop, whose trains load there until full and take the items round the consumers that need them:
+
+- **Model:** a station with an item on Push and on Pull platforms has a supplier of each (`FSTSupplier::Distribution`),
+  the rate split by platform counts. The flows are worked out as before (scores, distance, relays), so the Network
+  tab and upstream priority don't change. The flows from Push suppliers make the station's push loop; the pull loops
+  leave them out (see Loops).
+- **Trains:** see "A train's loop" (the job), "Skipping a stop" and "Leaving the anchor" (the supplier stand).
+- **Readouts:** the supplier's station menu shows its push loop as its own loop card ("Loads ... here"); its
+  consumers' menus show it as a loop that unloads there. The platform menu of a Demand platform lists the push loops
+  bringing its items; the monitor's consumer rows list push suppliers as "S (push)".
 
 - **Set by:** the platform menu (Pull / Push, shown for Supply platforms; `Server_SetPlatformDistribution`),
   `/st platform push|pull`, `/st distribution push|pull` for every Supply platform (admin only,

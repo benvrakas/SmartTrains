@@ -733,8 +733,7 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 		}
 		const ESTDistribution Distribution = Mode == TEXT("push") ? ESTDistribution::Push : ESTDistribution::Pull;
 		const int32 Changed = Subsystem->SetAllDistribution(Distribution, Who);
-		Sender->SendChatMessage(FString::Printf(TEXT("%d Supply platforms set to %s.%s"), Changed, STNames::Distribution(Distribution),
-			Distribution == ESTDistribution::Push ? TEXT(" Push isn't active yet: loops still fetch from every platform.") : TEXT("")));
+		Sender->SendChatMessage(FString::Printf(TEXT("%d Supply platforms set to %s."), Changed, STNames::Distribution(Distribution)));
 		return EExecutionStatus::COMPLETED;
 	}
 

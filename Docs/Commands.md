@@ -27,8 +27,9 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 - `/st platform sink`: trains switching patterns unload cargo here that their old consumer had no room for.
 - `/st platform off`: back to vanilla. The platform gets its own load/unload setting back.
 - `/st platform copy`: copies this platform's settings to the other platforms of its station of the same kind.
-- `/st platform push` or `pull`: a Supply platform's push or pull (Pull by default). Push is saved and shown but not
-  active yet: loops still fetch from every platform.
+- `/st platform push` or `pull`: a Supply platform's push or pull (Pull by default). With Push the station's own push
+  loop loads there until full and takes the items round the consumers that need them; consumers' loops no longer load
+  there.
 - `/st distribution push` or `pull`: sets every Supply platform on the map at once (admin only).
 - `/st platform priority low`, `medium` or `high`: a Demand platform's priority (Medium by default). Its loop runs at
   its platforms' highest; the inputs of a factory feeding a higher priority loop run at that priority too, and

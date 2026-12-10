@@ -319,7 +319,8 @@ struct SMARTTRAINS_API FSTJob
 	UPROPERTY(SaveGame)
 	double LegStartedAt = 0.0;
 
-	// The station it is for: its loop's consumer (Loop), where the cargo goes back to (Deliver) or is sunk (Sink).
+	// The station it is for: its loop's anchor, its consumer or its supplier (Loop), where the cargo goes back to (Deliver)
+	// or is sunk (Sink).
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> AnchorStation = nullptr;
 
@@ -334,6 +335,9 @@ struct SMARTTRAINS_API FSTJob
 	// One line for logs and readouts.
 	UPROPERTY(SaveGame)
 	FString Summary;
+
+	// The first leg that loads (bLoad) or unloads anything; INDEX_NONE if none.
+	int32 GetFirstLeg(bool bLoad) const;
 };
 
 // SmartTrains' state for one train.
@@ -493,15 +497,16 @@ struct SMARTTRAINS_API FSTTrainState
 	FString IdleReason;
 	// Runtime only: without a loop, it drives on to its timetable's next station and stops there, never on the line.
 	bool bStopAtStation = false;
-	// It stands in its loop's consumer station with its autopilot off between docks (Docs/Architecture.md, "Leaving the
-	// consumer"), where, and the timetable stop it goes on to.
+	// It stands in its loop's anchor station (a consumer, or a push loop's supplier) with its autopilot off between docks
+	// (Docs/Architecture.md, "Leaving the anchor"), where, and the timetable stop it goes on to. Named for consumers,
+	// as saves keep them by name.
 	UPROPERTY(SaveGame)
 	bool bConsumerStanding = false;
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> ConsumerWaitStation = nullptr;
 	UPROPERTY(SaveGame)
 	int32 ConsumerNextStop = INDEX_NONE;
-	// Runtime only: it is at its loop's consumer and SmartTrains decides when it leaves; since when, when it was last
+	// Runtime only: it is at its loop's anchor and SmartTrains decides when it leaves; since when, when it was last
 	// checked, and whether its wait was logged.
 	bool bConsumerWait = false;
 	double ConsumerWaitSince = 0.0;

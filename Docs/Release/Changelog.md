@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.83.0 (beta)
+
+- **Push works.** A Supply platform set to Push now gives its station its own loop: its trains load there until full
+  and take the items round the consumers that need them, unloading at each the items the platform beside each car
+  takes, then come back for the next full load. Consumers' loops no longer load from Push platforms. Pull stays the
+  default, so nothing changes until you set Push.
+- A push train waits at its supplier like a pull train waits at its consumer, standing with its autopilot off: it docks
+  again to load while the platforms have stock for it, and goes once full and its consumers have room for half a load.
+  It goes sooner when a consumer on its round is about to run dry of what it carries (with at least half a load of
+  it), or when another train needs the station.
+- A train fits a push loop only if a car stands beside a Demand platform taking what it carries at every consumer on
+  the round; without Freight Car Control, also no car may stand beside a Demand platform there that doesn't take its
+  item (the game would unload into it). The loop's problem names the train and consumer when none fits.
+- A loop train passes any stop before its last where it has nothing to do (before: only pickups whose cars already held
+  enough).
+- Spare trains of a push loop park full at depot signals as pull loops' trains do.
+- The monitor shows "Waiting at its supplier" for a push train standing at its supplier.
+
 ## 0.82.0 (beta)
 
 - **Loops on the station menu.** The station menu's SmartTrains tab is now the place for a station's loops: under its

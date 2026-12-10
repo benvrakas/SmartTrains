@@ -187,6 +187,11 @@ int32 FSTJobLeg::GetMoved(bool bWantLoad) const
 	return Total;
 }
 
+int32 FSTJob::GetFirstLeg(bool bLoad) const
+{
+	return Legs.IndexOfByPredicate([bLoad](const FSTJobLeg& Leg) { return Leg.Work.ContainsByPredicate([bLoad](const FSTCarWork& Work) { return Work.bLoad == bLoad; }); });
+}
+
 AFGTrainStationIdentifier* FSTLoopKey::GetFirst() const
 {
 	return Pulls.Num() > 0 ? Pulls[0].Get() : nullptr;

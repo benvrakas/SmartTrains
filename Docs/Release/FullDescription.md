@@ -15,9 +15,9 @@ gets follows how much it needs compared with the rest of your network. You don't
   train docked there and the next one due, with when it arrives; **Settings** opens the editor, which also lists the
   loops taking from a supply platform and where a demand platform's items come from.
   - **Supply:** managed trains pick items up here. **Push or pull** (Pull by default): with Pull, consumers' loops
-    come and load what their factories need. Push will have the station's own trains take the items round the
-    consumers that need them; the setting is saved but not active yet, so loops still pull. `/st distribution push`
-    or `pull` sets every Supply platform at once.
+    come and load what their factories need. With Push, the station gets its own loop: its trains load
+    there until full and take the items round the consumers that need them. `/st distribution push` or `pull` sets
+    every Supply platform at once.
   - **Demand:** managed trains deliver here. Several items on one platform make an item group: the car beside it
     carries one of them.
   - **Sink:** cargo a train no longer needs after switching loops (any item or fluid) that no station took within

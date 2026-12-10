@@ -135,84 +135,137 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, 
 	// loop's trains share them by rate.
 	const int32 Count = FMath::Max(1, Loop.Trains.Num());
 	const int32 Rank = FMath::Max(0, Loop.Trains.IndexOfByKey(Train));
-	TMap<AFGTrainStationIdentifier*, FSTJobLeg> Pickups;
-	TArray<AFGTrainStationIdentifier*> PickupOrder;
-	FSTJobLeg Delivery;
-	Delivery.Station = Loop.GetAnchor();
-	TArray<FString> Unused;
-	for (int32 Slot = 0; Slot < Loop.Slots.Num(); ++Slot)
+	TArray<UClass*> Carried;
+	for (const FSTLoopSlot& Each : Loop.Slots)
 	{
-		const FSTLoopSlot& Each = Loop.Slots[Slot];
-		AFGFreightWagon* Car = Cars[Slot];
 		const int32 ItemIndex = Each.Items.Num() == 1 ? 0 : PickByRank(Each.ItemRates, Count, Rank);
-		UClass* Item = Each.Items.IsValidIndex(ItemIndex) ? Each.Items[ItemIndex].Get() : nullptr;
-		if (!Item)
-		{
-			continue;
-		}
-		// Its suppliers by rate taken; this train takes one, or failing that any supplier of the item it fits at.
-		TArray<int32> Suppliers;
-		TArray<double> Taken;
-		for (const FSTLoopSource& Source : Loop.Sources)
-		{
-			if (Source.Item.Get() == Item)
-			{
-				Suppliers.Add(Source.Supplier);
-				Taken.Add(Source.Taken);
-			}
-		}
-		TArray<int32> Order;
-		const int32 First = PickByRank(Taken, Count, Rank);
-		if (Suppliers.IsValidIndex(First))
-		{
-			Order.Add(Suppliers[First]);
-		}
-		for (const int32 Supplier : Suppliers)
-		{
-			Order.AddUnique(Supplier);
-		}
-		AFGTrainStationIdentifier* From = nullptr;
-		AFGBuildableTrainPlatformCargo* FromPlatform = nullptr;
-		for (const int32 Supplier : Order)
-		{
-			AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Supplier) ? mSuppliers[Supplier].Station.Get() : nullptr;
-			const TArray<TArray<AFGRailroadVehicle*>> Maps = Station ? GetDockMaps(Train, Station) : TArray<TArray<AFGRailroadVehicle*>>();
-			const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Car) : INDEX_NONE;
-			const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr);
-			AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
-			const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Item))
-			{
-				From = Station;
-				FromPlatform = Cargo;
-				break;
-			}
-		}
-		if (!From)
-		{
-			Unused.Add(FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), STLayout::GetCars(Train).IndexOfByKey(Car) + 1, *STNames::Item(Item)));
-			continue;
-		}
-		if (!Pickups.Contains(From))
-		{
-			Pickups.Add(From).Station = From;
-			PickupOrder.Add(From);
-		}
-		const int32 Amount = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
-		Pickups[From].Work.Add(MakeWork(Car, Item, true, Amount, FromPlatform));
-		const TArray<AFGBuildableTrainPlatform*> Here = STLayout::GetPlatforms(Delivery.Station ? Delivery.Station->GetStation() : nullptr);
-		Delivery.Work.Add(MakeWork(Car, Item, false, Amount, Here.IsValidIndex(Each.Index) ? Cast<AFGBuildableTrainPlatformCargo>(Here[Each.Index]) : nullptr));
+		Carried.Add(Each.Items.IsValidIndex(ItemIndex) ? Each.Items[ItemIndex].Get() : nullptr);
 	}
-	if (PickupOrder.Num() == 0)
+	TArray<FSTJobLeg> Legs;
+	TArray<FString> Unused;
+	if (Loop.IsPush())
 	{
-		OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("no car can load: %s"), *FString::Join(Unused, TEXT("; "))) : FString(TEXT("no supplier for its pattern"));
-		return false;
+		// Push: every car loads its item at the supplier, the anchor and last stop; each consumer on the round unloads,
+		// from every car, what the platform beside it takes. A consumer this round's items don't serve is left out.
+		FSTJobLeg Load;
+		Load.Station = Loop.GetAnchor();
+		for (int32 Slot = 0; Slot < Loop.Slots.Num(); ++Slot)
+		{
+			if (Carried[Slot])
+			{
+				Load.Work.Add(MakeWork(Cars[Slot], Carried[Slot], true, static_cast<int32>(STLayout::GetCarCapacity(Cars[Slot], Carried[Slot])), Loop.Slots[Slot].Platform.Get()));
+			}
+		}
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Consumer : Loop.Round)
+		{
+			FSTJobLeg Unload;
+			Unload.Station = Consumer.Get();
+			FString Conflict;
+			for (const FSTCarWork& Work : GetPushUnloads(Train, Loop, Cars, Consumer.Get(), Conflict))
+			{
+				const int32 Slot = Cars.IndexOfByKey(Work.Car.Get());
+				if (Carried.IsValidIndex(Slot) && Carried[Slot] == Work.Item.Get())
+				{
+					Unload.Work.Add(Work);
+				}
+			}
+			if (Unload.HasWork())
+			{
+				Legs.Add(MoveTemp(Unload));
+			}
+		}
+		if (Legs.Num() == 0)
+		{
+			OutWhy = TEXT("no consumer on its round takes the items its cars carry");
+			return false;
+		}
+		Legs.Add(MoveTemp(Load));
 	}
-	// The pickups in the order of the shortest round from the consumer and back.
-	const TArray<AFGTrainStationIdentifier*> Ordered = OrderStops(Delivery.Station.Get(), PickupOrder, IsPushPull(Train));
+	else
+	{
+		// Pull: every car loads its item at a supplier and unloads at the consumer, the anchor and last stop.
+		TMap<AFGTrainStationIdentifier*, FSTJobLeg> Pickups;
+		TArray<AFGTrainStationIdentifier*> PickupOrder;
+		FSTJobLeg Delivery;
+		Delivery.Station = Loop.GetAnchor();
+		for (int32 Slot = 0; Slot < Loop.Slots.Num(); ++Slot)
+		{
+			const FSTLoopSlot& Each = Loop.Slots[Slot];
+			AFGFreightWagon* Car = Cars[Slot];
+			UClass* Item = Carried[Slot];
+			if (!Item)
+			{
+				continue;
+			}
+			// Its suppliers by rate taken; this train takes one, or failing that any supplier of the item it fits at.
+			TArray<int32> Suppliers;
+			TArray<double> Taken;
+			for (const FSTLoopSource& Source : Loop.Sources)
+			{
+				if (Source.Item.Get() == Item)
+				{
+					Suppliers.Add(Source.Supplier);
+					Taken.Add(Source.Taken);
+				}
+			}
+			TArray<int32> Order;
+			const int32 First = PickByRank(Taken, Count, Rank);
+			if (Suppliers.IsValidIndex(First))
+			{
+				Order.Add(Suppliers[First]);
+			}
+			for (const int32 Supplier : Suppliers)
+			{
+				Order.AddUnique(Supplier);
+			}
+			AFGTrainStationIdentifier* From = nullptr;
+			AFGBuildableTrainPlatformCargo* FromPlatform = nullptr;
+			for (const int32 Supplier : Order)
+			{
+				AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Supplier) ? mSuppliers[Supplier].Station.Get() : nullptr;
+				const TArray<TArray<AFGRailroadVehicle*>> Maps = Station ? GetDockMaps(Train, Station) : TArray<TArray<AFGRailroadVehicle*>>();
+				const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Car) : INDEX_NONE;
+				const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr);
+				AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
+				const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
+				// A Push platform's cargo is its own push loop's.
+				if (Config && Config->Role == ESTRole::Supply && Config->Distribution == ESTDistribution::Pull && Config->FindRule(Item))
+				{
+					From = Station;
+					FromPlatform = Cargo;
+					break;
+				}
+			}
+			if (!From)
+			{
+				Unused.Add(FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), STLayout::GetCars(Train).IndexOfByKey(Car) + 1, *STNames::Item(Item)));
+				continue;
+			}
+			if (!Pickups.Contains(From))
+			{
+				Pickups.Add(From).Station = From;
+				PickupOrder.Add(From);
+			}
+			const int32 Amount = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
+			Pickups[From].Work.Add(MakeWork(Car, Item, true, Amount, FromPlatform));
+			const TArray<AFGBuildableTrainPlatform*> Here = STLayout::GetPlatforms(Delivery.Station ? Delivery.Station->GetStation() : nullptr);
+			Delivery.Work.Add(MakeWork(Car, Item, false, Amount, Here.IsValidIndex(Each.Index) ? Cast<AFGBuildableTrainPlatformCargo>(Here[Each.Index]) : nullptr));
+		}
+		if (PickupOrder.Num() == 0)
+		{
+			OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("no car can load: %s"), *FString::Join(Unused, TEXT("; "))) : FString(TEXT("no supplier for its pattern"));
+			return false;
+		}
+		// The pickups in the order of the shortest round from the consumer and back.
+		for (AFGTrainStationIdentifier* Station : OrderStops(Delivery.Station.Get(), PickupOrder, IsPushPull(Train)))
+		{
+			Legs.Add(Pickups[Station]);
+		}
+		Legs.Add(MoveTemp(Delivery));
+	}
 	// Every car that doesn't work at a stop skips it.
 	const TArray<AFGFreightWagon*> All = STLayout::GetCars(Train);
-	auto Skips = [&All](FSTJobLeg& Leg)
+	for (FSTJobLeg& Leg : Legs)
 	{
 		for (AFGFreightWagon* Car : All)
 		{
@@ -221,21 +274,69 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, 
 				Leg.SkipCars.Add(Car);
 			}
 		}
-	};
-	for (AFGTrainStationIdentifier* Station : Ordered)
-	{
-		FSTJobLeg Leg = Pickups[Station];
-		Skips(Leg);
-		OutJob.Legs.Add(MoveTemp(Leg));
 	}
-	Skips(Delivery);
-	OutJob.Legs.Add(MoveTemp(Delivery));
+	OutJob.Legs = MoveTemp(Legs);
 	OutJob.Kind = ESTJobKind::Loop;
 	OutJob.AnchorStation = Loop.GetAnchor();
 	OutJob.Loop = Loop.GetKey();
 	OutJob.Summary = SummarizeLegs(OutJob.Legs);
 	OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("unused: %s"), *FString::Join(Unused, TEXT("; "))) : FString();
 	return true;
+}
+
+TArray<FSTCarWork> ASTSubsystem::GetPushUnloads(const AFGTrain* Train, const FSTLoop& Loop, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
+	FString& OutConflict) const
+{
+	OutConflict.Reset();
+	TArray<FSTCarWork> Unloads;
+	const TArray<TArray<AFGRailroadVehicle*>> Maps = Consumer ? GetDockMaps(Train, Consumer) : TArray<TArray<AFGRailroadVehicle*>>();
+	if (Maps.Num() == 0)
+	{
+		return Unloads;
+	}
+	const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Consumer->GetStation());
+	// The slots whose cars stand beside a Demand platform there, and where.
+	TArray<TPair<int32, int32>> Beside;
+	for (int32 Slot = 0; Slot < Loop.Slots.Num() && Slot < Cars.Num(); ++Slot)
+	{
+		const int32 Position = Maps[0].IndexOfByKey(Cars[Slot]);
+		AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
+		const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
+		if (!Config || Config->Role != ESTRole::Demand)
+		{
+			continue;
+		}
+		Beside.Emplace(Slot, Position);
+		for (const TWeakObjectPtr<UClass>& Item : Loop.Slots[Slot].Items)
+		{
+			if (Item.Get() && Config->FindRule(Item.Get()) && STLayout::ItemFitsCargoType(Item.Get(), STLayout::GetPlatformCargoType(Cargo)))
+			{
+				Unloads.Add(MakeWork(Cars[Slot], Item.Get(), false, static_cast<int32>(STLayout::GetCarCapacity(Cars[Slot], Item.Get())), Cargo));
+			}
+		}
+	}
+	// Without Freight Car Control no car skips the stop: the game unloads an item unloaded there from every car beside a
+	// Demand platform, also into one that doesn't take it.
+	if (IsFccAvailable())
+	{
+		return Unloads;
+	}
+	for (const TPair<int32, int32>& Each : Beside)
+	{
+		AFGFreightWagon* Car = Cars[Each.Key];
+		for (const TWeakObjectPtr<UClass>& Item : Loop.Slots[Each.Key].Items)
+		{
+			const bool bUnloadedHere = Unloads.ContainsByPredicate([&Item](const FSTCarWork& Work) { return Work.Item.Get() == Item.Get(); });
+			const bool bHere = Unloads.ContainsByPredicate([&Item, Car](const FSTCarWork& Work) { return Work.Car == Car && Work.Item.Get() == Item.Get(); });
+			if (bUnloadedHere && !bHere)
+			{
+				OutConflict = FString::Printf(TEXT("without Freight Car Control car %d would unload %s at %s into platform %d, which doesn't take it"),
+					STLayout::GetCars(Train).IndexOfByKey(Car) + 1, *STNames::Item(Item.Get()), *STLayout::Name(Consumer), Each.Value + 1);
+				return Unloads;
+			}
+		}
+	}
+	return Unloads;
 }
 
 bool ASTSubsystem::HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const
@@ -541,18 +642,16 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		State.ClearingSince = -1.0;
 		State.ClearTried.Reset();
 	}
-	// Holding its loop's cargo (back from a depot signal full, or loaded when the loop was given): its consumer comes
-	// first.
-	if (Loop.Legs.Num() > 1)
+	// Where it starts: holding its loop's cargo (back from a depot signal full, or loaded when the loop was given), at the
+	// first stop that unloads some of it; else at the first stop that loads.
 	{
-		const FSTJobLeg& Delivery = Loop.Legs.Last();
-		const bool bLoaded = Delivery.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad && CountInCar(Work.Car, Work.Item) > 0; });
-		if (bLoaded)
+		const int32 Unload = Loop.Legs.IndexOfByPredicate([](const FSTJobLeg& Leg)
 		{
-			Loop.Leg = Loop.Legs.Num() - 1;
-		}
+			return Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad && CountInCar(Work.Car, Work.Item) > 0; });
+		});
+		Loop.Leg = FMath::Max(0, Unload != INDEX_NONE ? Unload : Loop.GetFirstLeg(true));
 	}
-	// The pattern its cars carry on the loop.
+	// The pattern its cars carry on the loop: what they load or unload at its anchor, the last stop.
 	State.CarSets.Reset();
 	for (AFGFreightWagon* Car : STLayout::GetCars(Train))
 	{
@@ -694,7 +793,11 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		const FSTJobLeg& Leg = State.Job.Legs[Index];
 		FTimeTableStop& Stop = Stops.AddDefaulted_GetRef();
 		Stop.Station = Leg.Station;
-		Stop.DockingRuleSet = MakeRules(Leg, mSettings.bWaitForFullCars && State.Job.Kind == ESTJobKind::Loop);
+		// Wait for full cars: a loop's stops that load wait for full cars, and its anchor for full or empty ones; a push
+		// loop's consumers don't, as a car may serve several.
+		const bool bWaitFull = mSettings.bWaitForFullCars && State.Job.Kind == ESTJobKind::Loop
+			&& (Index == Count - 1 || Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; }));
+		Stop.DockingRuleSet = MakeRules(Leg, bWaitFull);
 		for (AFGRailroadVehicle* Car : Leg.SkipCars)
 		{
 			SkipStops.Add(Stops.Num() - 1);

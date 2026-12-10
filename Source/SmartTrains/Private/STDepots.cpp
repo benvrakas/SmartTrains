@@ -202,17 +202,20 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: full but no free depot signal; it delivers as usual"), *STLayout::Name(State.Train));
 		return false;
 	}
-	if (!SendToDepotSignal(State, *Why, true))
+	// Not full: it goes round its loads again, unless it just left them (a push train its supplier sent on: it delivers).
+	const int32 Fill = State.Job.GetFirstLeg(true);
+	if (!State.Job.Legs.IsValidIndex(Fill) || State.Job.Legs[Fill].Station == State.LastStation || !SendToDepotSignal(State, *Why, true))
 	{
 		Pick(false);
 		return false;
 	}
 	if (!bPicked)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: spare (%s); fills up at its suppliers, then parks"), *STLayout::Name(State.Train), *Why);
+		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: spare (%s); fills up at %s, then parks"), *STLayout::Name(State.Train), *Why,
+			State.Job.Loop.Pushes.Num() > 0 ? TEXT("its supplier") : TEXT("its suppliers"));
 	}
 	Pick(true);
-	State.Job.Leg = 0;
+	State.Job.Leg = Fill;
 	WriteJob(State, TEXT("fills up before it parks"));
 	return true;
 }
