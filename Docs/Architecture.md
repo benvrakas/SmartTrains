@@ -10,7 +10,8 @@ notes are in the git history of this file.
 | File | What it does |
 |---|---|
 | `STTypes.h` | Saved data: platform settings (`FSTPlatformConfig`), train state and jobs, learned dock maps, trip and stay times, the migration undo record. |
-| `STLoopPlan.cpp` | The loop plan: factory scans, consumers and suppliers, the split of the trains. |
+| `STLoopModel.*` | The loop plan's model: suppliers, demands, flows and loops (`FSTLoop`), and the key trains keep a loop by (`FSTLoopKey`, in `STTypes.h`). |
+| `STLoopPlan.cpp` | The loop plan: factory scans, the model, the split of the trains. |
 | `STJobs.cpp` | Each train's job: its loop, switching patterns, writing timetables, dock maps. |
 | `STStops.cpp` | When a loop train goes on: leaving the consumer, skipping a pickup, one line. |
 | `STMonitor.cpp` | The monitor view and the plan's chat readouts. |
@@ -38,31 +39,38 @@ notes are in the git history of this file.
    `STSetup::ProposeStation` and `AnalyzeFactory`: `FFactory::InputRates` (what the factory uses at its most, this
    station's share) and `Product` / `Rate` (what it makes at its most). Fluids come in m³ and are kept in litres
    like inventories (`FStationRates`). A `FACTORY` line logs each scan.
-2. **The model** (`BuildLoopModel`, at most every 30 s or when something changed): platforms grouped by station.
-   - A **supplier** (`FSTSupplier`) per station and Supply item: the scan's rate for its product, else what the
-     machines behind its platforms make by their recipes (each machine once), in car loads per minute
-     (`GetCarCapacity`); unknown (-1) counts as enough.
-   - A **consumer** (`FSTConsumer`) per station with Demand platforms: a slot (`FSTLoopSlot`) per Demand platform in
-     platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
-     recipes, shared over the station's slots taking it) and the slot's rate (their sum). The consumer's rate is its
-     busiest slot's: a train brings one car per slot per round.
-   - **Sources** (`FSTLoopSource`, with the slot it is for): biggest consumers first, each slot item takes its rate
-     (times the consumer's run level, see Relays) from the suppliers of the item on the same rail network, lowest score
-     first, then nearest, within their spare rate (`STLoopMath::Allocate`). The suppliers are
-     those a train with one locomotive can drive from; if an item has none, those a push-pull train can (backing out,
-     arriving from the far end). Such a consumer is **push-pull only** (`FSTConsumer::bPushPullOnly`): its round trip
-     is timed for push-pull trains and `FitsConsumer` turns away trains with one locomotive. Before 0.70.5 the model
-     looked only at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its
-     push-pull train no loop ("no consumer it fits has a known need").
+2. **The model** (`BuildLoopModel`, at most every 30 s or when something changed), in steps:
+   - **Supply and demand** (`BuildSupplyAndDemand`), platforms grouped by station:
+     - A **supplier** (`FSTSupplier`) per station and Supply item: the scan's rate for its product, else what the
+       machines behind its platforms make by their recipes (each machine once), in car loads per minute
+       (`GetCarCapacity`); unknown (-1) counts as enough.
+     - A **demand** (`FSTDemand`) per station with Demand platforms: a slot (`FSTLoopSlot`) per Demand platform in
+       platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
+       recipes, shared over the station's slots taking it) and the slot's rate (their sum). The demand's rate is its
+       busiest slot's: a train brings one car per slot per round.
+   - **Scores** (`ScoreSuppliers`), see Relays.
+   - **Flows** (`AllocateFlows`, `FSTFlow`: one item from a supplier to a demand's slot, and how much): biggest demands
+     first, each slot item takes its rate (times the demand's run level, see Relays) from the suppliers of the item on
+     the same rail network, lowest score first, then nearest, within their spare rate (`STLoopMath::Allocate`). The
+     suppliers are those a train with one locomotive can drive from; if an item has none, those a push-pull train can
+     (backing out, arriving from the far end): such flows are marked `bPushPull`. Before 0.70.5 the model looked only
+     at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its push-pull
+     train no loop ("no consumer it fits has a known need"). Flows and run levels are worked out a few times
+     (`UpdateRunLevels`, see Relays).
+   - **Loops** (`FormLoops`, `FSTLoop`): the flows one train route carries. One rule so far, **pull**: a demand's flows
+     make its loop, its suppliers then its station (the loop's consumer, `FSTLoop::Pulls`); its sources
+     (`FSTLoopSource`) are those flows. A loop with a push-pull flow is **push-pull only** (`bPushPullOnly`): its round
+     trip is timed for push-pull trains and `FitsLoop` turns away trains with one locomotive.
    - **Round trip:** from the consumer to the nearest supplier still to visit, and so on, then back, plus the stays
      (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x run level x round trip x supply share.
-   - **Supply share** (`FSTConsumer::Supply`): what its suppliers can give of it. A supplier taken beyond its rate
-     shares its rate out in proportion; below 90 % the consumer shows "supply N %". So no consumer gets trains that
-     would run near empty for want of supply.
-3. **The split** (`AssignTrains`): the available trains (managed, not held, not driven by hand) and the consumers
-   each fits (`FitsConsumer`). The targets are `STLoopMath::SplitByPriority` of the trains that fit some consumer
-   over the needs of the consumers some train fits (see Priority below); consumers left with none are unserved
-   (`FSTConsumer::Problem`, and `Cause` in a few words for the monitor's row).
+   - **Supply share** (`FSTLoop::Supply`): what its suppliers can give of it. A supplier taken beyond its rate shares
+     its rate out in proportion; below 90 % the loop shows "supply N %". So no loop gets trains that would run near
+     empty for want of supply.
+3. **The split** (`AssignTrains`): the available trains (managed, not held, not driven by hand) and the loops each
+   fits (`FitsLoop`). The targets are `STLoopMath::SplitByPriority` of the trains that fit some loop over the needs of
+   the loops some train fits (see Priority below); loops left with none are unserved (`FSTLoop::Problem`, and `Cause`
+   in a few words for the monitor's row). A train keeps its loop by key (`FSTLoopKey`: the loop's consumer stations,
+   in `FSTTrainState::Loop` and the loop job's `FSTJob::Loop`), so the same loop is found again in the next model.
 4. **Each train's job** (`UpdateTrainJob`): its loop, unless it is switching patterns.
 
 ### Relays
@@ -86,7 +94,7 @@ less. Two rules, both falling back to the plain rule (nearest first, full rate) 
   generators on site and sunk on overflow), or a rate isn't known. It is fixed by the layout, not by what is taken, so
   the order can't flip between plans. Loops take from lower scores first however far (a far source beats a relay next
   door: longer loops, but what the relay would have used stays free).
-- **Run level** (`FSTConsumer::RunLevel`): a consumer whose factory ships only by train (sure walk, no use on site,
+- **Run level** (`FSTDemand::RunLevel`): a demand whose factory ships only by train (sure walk, no use on site,
   some outputs, no train on its own timetable stopping at an output station, every output's rate known) runs at the
   largest share taken (taken / rate) of any item its Supply platforms ship; anything else runs at 1. Its sources and
   need count only that share; at 0 it is shown idle (no trains, not unserved). The plan is worked out with every run
@@ -111,9 +119,9 @@ so changing it splits again.
 
 ### Rebalancing
 
-The trains are only split again when the split's inputs change (`mSplitInputs`): the consumers, their number of
-sources and priority, and the available trains with what each fits; or when a consumer's rate times its supply share
-moved by more than **Share trains out again after a rate change of** (`ResplitPercent`, 15 %) since the last split
+The trains are only split again when the split's inputs change (`mSplitInputs`): the loops (`FSTLoop::GetId`), their
+number of sources and priority, and the available trains with what each fits; or when a loop's rate times its run level
+and supply share moved by more than **Share trains out again after a rate change of** (`ResplitPercent`, 15 %) since the last split
 (`mSplitRates`). Moving a train costs at least a round, so small rate changes (the server split 32 times in 20 minutes
 on rates changing in the third digit) move none. Round trips are left out, so learned travel times don't move trains. On a new split, each train keeps its consumer while it fits there and the consumer isn't over its
 target; consumers short of their target take free trains that fit them pair by pair: the train whose consist matches
@@ -126,7 +134,7 @@ train whose consumer changes logs a `LOOP` line; each split logs a `SPLIT` line.
 
 ### A train's loop
 
-`MakeLoopJob`: the car beside each slot's platform (`FitsConsumer`, the first dock map), the item it carries (a
+`MakeLoopJob`: the car beside each slot's platform (`FitsLoop`, the first dock map at the slot's station), the item it carries (a
 group's item, and the supplier where there are several, picked by the train's rank among the consumer's trains so
 the loop's trains share them by rate, `PickByRank`), and the supplier it loads at: its source, else any source of the
 item where that car stands beside a Supply platform of it. Pickups are ordered for the shortest round from the
@@ -475,6 +483,10 @@ tab show every consumer's pattern and its trains.
 trip fields; trains' unwanted-cargo time); unknown properties are skipped when an older save loads. `mLoopsVersion`
 (0 in older saves) makes `PostLoadGame` drop every train's job, consumer and pattern once, so each managed train gets
 its loop. The Depot Signal class is gone: a save holding them loads without them.
+
+0.80.0 keeps a train's loop as an `FSTLoopKey` (`FSTTrainState::Loop`, `FSTJob::Loop` for a loop job). The train's
+`LoopConsumer` (its loop's first station) is still written on save, so an older build loading the save keeps each
+train's loop; a save without `Loop` gets it from `LoopConsumer`, and a loop job's from its `AnchorStation`, on load.
 
 ## Station set-up (0.11.0)
 
@@ -895,7 +907,7 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
   a full train (`IsLoopFull`: every loaded car at 98 % or more) goes to the nearest free fitting spot
   (`SendToDepotSignal`): far end first, the way in clear. One not yet full goes round its suppliers again, skipping
   its consumer, while a free spot fits it (`SendToDepotSignal` with `bCheckOnly`). It counts as spare (`bDepot`)
-  from the moment it is picked. Back on its loop, a train holding its loop's cargo starts at its consumer. It keeps its consumer (`LoopConsumer`), marked `bDepot`
+  from the moment it is picked. Back on its loop, a train holding its loop's cargo starts at its consumer. It keeps its loop (`FSTTrainState::Loop`), marked `bDepot`
   (saved), so it still counts for its share; Auto Trains drives it (`STAt::DriveTo`), or without Auto Trains the game
   along a path with the signal held at stop. Arrived, its autopilot goes off (Parked).
 - **Back** (`UpdateUse`): while a consumer runs fewer than Wanted, its depot trains with a clear way out
@@ -928,7 +940,7 @@ four tables:
   - Used: what consumers' machines use at their run level (slot item rates × `RunLevel`, so an idle relay uses
     nothing).
   - Used per made, balance, and how many of its consumers can't get all they use (what a supplier can give is its
-    rate shared over what loops take of it, as for `FSTConsumer::Supply`).
+    rate shared over what loops take of it, as for `FSTLoop::Supply`).
   - Verdict: No supplier, Short (needs a look below 75 % made), Rate not known (a supplier with an unknown rate could
     make up the gap), Surplus (made over 125 % of use), Unused output (nothing uses it), Not needed now (only idle
     relays use it), Balanced.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.80.0 (beta)
+
+- **Groundwork for stations that both load and unload.** Under the hood, the loop plan now works out what each
+  consumer takes from which supplier first (flows) and then the loops that carry it, and trains keep their loop by its
+  stations. Trains should run as in 0.73.0: this release changes how the plan is built, not what it decides. Supplier
+  (push) loops, merged loops for mixed stations and priority per platform build on it next.
+- A relay's train need now uses its final run level (it could be up to 1 % off before).
+- Saves load both ways: an older build still finds each train's loop.
+
 ## 0.73.0 (beta)
 
 - **Push or pull per Supply platform.** A Supply platform's menu has a Pull / Push switch (Pull by default), the station

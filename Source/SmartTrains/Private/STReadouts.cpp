@@ -137,20 +137,20 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	}
 	if (Config->Role == ESTRole::Demand)
 	{
-		if (!Consumer)
+		if (!Loop)
 		{
 			View.Lines.Add(TEXT("Its station is not a consumer yet: the loop plan is worked out every few seconds."));
 		}
 		else
 		{
-			View.Lines.Add(FString::Printf(TEXT("Its station's loop: %d trains (target %d)"), Consumer->Trains.Num(), Consumer->Target));
-			if (!Consumer->Problem.IsEmpty())
+			View.Lines.Add(FString::Printf(TEXT("Its station's loop: %d trains (target %d)"), Loop->Trains.Num(), Loop->Target));
+			if (!Loop->Problem.IsEmpty())
 			{
-				View.Lines.Add(Consumer->Problem);
+				View.Lines.Add(Loop->Problem);
 			}
-			else if (!Consumer->RunWhy.IsEmpty())
+			else if (!Loop->RunWhy.IsEmpty())
 			{
-				View.Lines.Add(FString::Printf(TEXT("Runs at %.0f %%: %s"), 100.0 * Consumer->RunLevel, *Consumer->RunWhy));
+				View.Lines.Add(FString::Printf(TEXT("Runs at %.0f %%: %s"), 100.0 * Loop->RunLevel, *Loop->RunWhy));
 			}
 		}
 	}
