@@ -63,6 +63,8 @@ struct FSTConsumer
 	TArray<TWeakObjectPtr<AFGTrain>> Trains;
 	// Its items' suppliers, nearest with spare rate first.
 	TArray<FSTLoopSource> Sources;
+	// Names of its items no supplier on its rail network gives, so its loop leaves their cars empty.
+	TArray<FString> Missing;
 	// Why it gets no train, empty when it has trains or nothing is wrong.
 	FString Problem;
 	// The same in a few words, for the monitor's row ("no train fits its cars").

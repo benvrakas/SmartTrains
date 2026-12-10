@@ -185,6 +185,12 @@ FSTTrainView ASTSubsystem::MakeTrainView(const AFGTrain* Train, int32 AppliedEdi
 		if (State->bHasJob)
 		{
 			View.Lines.Add(FString::Printf(TEXT("Pattern: %s"), *State->DescribePattern()));
+			const FSTConsumer* Consumer = State->Job.Kind == ESTJobKind::Loop ? FindConsumer(State->Job.AnchorStation.Get()) : nullptr;
+			if (Consumer && Consumer->Missing.Num() > 0)
+			{
+				const FString Items = FString::Join(Consumer->Missing, TEXT(", "));
+				View.Lines.Add(FString::Printf(TEXT("Brings no %s: no station on its rail network supplies it. Set one up (Supply %s) and its loop picks it up there."), *Items, *Items));
+			}
 			for (int32 Leg = 0; Leg < State->Job.Legs.Num(); ++Leg)
 			{
 				const FSTJobLeg& Each = State->Job.Legs[Leg];

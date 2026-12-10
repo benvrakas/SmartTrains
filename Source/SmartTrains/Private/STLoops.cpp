@@ -536,6 +536,7 @@ void ASTSubsystem::BuildLoopModel()
 		Consumer.Cause = !Consumer.bRateKnown ? FString(TEXT("rate not known"))
 			: Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *FString::Join(Missing, TEXT(", ")))
 			: FString();
+		Consumer.Missing = Missing;
 		Consumer.ModelProblem = Consumer.Problem;
 		Consumer.ModelCause = Consumer.Cause;
 	}

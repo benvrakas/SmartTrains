@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.70.6 (beta)
+
+- **A train's panel says when its loop brings only part of its pattern.** When no station on the rail network
+  supplies one of its consumer's items, the locomotive menu now shows "Brings no Quickwire: no station on its rail
+  network supplies it" (for that item) with how to fix it, instead of only the consumer's station panel and the monitor
+  saying so.
+
 ## 0.70.5 (beta)
 
 - **Push-pull trains get loops again between dead-end stations.** A consumer whose suppliers can only be reached by
