@@ -1,6 +1,7 @@
 #include "STTypes.h"
 #include "FGTrain.h"
 #include "FGTrainStationIdentifier.h"
+#include "STLayout.h"
 #include "Resources/FGItemDescriptor.h"
 
 const TCHAR* STNames::Role(ESTRole Role)
@@ -171,4 +172,40 @@ int32 FSTJobLeg::GetMoved(bool bWantLoad) const
 		Total += Each.bLoad == bWantLoad ? Each.MovedAmount : 0;
 	}
 	return Total;
+}
+
+AFGTrainStationIdentifier* FSTLoopKey::GetFirst() const
+{
+	return Pulls.Num() > 0 ? Pulls[0].Get() : nullptr;
+}
+
+bool FSTLoopKey::Contains(const AFGTrainStationIdentifier* Station) const
+{
+	return Station && Pulls.ContainsByPredicate([Station](const TObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; });
+}
+
+FString FSTLoopKey::GetName() const
+{
+	TArray<FString> Names;
+	for (const TObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
+	{
+		Names.Add(STLayout::Name(Pull.Get()));
+	}
+	return FString::Join(Names, TEXT(" + "));
+}
+
+bool FSTLoopKey::operator==(const FSTLoopKey& Other) const
+{
+	if (Pulls.Num() != Other.Pulls.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Pulls.Num(); ++Index)
+	{
+		if (Pulls[Index].Get() != Other.Pulls[Index].Get())
+		{
+			return false;
+		}
+	}
+	return true;
 }

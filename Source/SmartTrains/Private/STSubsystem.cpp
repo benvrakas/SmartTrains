@@ -120,6 +120,10 @@ void ASTSubsystem::PreSaveGame_Implementation(int32 SaveVersion, int32 GameVersi
 {
 	mClockAtSave = Now();
 	mLoopsVersion = 1;
+	for (FSTTrainState& State : mTrains)
+	{
+		State.LoopConsumer = State.Loop.GetFirst();
+	}
 	mPlatforms.RemoveAll([](const FSTPlatformConfig& Config) { return !IsValid(Config.Platform) || (Config.Role == ESTRole::Off && Config.Items.Num() == 0); });
 	mStationConfigs.RemoveAll([](const FSTStationConfig& Config) { return !IsValid(Config.Station) || Config.Priority == ESTPriority::Medium; });
 	mTrains.RemoveAll([](const FSTTrainState& State) { return !IsValid(State.Train) || (!State.bManaged && !State.bKeepVanilla); });
@@ -158,6 +162,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 			Dropped += State.bHasJob ? 1 : 0;
 			State.bHasJob = false;
 			State.Job = FSTJob();
+			State.Loop = FSTLoopKey();
 			State.LoopConsumer = nullptr;
 			State.CarSets.Reset();
 			State.WrittenStations.Reset();
@@ -167,6 +172,18 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 			}
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its loop"), Dropped);
+	}
+	// Saves from before 0.80.0 name a train's loop and its loop job by the consumer station only.
+	for (FSTTrainState& State : mTrains)
+	{
+		if (State.Loop.IsEmpty() && State.LoopConsumer)
+		{
+			State.Loop.Pulls.Add(State.LoopConsumer);
+		}
+		if (State.bHasJob && State.Job.Kind == ESTJobKind::Loop && State.Job.Loop.IsEmpty() && State.Job.AnchorStation)
+		{
+			State.Job.Loop.Pulls.Add(State.Job.AnchorStation);
+		}
 	}
 	PreSaveGame_Implementation(SaveVersion, GameVersion);
 	for (FSTTrainState& State : mTrains)
@@ -477,7 +494,7 @@ bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString
 	State.bManaged = false;
 	State.bHasJob = false;
 	State.Phase = ESTTrainPhase::Idle;
-	State.LoopConsumer = nullptr;
+	State.Loop = FSTLoopKey();
 	bCheckSoon = true;
 	if (TimeTable && State.bHasSaved && !mSettings.bObserveOnly)
 	{
@@ -1645,10 +1662,10 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 	TArray<FString> Lines;
 	const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
 	Lines.Add(FString::Printf(TEXT("Station %s"), *STLayout::Name(Station)));
-	if (const FSTConsumer* Consumer = FindConsumer(Station))
+	if (const FSTLoop* Loop = FindPullLoop(Station))
 	{
-		Lines.Add(FString::Printf(TEXT("  Consumer: %.2f car loads/min, round trip %.1f min, %d trains on its loop (target %d)%s"), Consumer->Rate, Consumer->RoundTrip / 60.0,
-			Consumer->Trains.Num(), Consumer->Target, Consumer->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Consumer->Problem)));
+		Lines.Add(FString::Printf(TEXT("  Consumer: %.2f car loads/min, round trip %.1f min, %d trains on its loop (target %d)%s"), Loop->Rate, Loop->RoundTrip / 60.0,
+			Loop->Trains.Num(), Loop->Target, Loop->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Loop->Problem)));
 	}
 	FString Layout;
 	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))

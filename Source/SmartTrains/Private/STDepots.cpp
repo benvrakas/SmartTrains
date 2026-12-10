@@ -68,12 +68,12 @@ void ASTSubsystem::UpdateUse()
 	const double Since = mUseSampledAt < 0.0 ? 0.0 : Time - mUseSampledAt;
 	mUseSampledAt = Time;
 	const double Blend = Since <= 0.0 ? 1.0 : 1.0 - FMath::Exp(-Since / (60.0 * FMath::Max(1.f, mSettings.UseAverageMinutes)));
-	for (FSTConsumer& Consumer : mConsumers)
+	for (FSTDemand& Demand : mDemands)
 	{
 		int32 Machines = 0;
 		int32 Wanting = 0;
 		TSet<const AActor*> Seen;
-		for (const FSTLoopSlot& Slot : Consumer.Slots)
+		for (const FSTLoopSlot& Slot : Demand.Slots)
 		{
 			const FSTPlatformConfig* Config = FindPlatformConfig(Slot.Platform.Get());
 			for (int32 Index = 0; Config && Index < Config->Machines.Num(); ++Index)
@@ -90,25 +90,40 @@ void ASTSubsystem::UpdateUse()
 		}
 		// Without traced machines its use isn't known: it counts as using everything.
 		const double Raw = Machines > 0 ? static_cast<double>(Wanting) / Machines : 1.0;
-		double& Average = mUse.FindOrAdd(Consumer.Station, Raw);
+		double& Average = mUse.FindOrAdd(Demand.Station, Raw);
 		Average += (Raw - Average) * Blend;
-		Consumer.Use = FMath::Clamp(Average, 0.0, 1.0);
-		const int32 Count = Consumer.Trains.Num();
-		Consumer.Wanted = Count == 0 ? 0 : FMath::Clamp(FMath::CeilToInt(Count * Consumer.Use - 0.05), 1, Count);
-		Consumer.AtDepot = 0;
-		for (const TWeakObjectPtr<AFGTrain>& Train : Consumer.Trains)
+		Demand.Use = FMath::Clamp(Average, 0.0, 1.0);
+	}
+	// A loop's use is its consumers' most.
+	for (FSTLoop& Loop : mLoops)
+	{
+		Loop.Use = 0.0;
+		bool bAny = false;
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
+		{
+			if (const FSTDemand* Demand = FindDemand(Pull.Get()))
+			{
+				Loop.Use = FMath::Max(Loop.Use, Demand->Use);
+				bAny = true;
+			}
+		}
+		Loop.Use = bAny ? Loop.Use : 1.0;
+		const int32 Count = Loop.Trains.Num();
+		Loop.Wanted = Count == 0 ? 0 : FMath::Clamp(FMath::CeilToInt(Count * Loop.Use - 0.05), 1, Count);
+		Loop.AtDepot = 0;
+		for (const TWeakObjectPtr<AFGTrain>& Train : Loop.Trains)
 		{
 			const FSTTrainState* State = FindTrainState(Train.Get());
-			Consumer.AtDepot += State && State->bDepot ? 1 : 0;
+			Loop.AtDepot += State && State->bDepot ? 1 : 0;
 		}
 	}
-	// Consumers whose use needs more of their trains running: depot trains go back to their loop, those with a clear way
-	// out first.
+	// Loops whose use needs more of their trains running: depot trains go back to their loop, those with a clear way out
+	// first.
 	TOptional<TArray<FSTDepotSpot>> Spots;
-	for (FSTConsumer& Consumer : mConsumers)
+	for (FSTLoop& Loop : mLoops)
 	{
-		int32 Short = Consumer.Wanted - (Consumer.Trains.Num() - Consumer.AtDepot);
-		for (const TWeakObjectPtr<AFGTrain>& Train : Consumer.Trains)
+		int32 Short = Loop.Wanted - (Loop.Trains.Num() - Loop.AtDepot);
+		for (const TWeakObjectPtr<AFGTrain>& Train : Loop.Trains)
 		{
 			FSTTrainState* State = FindTrainState(Train.Get());
 			if (Short <= 0 || !State || !State->bDepot)
@@ -123,9 +138,9 @@ void ASTSubsystem::UpdateUse()
 			{
 				continue;
 			}
-			WakeFromDepot(*State, *FString::Printf(TEXT("%s uses %.0f %% of its machines now and needs %d of its %d trains"), *STLayout::Name(Consumer.Station.Get()),
-				100.0 * Consumer.Use, Consumer.Wanted, Consumer.Trains.Num()));
-			--Consumer.AtDepot;
+			WakeFromDepot(*State, *FString::Printf(TEXT("%s uses %.0f %% of its machines now and needs %d of its %d trains"), *Loop.GetName(),
+				100.0 * Loop.Use, Loop.Wanted, Loop.Trains.Num()));
+			--Loop.AtDepot;
 			--Short;
 		}
 	}
@@ -155,14 +170,14 @@ bool ASTSubsystem::IsLoopFull(const FSTTrainState& State) const
 
 bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 {
-	FSTConsumer* Consumer = mConsumers.FindByPredicate([&State](const FSTConsumer& Each) { return Each.Station.Get() == State.LoopConsumer.Get(); });
-	if (!Consumer || mSettings.bObserveOnly)
+	FSTLoop* Loop = FindLoop(State.Loop);
+	if (!Loop || mSettings.bObserveOnly)
 	{
 		return false;
 	}
 	// A spare train counts at the depot from the moment it is picked, so its consumer picks no more than it can spare.
 	const bool bPicked = State.bDepot;
-	if (!bPicked && Consumer->Trains.Num() - Consumer->AtDepot <= Consumer->Wanted)
+	if (!bPicked && Loop->Trains.Num() - Loop->AtDepot <= Loop->Wanted)
 	{
 		return false;
 	}
@@ -171,11 +186,11 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 		if (State.bDepot != bOn)
 		{
 			State.bDepot = bOn;
-			Consumer->AtDepot += bOn ? 1 : -1;
+			Loop->AtDepot += bOn ? 1 : -1;
 		}
 	};
-	const FString Why = FString::Printf(TEXT("%s uses %.0f %% of its machines now: %d of its %d trains are enough"), *STLayout::Name(Consumer->Station.Get()),
-		100.0 * Consumer->Use, Consumer->Wanted, Consumer->Trains.Num());
+	const FString Why = FString::Printf(TEXT("%s uses %.0f %% of its machines now: %d of its %d trains are enough"), *Loop->GetName(),
+		100.0 * Loop->Use, Loop->Wanted, Loop->Trains.Num());
 	if (IsLoopFull(State))
 	{
 		Pick(true);

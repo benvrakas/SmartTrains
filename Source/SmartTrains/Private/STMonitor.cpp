@@ -70,10 +70,10 @@ FString ASTSubsystem::DescribeWork(const FSTTrainState& State) const
 	}
 	if (State.bDepot)
 	{
-		const FSTConsumer* Consumer = FindConsumer(State.LoopConsumer.Get());
+		const FSTLoop* Loop = FindLoop(State.Loop);
 		return FString::Printf(TEXT("%s: %s uses %.0f %% of its machines now"), State.Phase == ESTTrainPhase::Parked ? TEXT("waiting full at a depot signal")
 			: mDepotTrips.Contains(State.Train) ? TEXT("on its way to a depot signal, full") : TEXT("spare, filling up at its suppliers before it parks"),
-			Consumer ? *STLayout::Name(Consumer->Station.Get()) : TEXT("its consumer"), Consumer ? 100.0 * Consumer->Use : 0.0);
+			Loop ? *Loop->GetName() : TEXT("its consumer"), Loop ? 100.0 * Loop->Use : 0.0);
 	}
 	if (!State.bHasJob)
 	{
@@ -106,7 +106,7 @@ FString ASTSubsystem::DescribeWork(const FSTTrainState& State) const
 	case ESTJobKind::Sink:
 		return FString::Printf(TEXT("switching patterns: unloading what no consumer took at %s"), *STLayout::Name(Job.AnchorStation.Get()));
 	default:
-		return FString::Printf(TEXT("loop for %s (round %d, stop %d of %d%s)"), *STLayout::Name(Job.AnchorStation.Get()), Job.Rounds + 1, Job.Leg + 1, Job.Legs.Num(), *Where);
+		return FString::Printf(TEXT("loop for %s (round %d, stop %d of %d%s)"), *Job.Loop.GetName(), Job.Rounds + 1, Job.Leg + 1, Job.Legs.Num(), *Where);
 	}
 }
 
@@ -131,16 +131,12 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Row.Title = STLayout::Name(State.Train);
 		Row.Verdict = State.bHeld ? TEXT("Held") : State.bConsumerWait && State.bConsumerStanding ? TEXT("Waiting at its consumer") : State.bLineWait ? TEXT("Waiting for a free station") : State.bDepot ? (mDepotTrips.Contains(State.Train) ? TEXT("At a depot") : TEXT("Filling to park")) : !State.bHasJob ? TEXT("No loop") : State.Job.Kind == ESTJobKind::Loop ? TEXT("On its loop") : TEXT("Switching");
 		Row.Severity = !State.bHasJob && !State.bHeld ? 1 : 0;
-		Row.Columns.Add(State.LoopConsumer ? STLayout::Name(State.LoopConsumer.Get()) : FString(TEXT("-")));
+		Row.Columns.Add(State.Loop.IsEmpty() ? FString(TEXT("-")) : State.Loop.GetName());
 		Row.Details.Add(DescribeWork(State));
 	}
 	View.Trains.Sort([](const FSTMonitorRow& A, const FSTMonitorRow& B) { return A.Severity != B.Severity ? A.Severity > B.Severity : A.Title < B.Title; });
 	int32 Unserved = 0;
-	double TotalNeed = 0.0;
-	for (const FSTConsumer& Consumer : mConsumers)
-	{
-		TotalNeed += Consumer.Trains.Num() > 0 || Consumer.Target > 0 ? Consumer.Need : 0.0;
-	}
+	const double TotalNeed = GetTotalNeed();
 	// Share of a supplier's takings it can give: below 1 when loops take more than it makes.
 	auto GiveShare = [this](int32 Supplier)
 	{
@@ -167,49 +163,39 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	double AllGiven = 0.0;
 	double TrainsNeeded = 0.0;
 	int32 RatesUnknown = 0;
-	for (const FSTConsumer& Consumer : mConsumers)
+	for (const FSTLoop& Loop : mLoops)
 	{
 		FSTMonitorRow& Row = View.Consumers.AddDefaulted_GetRef();
-		Row.Title = STLayout::Name(Consumer.Station.Get());
-		TArray<FString> Pattern;
-		for (const FSTLoopSlot& Slot : Consumer.Slots)
-		{
-			TArray<FString> Names;
-			for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
-			{
-				Names.Add(STNames::Item(Item.Get()));
-			}
-			Pattern.Add(FString::Printf(TEXT("P%d %s"), Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
-		}
-		const bool bServed = Consumer.Trains.Num() > 0;
+		Row.Title = Loop.GetName();
+		const bool bServed = Loop.Trains.Num() > 0;
 		// A relay whose output no loop needs now: no trains is right.
-		const bool bIdle = !bServed && Consumer.RunLevel <= 0.0 && Consumer.Sources.Num() > 0;
+		const bool bIdle = !bServed && Loop.RunLevel <= 0.0 && Loop.Sources.Num() > 0;
 		Unserved += bServed || bIdle ? 0 : 1;
 		Row.Verdict = FString(bServed ? TEXT("Served") : bIdle ? TEXT("Idle") : TEXT("Unserved"))
-			+ (Consumer.Priority == ESTPriority::Medium ? FString() : FString::Printf(TEXT(" · %s priority"), STNames::Priority(Consumer.Priority)))
-			+ (Consumer.Cause.IsEmpty() ? FString() : TEXT(" · ") + Consumer.Cause);
-		Row.Severity = bIdle ? 0 : bServed ? (Consumer.Problem.IsEmpty() ? 0 : 1) : 2;
-		Row.Columns.Add(FString::Printf(TEXT("%.2f"), Consumer.Rate));
-		Row.Columns.Add(FString::Printf(TEXT("%.1f min"), Consumer.RoundTrip / 60.0));
-		const bool bCounted = bServed || Consumer.Target > 0;
-		Row.Columns.Add(bCounted && TotalNeed > 0.0 && Consumer.Need > 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * Consumer.Need / TotalNeed) : FString(TEXT("-")));
-		Row.Columns.Add(FString::Printf(TEXT("%d"), Consumer.Trains.Num()));
+			+ (Loop.Priority == ESTPriority::Medium ? FString() : FString::Printf(TEXT(" · %s priority"), STNames::Priority(Loop.Priority)))
+			+ (Loop.Cause.IsEmpty() ? FString() : TEXT(" · ") + Loop.Cause);
+		Row.Severity = bIdle ? 0 : bServed ? (Loop.Problem.IsEmpty() ? 0 : 1) : 2;
+		Row.Columns.Add(FString::Printf(TEXT("%.2f"), Loop.Rate));
+		Row.Columns.Add(FString::Printf(TEXT("%.1f min"), Loop.RoundTrip / 60.0));
+		const bool bCounted = bServed || Loop.Target > 0;
+		Row.Columns.Add(bCounted && TotalNeed > 0.0 && Loop.Need > 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * Loop.Need / TotalNeed) : FString(TEXT("-")));
+		Row.Columns.Add(FString::Printf(TEXT("%d"), Loop.Trains.Num()));
 		// What its machines use at its run level against what its suppliers can give, per item and in all.
 		TMap<UClass*, TPair<double, double>> UseOf;
-		for (const FSTLoopSlot& Slot : Consumer.Slots)
+		for (const FSTLoopSlot& Slot : Loop.Slots)
 		{
 			for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
 			{
-				UseOf.FindOrAdd(Slot.Items[Item].Get()).Key += Slot.ItemRates.IsValidIndex(Item) ? Slot.ItemRates[Item] * Consumer.RunLevel : 0.0;
+				UseOf.FindOrAdd(Slot.Items[Item].Get()).Key += Slot.ItemRates.IsValidIndex(Item) ? Slot.ItemRates[Item] * Loop.RunLevel : 0.0;
 			}
 		}
-		for (const FSTLoopSource& Source : Consumer.Sources)
+		for (const FSTLoopSource& Source : Loop.Sources)
 		{
 			UseOf.FindOrAdd(Source.Item.Get()).Value += Source.Taken * GiveShare(Source.Supplier);
 		}
 		double Wants = 0.0;
 		double Gets = 0.0;
-		const FStationRates* Rates = mStationRates.Find(Consumer.Station);
+		const FStationRates* Rates = mStationRates.Find(Loop.GetAnchor());
 		for (const TPair<UClass*, TPair<double, double>>& Each : UseOf)
 		{
 			Wants += Each.Value.Key;
@@ -220,7 +206,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 			++ItemTotal.Consumers;
 			const bool bShort = Each.Value.Value < Each.Value.Key * ItemShortShare;
 			ItemTotal.Short += bShort ? 1 : 0;
-			ItemTotal.ConsumerLines.Add(Consumer.RunLevel <= 0.0 ? FString::Printf(TEXT("%s: idle (its output isn't needed now)"), *Row.Title)
+			ItemTotal.ConsumerLines.Add(Loop.RunLevel <= 0.0 ? FString::Printf(TEXT("%s: idle (its output isn't needed now)"), *Row.Title)
 				: FString::Printf(TEXT("%s: uses %s, can get %.0f %%"), *Row.Title, *PerMinuteText(Each.Key, FromCarLoads(Each.Key, Each.Value.Key)),
 					Each.Value.Key > 0.0 ? 100.0 * FMath::Min(Each.Value.Value / Each.Value.Key, 1.0) : 100.0));
 			if (bShort && Rates)
@@ -236,28 +222,28 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		}
 		AllUsed += Wants;
 		AllGiven += Gets;
-		TrainsNeeded += Consumer.Need > 0.0 ? FMath::Max(Consumer.Need, 1.0) : 0.0;
-		RatesUnknown += Consumer.bRateKnown ? 0 : 1;
+		TrainsNeeded += Loop.Need > 0.0 ? FMath::Max(Loop.Need, 1.0) : 0.0;
+		RatesUnknown += Loop.bRateKnown ? 0 : 1;
 		const double GetsShare = Wants > 0.0 ? Gets / Wants : -1.0;
 		Row.Columns.Add(GetsShare >= 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * GetsShare) : FString(TEXT("-")));
-		Row.Values = {static_cast<float>(Consumer.Rate), static_cast<float>(Consumer.RoundTrip / 60.0),
-			bCounted && TotalNeed > 0.0 && Consumer.Need > 0.0 ? static_cast<float>(100.0 * Consumer.Need / TotalNeed) : NoValue,
-			static_cast<float>(Consumer.Trains.Num()), GetsShare >= 0.0 ? static_cast<float>(GetsShare) : NoValue};
-		Row.Details.Add(FString::Printf(TEXT("Pattern: %s"), *FString::Join(Pattern, TEXT(" | "))));
-		for (const FSTLoopSlot& Slot : Consumer.Slots)
+		Row.Values = {static_cast<float>(Loop.Rate), static_cast<float>(Loop.RoundTrip / 60.0),
+			bCounted && TotalNeed > 0.0 && Loop.Need > 0.0 ? static_cast<float>(100.0 * Loop.Need / TotalNeed) : NoValue,
+			static_cast<float>(Loop.Trains.Num()), GetsShare >= 0.0 ? static_cast<float>(GetsShare) : NoValue};
+		Row.Details.Add(FString::Printf(TEXT("Pattern: %s"), *Loop.DescribePattern()));
+		for (const FSTLoopSlot& Slot : Loop.Slots)
 		{
 			Row.Pattern.Add(Slot.Items.Num() > 0 ? TSubclassOf<UFGItemDescriptor>(Slot.Items[0].Get()) : TSubclassOf<UFGItemDescriptor>());
 		}
-		Row.Trains = Consumer.Trains.Num();
-		Row.Target = Consumer.Target;
-		Row.AtDepot = Consumer.AtDepot;
-		Row.Use = static_cast<float>(Consumer.Use);
-		if (Consumer.AtDepot > 0)
+		Row.Trains = Loop.Trains.Num();
+		Row.Target = Loop.Target;
+		Row.AtDepot = Loop.AtDepot;
+		Row.Use = static_cast<float>(Loop.Use);
+		if (Loop.AtDepot > 0)
 		{
-			Row.Details.Add(FString::Printf(TEXT("%d of its trains wait at depot signals: its machines want %.0f %% of their input now"), Consumer.AtDepot, 100.0 * Consumer.Use));
+			Row.Details.Add(FString::Printf(TEXT("%d of its trains wait at depot signals: its machines want %.0f %% of their input now"), Loop.AtDepot, 100.0 * Loop.Use));
 		}
 		TArray<FString> Sources;
-		for (const FSTLoopSource& Source : Consumer.Sources)
+		for (const FSTLoopSource& Source : Loop.Sources)
 		{
 			if (mSuppliers.IsValidIndex(Source.Supplier))
 			{
@@ -268,14 +254,14 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		{
 			Row.Details.Add(FString::Printf(TEXT("Suppliers: %s"), *FString::Join(Sources, TEXT(", "))));
 		}
-		if (!Consumer.RunWhy.IsEmpty() && !bIdle)
+		if (!Loop.RunWhy.IsEmpty() && !bIdle)
 		{
-			Row.Details.Add(FString::Printf(TEXT("Runs at %.0f %%: %s"), 100.0 * Consumer.RunLevel, *Consumer.RunWhy));
+			Row.Details.Add(FString::Printf(TEXT("Runs at %.0f %%: %s"), 100.0 * Loop.RunLevel, *Loop.RunWhy));
 		}
-		if (!Consumer.Problem.IsEmpty())
+		if (!Loop.Problem.IsEmpty())
 		{
-			Row.Details.Add(Consumer.Problem);
-			Row.Advice = Consumer.Problem;
+			Row.Details.Add(Loop.Problem);
+			Row.Advice = Loop.Problem;
 		}
 	}
 	View.Consumers.Sort([](const FSTMonitorRow& A, const FSTMonitorRow& B) { return A.Severity != B.Severity ? A.Severity > B.Severity : A.Title < B.Title; });
@@ -426,7 +412,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		AtDepots += State.bManaged && State.bDepot ? 1 : 0;
 	}
 	Tile(TEXT("at depot signals"), AtDepots, 0);
-	Tile(TEXT("consumers"), mConsumers.Num(), 0);
+	Tile(TEXT("consumers"), mLoops.Num(), 0);
 	Tile(TEXT("unserved consumers"), Unserved, Unserved > 0 ? 2 : 0);
 
 	// Health cards for the overview.
@@ -453,7 +439,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		RatesUnknown > 0 ? FString(TEXT("being scanned, or set those stations up from their factories")) : FString(TEXT("every station's rate is known")), RatesUnknown > 0 ? 1 : 0);
 
 	View.Summary.Add(FString::Printf(TEXT("%d managed trains: %d on their loop, %d switching patterns, %d without a loop"), Managed, Looping, Switching, Idle));
-	View.Summary.Add(FString::Printf(TEXT("%d consumers (%d unserved), %d supplier items"), mConsumers.Num(), Unserved, mSuppliers.Num()));
+	View.Summary.Add(FString::Printf(TEXT("%d consumers (%d unserved), %d supplier items"), mLoops.Num(), Unserved, mSuppliers.Num()));
 	View.Summary.Add(FString::Printf(TEXT("Network: %.0f %% of use can be supplied, %d items short, %d trains for full rate (%d managed), %d items with unused output, %d rates not known"),
 		100.0 * Fed, ItemsShort, Needed, Managed, ItemsUnused, RatesUnknown));
 	return View;
@@ -514,14 +500,14 @@ TArray<FString> ASTSubsystem::DescribeFit(const AFGTrain* Train) const
 		return Lines;
 	}
 	Lines.Add(FString::Printf(TEXT("%s, cars %s"), *STLayout::Name(Train), *STLayout::GetLayoutKey(Train)));
-	for (const FSTConsumer& Consumer : mConsumers)
+	for (const FSTLoop& Loop : mLoops)
 	{
 		TArray<AFGFreightWagon*> Cars;
 		FString Why;
-		const bool bFits = FitsConsumer(Train, Consumer, Cars, Why);
-		Lines.Add(FString::Printf(TEXT("%s: %s"), *STLayout::Name(Consumer.Station.Get()), bFits ? TEXT("fits") : *FString::Printf(TEXT("doesn't fit (%s)"), *Why)));
+		const bool bFits = FitsLoop(Train, Loop, Cars, Why);
+		Lines.Add(FString::Printf(TEXT("%s: %s"), *Loop.GetName(), bFits ? TEXT("fits") : *FString::Printf(TEXT("doesn't fit (%s)"), *Why)));
 	}
-	if (mConsumers.Num() == 0)
+	if (mLoops.Num() == 0)
 	{
 		Lines.Add(TEXT("No consumers yet: give a station's unloading platforms the Demand role."));
 	}
@@ -531,25 +517,15 @@ TArray<FString> ASTSubsystem::DescribeFit(const AFGTrain* Train) const
 TArray<FString> ASTSubsystem::DescribePatterns() const
 {
 	TArray<FString> Lines;
-	for (const FSTConsumer& Consumer : mConsumers)
+	for (const FSTLoop& Loop : mLoops)
 	{
-		TArray<FString> Pattern;
-		for (const FSTLoopSlot& Slot : Consumer.Slots)
-		{
-			TArray<FString> Names;
-			for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
-			{
-				Names.Add(STNames::Item(Item.Get()));
-			}
-			Pattern.Add(FString::Printf(TEXT("P%d %s"), Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
-		}
 		TArray<FString> Trains;
-		for (const TWeakObjectPtr<AFGTrain>& Train : Consumer.Trains)
+		for (const TWeakObjectPtr<AFGTrain>& Train : Loop.Trains)
 		{
 			Trains.Add(STLayout::Name(Train.Get()));
 		}
-		Lines.Add(FString::Printf(TEXT("%s [%s]: %d of %d trains%s"), *STLayout::Name(Consumer.Station.Get()), *FString::Join(Pattern, TEXT(" | ")), Consumer.Trains.Num(),
-			Consumer.Target, Trains.Num() > 0 ? *FString::Printf(TEXT(": %s"), *FString::Join(Trains, TEXT(", "))) : TEXT("")));
+		Lines.Add(FString::Printf(TEXT("%s [%s]: %d of %d trains%s"), *Loop.GetName(), *Loop.DescribePattern(), Loop.Trains.Num(),
+			Loop.Target, Trains.Num() > 0 ? *FString::Printf(TEXT(": %s"), *FString::Join(Trains, TEXT(", "))) : TEXT("")));
 	}
 	if (Lines.Num() == 0)
 	{

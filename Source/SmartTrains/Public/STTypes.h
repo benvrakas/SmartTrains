@@ -263,6 +263,26 @@ struct SMARTTRAINS_API FSTCarItems
 	TArray<TSubclassOf<UFGItemDescriptor>> Items;
 };
 
+// Which loop a train runs (Docs/Architecture.md, "Loops"): the consumer stations whose flows make it. A train keeps its
+// loop by it from one loop plan to the next.
+USTRUCT()
+struct SMARTTRAINS_API FSTLoopKey
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pulls;
+
+	bool IsEmpty() const { return Pulls.Num() == 0; }
+	// Its first station, or null.
+	AFGTrainStationIdentifier* GetFirst() const;
+	bool Contains(const AFGTrainStationIdentifier* Station) const;
+	// Its stations' names, "A + B".
+	FString GetName() const;
+	bool operator==(const FSTLoopKey& Other) const;
+	bool operator!=(const FSTLoopKey& Other) const { return !(*this == Other); }
+};
+
 // A managed train's work: stops in order, written into its timetable. A Loop repeats; Deliver and Sink end after their
 // last stop.
 USTRUCT()
@@ -289,9 +309,13 @@ struct SMARTTRAINS_API FSTJob
 	UPROPERTY(SaveGame)
 	double LegStartedAt = 0.0;
 
-	// Loop: its consumer station. Deliver: the consumer the cargo goes back to.
+	// The station it is for: its loop's consumer (Loop), where the cargo goes back to (Deliver) or is sunk (Sink).
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> AnchorStation = nullptr;
+
+	// Loop: the loop it runs.
+	UPROPERTY(SaveGame)
+	FSTLoopKey Loop;
 
 	// Loops run so far.
 	UPROPERTY(SaveGame)
@@ -369,7 +393,11 @@ struct SMARTTRAINS_API FSTTrainState
 	UPROPERTY(SaveGame)
 	FSTJob Job;
 
-	// The consumer station whose loop the train is given (Docs/Architecture.md, "Loops"); null if none.
+	// The loop the train is given (Docs/Architecture.md, "Loops"); empty if none.
+	UPROPERTY(SaveGame)
+	FSTLoopKey Loop;
+
+	// Its loop's first station, for builds before 0.80.0: written on save, read on load when Loop is empty.
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> LoopConsumer = nullptr;
 
@@ -377,7 +405,7 @@ struct SMARTTRAINS_API FSTTrainState
 	bool bConsumerFull = false;
 
 	// A player just managed it and it joined the nearest loop (ASTSubsystem::JoinNearestLoop): while it settles there it
-	// is one train over that consumer's target, so no other train moves for it (not saved).
+	// is one train over that loop's target, so no other train moves for it (not saved).
 	bool bJoined = false;
 
 	// Its consumer's use doesn't need it now: it waits at a depot signal (or is on its way there), still on that loop.

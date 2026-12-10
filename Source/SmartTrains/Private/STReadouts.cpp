@@ -60,8 +60,8 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	View.EditedBy = Config->EditedBy;
 	const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
 	const AFGTrainStationIdentifier* Identifier = STLayout::GetIdentifier(Station);
-	const FSTConsumer* Consumer = FindConsumer(Identifier);
-	const FSTLoopSlot* Slot = Consumer ? Consumer->Slots.FindByPredicate([Index](const FSTLoopSlot& Each) { return Each.Index == Index; }) : nullptr;
+	const FSTLoop* Loop = FindPullLoop(Identifier);
+	const FSTLoopSlot* Slot = Loop ? Loop->Slots.FindByPredicate([Platform](const FSTLoopSlot& Each) { return Each.Platform.Get() == Platform; }) : nullptr;
 	for (const FSTItemRule& Rule : Config->Items)
 	{
 		if (!Rule.Item)
@@ -107,11 +107,11 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	}
 	if (Config->Role == ESTRole::Demand)
 	{
-		View.Loops = Consumer ? Consumer->Trains.Num() : 0;
-		for (const FSTLoopSource& Source : Consumer ? Consumer->Sources : TArray<FSTLoopSource>())
+		View.Loops = Loop ? Loop->Trains.Num() : 0;
+		for (const FSTLoopSource& Source : Loop ? Loop->Sources : TArray<FSTLoopSource>())
 		{
 			// This platform's own slot only: each Demand platform's items are sourced on their own.
-			const bool bOwnSlot = Consumer->Slots.IsValidIndex(Source.Slot) && Consumer->Slots[Source.Slot].Platform.Get() == Platform;
+			const bool bOwnSlot = Loop->Slots.IsValidIndex(Source.Slot) && Loop->Slots[Source.Slot].Platform.Get() == Platform;
 			if (!mSuppliers.IsValidIndex(Source.Supplier) || !PlatformItems.Contains(Source.Item.Get()) || !bOwnSlot)
 			{
 				continue;
@@ -120,7 +120,7 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 			FSTSourceView& Link = View.Links.AddDefaulted_GetRef();
 			Link.Station = STLayout::Name(Supplier.Station.Get());
 			Link.Item = Source.Item.Get();
-			Link.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Identifier, Consumer->bPushPullOnly);
+			Link.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Identifier, Loop->bPushPullOnly);
 			Link.Rate = static_cast<float>(Supplier.Rate);
 			Link.Taken = static_cast<float>(Source.Taken);
 		}
@@ -193,10 +193,10 @@ FSTTrainView ASTSubsystem::MakeTrainView(const AFGTrain* Train, int32 AppliedEdi
 		if (State->bHasJob)
 		{
 			View.Lines.Add(FString::Printf(TEXT("Pattern: %s"), *State->DescribePattern()));
-			const FSTConsumer* Consumer = State->Job.Kind == ESTJobKind::Loop ? FindConsumer(State->Job.AnchorStation.Get()) : nullptr;
-			if (Consumer && Consumer->Missing.Num() > 0)
+			const FSTLoop* Loop = State->Job.Kind == ESTJobKind::Loop ? FindLoop(State->Job.Loop) : nullptr;
+			if (Loop && Loop->Missing.Num() > 0)
 			{
-				const FString Items = FString::Join(Consumer->Missing, TEXT(", "));
+				const FString Items = FString::Join(Loop->Missing, TEXT(", "));
 				View.Lines.Add(FString::Printf(TEXT("Brings no %s: no station on its rail network supplies it. Set one up (Supply %s) and its loop picks it up there."), *Items, *Items));
 			}
 			for (int32 Leg = 0; Leg < State->Job.Legs.Num(); ++Leg)
@@ -270,28 +270,24 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			}
 		}
 	}
-	double TotalNeed = 0.0;
-	for (const FSTConsumer& Each : mConsumers)
-	{
-		TotalNeed += Each.Trains.Num() > 0 || Each.Target > 0 ? Each.Need : 0.0;
-	}
-	if (const FSTConsumer* Consumer = FindConsumer(Station))
+	const double TotalNeed = GetTotalNeed();
+	if (const FSTLoop* Loop = FindPullLoop(Station))
 	{
 		View.bConsumer = true;
 		View.Priority = GetStationPriority(Station);
-		View.Rate = static_cast<float>(Consumer->Rate);
-		View.RoundTrip = static_cast<float>(Consumer->RoundTrip);
-		View.Share = TotalNeed > 0.0 && (Consumer->Trains.Num() > 0 || Consumer->Target > 0) ? static_cast<float>(Consumer->Need / TotalNeed) : -1.f;
-		View.Use = static_cast<float>(Consumer->Use);
-		View.Trains = Consumer->Trains.Num();
-		View.Target = Consumer->Target;
-		View.AtDepot = Consumer->AtDepot;
-		View.Problem = Consumer->Problem;
-		View.bIdle = Consumer->RunLevel <= 0.0 && Consumer->Sources.Num() > 0 && Consumer->Trains.Num() == 0;
-		View.RunNote = Consumer->RunWhy.IsEmpty() || Consumer->RunLevel <= 0.0 ? FString() : FString::Printf(TEXT("Runs at %.0f %%: %s."), 100.0 * Consumer->RunLevel, *Consumer->RunWhy);
+		View.Rate = static_cast<float>(Loop->Rate);
+		View.RoundTrip = static_cast<float>(Loop->RoundTrip);
+		View.Share = TotalNeed > 0.0 && (Loop->Trains.Num() > 0 || Loop->Target > 0) ? static_cast<float>(Loop->Need / TotalNeed) : -1.f;
+		View.Use = static_cast<float>(Loop->Use);
+		View.Trains = Loop->Trains.Num();
+		View.Target = Loop->Target;
+		View.AtDepot = Loop->AtDepot;
+		View.Problem = Loop->Problem;
+		View.bIdle = Loop->RunLevel <= 0.0 && Loop->Sources.Num() > 0 && Loop->Trains.Num() == 0;
+		View.RunNote = Loop->RunWhy.IsEmpty() || Loop->RunLevel <= 0.0 ? FString() : FString::Printf(TEXT("Runs at %.0f %%: %s."), 100.0 * Loop->RunLevel, *Loop->RunWhy);
 		// One row per supplier and item: the slots taking the same item from it together.
 		TMap<TPair<int32, UClass*>, int32> Rows;
-		for (const FSTLoopSource& Source : Consumer->Sources)
+		for (const FSTLoopSource& Source : Loop->Sources)
 		{
 			if (!mSuppliers.IsValidIndex(Source.Supplier))
 			{
@@ -306,7 +302,7 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			FSTSourceView& Each = View.Suppliers.AddDefaulted_GetRef();
 			Each.Station = STLayout::Name(mSuppliers[Source.Supplier].Station.Get());
 			Each.Item = Source.Item.Get();
-			Each.Seconds = EstimateTravelSeconds(mSuppliers[Source.Supplier].Station.Get(), Station, Consumer->bPushPullOnly);
+			Each.Seconds = EstimateTravelSeconds(mSuppliers[Source.Supplier].Station.Get(), Station, Loop->bPushPullOnly);
 			Each.Rate = static_cast<float>(mSuppliers[Source.Supplier].Rate);
 			Each.Taken = static_cast<float>(Source.Taken);
 		}
@@ -418,9 +414,9 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 	for (const FSTTrainState& State : mTrains)
 	{
 		const FSTJob& Job = State.Job;
-		// Given this station's loop but not running it yet: switching patterns, it delivers its leftover cargo first.
-		const bool bLoopHere = State.bHasJob && Job.Kind == ESTJobKind::Loop && Job.AnchorStation.Get() == Station;
-		if (State.bManaged && IsValid(State.Train) && State.LoopConsumer.Get() == Station && !bLoopHere)
+		// Given a loop through this station but not running it yet: switching patterns, it delivers its leftover cargo first.
+		const bool bOnItsLoop = State.bHasJob && Job.Kind == ESTJobKind::Loop && Job.Loop == State.Loop;
+		if (State.bManaged && IsValid(State.Train) && State.Loop.Contains(Station) && !bOnItsLoop)
 		{
 			FSTArrivalView& Arrival = Arrivals.AddDefaulted_GetRef();
 			Arrival.Train = STLayout::Name(State.Train);
@@ -503,9 +499,9 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 TArray<FSTSourceView> ASTSubsystem::FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const
 {
 	TArray<FSTSourceView> Loops;
-	for (const FSTConsumer& Each : mConsumers)
+	for (const FSTLoop& Each : mLoops)
 	{
-		// One row per item: the consumer's slots taking the same item here together.
+		// One row per item: the loop's slots taking the same item here together.
 		TMap<UClass*, int32> Rows;
 		for (const FSTLoopSource& Source : Each.Sources)
 		{
@@ -521,9 +517,9 @@ TArray<FSTSourceView> ASTSubsystem::FindLoopsTaking(const AFGTrainStationIdentif
 			}
 			Rows.Add(Item, Loops.Num());
 			FSTSourceView& Loop = Loops.AddDefaulted_GetRef();
-			Loop.Station = STLayout::Name(Each.Station.Get());
+			Loop.Station = Each.GetName();
 			Loop.Item = Item;
-			Loop.Seconds = EstimateTravelSeconds(Station, Each.Station.Get(), Each.bPushPullOnly);
+			Loop.Seconds = EstimateTravelSeconds(Station, Each.GetAnchor(), Each.bPushPullOnly);
 			Loop.Taken = static_cast<float>(Source.Taken);
 			Loop.Trains = Each.Trains.Num();
 			Loop.AtDepot = Each.AtDepot;
@@ -551,16 +547,15 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 	}
 	View.State = State->bHeld ? 3 : State->bDepot ? 5 : !State->bHasJob ? 4 : (State->bConsumerWait && State->bConsumerStanding) || State->bLineWait ? 6
 		: State->Job.Kind == ESTJobKind::Loop ? 1 : 2;
-	const FSTConsumer* Consumer = FindConsumer(State->LoopConsumer.Get());
-	if (Consumer)
+	if (const FSTLoop* Loop = FindLoop(State->Loop))
 	{
-		View.Consumer = STLayout::Name(Consumer->Station.Get());
-		View.PatternTrains = Consumer->Trains.Num();
-		View.PatternTarget = Consumer->Target;
-		View.PatternAtDepot = Consumer->AtDepot;
-		View.Rate = static_cast<float>(Consumer->Rate);
-		View.RoundTrip = static_cast<float>(Consumer->RoundTrip);
-		View.Use = static_cast<float>(Consumer->Use);
+		View.Consumer = Loop->GetName();
+		View.PatternTrains = Loop->Trains.Num();
+		View.PatternTarget = Loop->Target;
+		View.PatternAtDepot = Loop->AtDepot;
+		View.Rate = static_cast<float>(Loop->Rate);
+		View.RoundTrip = static_cast<float>(Loop->RoundTrip);
+		View.Use = static_cast<float>(Loop->Use);
 	}
 	AFGTrain* Train = State->Train;
 	const bool bDocked = IsValid(Train) && Train->IsDocked();

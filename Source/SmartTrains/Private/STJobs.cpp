@@ -122,27 +122,27 @@ namespace
 
 //~ Jobs
 
-bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Consumer, FSTJob& OutJob, FString& OutWhy) const
+bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, FSTJob& OutJob, FString& OutWhy) const
 {
 	OutJob = FSTJob();
 	AFGTrain* Train = State.Train;
 	TArray<AFGFreightWagon*> Cars;
-	if (!FitsConsumer(Train, Consumer, Cars, OutWhy))
+	if (!FitsLoop(Train, Loop, Cars, OutWhy))
 	{
 		return false;
 	}
 	// This train's rank on its loop picks its item of an item group and its supplier where there are several, so the
 	// loop's trains share them by rate.
-	const int32 Count = FMath::Max(1, Consumer.Trains.Num());
-	const int32 Rank = FMath::Max(0, Consumer.Trains.IndexOfByKey(Train));
+	const int32 Count = FMath::Max(1, Loop.Trains.Num());
+	const int32 Rank = FMath::Max(0, Loop.Trains.IndexOfByKey(Train));
 	TMap<AFGTrainStationIdentifier*, FSTJobLeg> Pickups;
 	TArray<AFGTrainStationIdentifier*> PickupOrder;
 	FSTJobLeg Delivery;
-	Delivery.Station = Consumer.Station.Get();
+	Delivery.Station = Loop.GetAnchor();
 	TArray<FString> Unused;
-	for (int32 Slot = 0; Slot < Consumer.Slots.Num(); ++Slot)
+	for (int32 Slot = 0; Slot < Loop.Slots.Num(); ++Slot)
 	{
-		const FSTLoopSlot& Each = Consumer.Slots[Slot];
+		const FSTLoopSlot& Each = Loop.Slots[Slot];
 		AFGFreightWagon* Car = Cars[Slot];
 		const int32 ItemIndex = Each.Items.Num() == 1 ? 0 : PickByRank(Each.ItemRates, Count, Rank);
 		UClass* Item = Each.Items.IsValidIndex(ItemIndex) ? Each.Items[ItemIndex].Get() : nullptr;
@@ -153,7 +153,7 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Co
 		// Its suppliers by rate taken; this train takes one, or failing that any supplier of the item it fits at.
 		TArray<int32> Suppliers;
 		TArray<double> Taken;
-		for (const FSTLoopSource& Source : Consumer.Sources)
+		for (const FSTLoopSource& Source : Loop.Sources)
 		{
 			if (Source.Item.Get() == Item)
 			{
@@ -231,7 +231,8 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Co
 	Skips(Delivery);
 	OutJob.Legs.Add(MoveTemp(Delivery));
 	OutJob.Kind = ESTJobKind::Loop;
-	OutJob.AnchorStation = Consumer.Station.Get();
+	OutJob.AnchorStation = Loop.GetAnchor();
+	OutJob.Loop = Loop.GetKey();
 	OutJob.Summary = SummarizeLegs(OutJob.Legs);
 	OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("unused: %s"), *FString::Join(Unused, TEXT("; "))) : FString();
 	return true;
@@ -413,22 +414,22 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		EndJob(State, *FString::Printf(TEXT("given up: %s"), *Reason));
 		After = ESTJobKind::Deliver;
 	}
-	const FSTConsumer* Consumer = FindConsumer(State.LoopConsumer.Get());
-	// At a depot signal while its consumer is still its own; given another consumer (or none), back on the line first.
+	const FSTLoop* Assigned = FindLoop(State.Loop);
+	// At a depot signal while its loop is still its own; given another loop (or none), back on the line first.
 	if (State.bDepot)
 	{
-		if (Consumer && Consumer->Trains.Contains(Train))
+		if (Assigned && Assigned->Trains.Contains(Train))
 		{
 			CheckDepotDrive(State);
 			return;
 		}
-		WakeFromDepot(State, Consumer ? TEXT("it serves another consumer now") : TEXT("its consumer has no loop any more"));
+		WakeFromDepot(State, Assigned ? TEXT("it serves another consumer now") : TEXT("its consumer has no loop any more"));
 	}
 	FSTJob Loop;
 	FString Why;
-	if (!Consumer || !MakeLoopJob(State, *Consumer, Loop, Why))
+	if (!Assigned || !MakeLoopJob(State, *Assigned, Loop, Why))
 	{
-		const FString Reason = Consumer ? Why : State.IdleReason;
+		const FString Reason = Assigned ? Why : State.IdleReason;
 		if (State.bHasJob)
 		{
 			EndJob(State, *Reason);
@@ -488,7 +489,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		if (!Old || State.ClearTried.Contains(Old) || State.HasJustLeft(Old) || !MakeUnloadJob(State, Old, ESTJobKind::Deliver, Loop, Unload) || !CanReachNow(Train, Old))
 		{
 			float Best = TNumericLimits<float>::Max();
-			for (const FSTConsumer& Each : mConsumers)
+			for (const FSTDemand& Each : mDemands)
 			{
 				FSTJob Job;
 				const float Travel = State.LastStation ? EstimateTravelSeconds(State.LastStation.Get(), Each.Station.Get(), IsPushPull(Train)) : 0.f;
@@ -510,7 +511,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			ToSink.StartedAt = Now();
 			ToSink.LegStartedAt = ToSink.StartedAt;
 			CommitJob(State, MoveTemp(ToSink), FString::Printf(TEXT("%s: switching patterns to %s; after %.0f min, what no consumer took goes to a sink (%s)"),
-				*STLayout::Name(Train), *STLayout::Name(Consumer->Station.Get()), Clearing / 60.0, *ToSink.Summary));
+				*STLayout::Name(Train), *Assigned->GetName(), Clearing / 60.0, *ToSink.Summary));
 			return;
 		}
 		if (Unload.Legs.Num() > 0)
@@ -519,7 +520,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			Unload.StartedAt = Now();
 			Unload.LegStartedAt = Unload.StartedAt;
 			CommitJob(State, MoveTemp(Unload), FString::Printf(TEXT("%s: switching patterns to %s; %s first%s"), *STLayout::Name(Train),
-				*STLayout::Name(Consumer->Station.Get()), *Unload.Summary, bSinkDue ? TEXT(" (every Sink taken)") : TEXT("")));
+				*Assigned->GetName(), *Unload.Summary, bSinkDue ? TEXT(" (every Sink taken)") : TEXT("")));
 			return;
 		}
 		if (HasSinkStation(State, Loop))

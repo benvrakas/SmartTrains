@@ -264,7 +264,7 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 	{
 		return Items;
 	}
-	const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get());
+	const FSTLoop* Pattern = FindLoop(State.Job.Loop);
 	const double Back = Pattern ? Pattern->RoundTrip : 0.0;
 	TArray<FString> Short;
 	for (const FSTCarWork& Work : State.Job.Legs.Last().Work)
@@ -289,7 +289,7 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 
 double ASTSubsystem::GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
 {
-	const FSTConsumer* Pattern = FindConsumer(State.Job.AnchorStation.Get());
+	const FSTLoop* Pattern = FindLoop(State.Job.Loop);
 	if (!Pattern || !Platform || !Item)
 	{
 		return -1.0;
@@ -999,9 +999,9 @@ TArray<AFGTrainStationIdentifier*> ASTSubsystem::GetLineStops(const FSTTrainStat
 	}
 	if (bUnloads)
 	{
-		for (const FSTConsumer& Consumer : mConsumers)
+		for (const FSTDemand& Demand : mDemands)
 		{
-			Others.AddUnique(Consumer.Station.Get());
+			Others.AddUnique(Demand.Station.Get());
 		}
 	}
 	const bool bPushPull = IsPushPull(Train);

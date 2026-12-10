@@ -5,6 +5,7 @@
 #include "STConfig.h"
 #include "STTypes.h"
 #include "STDepotSignal.h"
+#include "STLoopModel.h"
 #include "STViews.h"
 #include "Subsystem/ModSubsystem.h"
 #include "STSubsystem.generated.h"
@@ -19,109 +20,6 @@ class AFGTrain;
 class AFGTrainStationIdentifier;
 class FSTTravel;
 class UFGItemDescriptor;
-
-// One car slot of a consumer's pattern: the Demand platform at Index of its station, the items it takes (several: an
-// item group) and how much of each its factory uses at most, in car loads per minute.
-struct FSTLoopSlot
-{
-	int32 Index = INDEX_NONE;
-	TWeakObjectPtr<AFGBuildableTrainPlatformCargo> Platform;
-	TArray<TWeakObjectPtr<UClass>> Items;
-	TArray<double> ItemRates;
-	// The items' rates together. [car loads/min]
-	double Rate = 0.0;
-	bool bFluid = false;
-};
-
-// Where a consumer's loop takes one of its items: a supplier (index into the plan's suppliers) and the rate taken
-// there. [car loads/min]
-struct FSTLoopSource
-{
-	TWeakObjectPtr<UClass> Item;
-	int32 Supplier = INDEX_NONE;
-	double Taken = 0.0;
-	// The slot (index into the consumer's Slots) it is taken for.
-	int32 Slot = INDEX_NONE;
-};
-
-// How the factory behind a station takes part in the rail network, from its last factory scan (Docs/Architecture.md,
-// "Relays").
-struct FSTFactoryLinks
-{
-	// Behind its Supply platforms: the Demand platforms upstream of the machines filling them (what trains bring that
-	// factory), and what that factory uses up on site ("generators", "a sink", a platform with no Smart Trains
-	// setting). bSupplySure: the walk was complete and found no other train platform upstream.
-	TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>> Inputs;
-	TArray<FString> SupplyUses;
-	bool bSupplySure = false;
-	// Behind its Demand platforms: the Supply platforms downstream of the machines they feed (what trains take from that
-	// factory), and what uses its items up on site. bDemandSure: the walk was complete.
-	TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>> Outputs;
-	TArray<FString> DemandUses;
-	bool bDemandSure = false;
-};
-
-// A consumer station: its pattern, its need and the trains on its loop (Docs/Architecture.md, "Loops").
-struct FSTConsumer
-{
-	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
-	TArray<FSTLoopSlot> Slots;
-	// Its busiest slot's rate: one train brings one car per slot per round. [car loads/min]
-	double Rate = 0.0;
-	// A slot's rate is known from the factory scan or the platform's machines.
-	bool bRateKnown = false;
-	// Round trip over its nearest suppliers with the stays. [s]
-	double RoundTrip = 0.0;
-	// Some item's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
-	// trains serve it.
-	bool bPushPullOnly = false;
-	// Rate times round trip: its share of all trains is its share of this.
-	double Need = 0.0;
-	// Share of its full rate its factory runs at: below 1 only for a relay, whose items go on to Supply platforms and
-	// nowhere else, when loops take only that share of its output (Docs/Architecture.md, "Relays"). Need, and what its
-	// loop takes from suppliers, count only that share. RunWhy says why when below 1.
-	double RunLevel = 1.0;
-	FString RunWhy;
-	// Trains it should have, and the trains on its loop now.
-	int32 Target = 0;
-	TArray<TWeakObjectPtr<AFGTrain>> Trains;
-	// Its items' suppliers, nearest with spare rate first.
-	TArray<FSTLoopSource> Sources;
-	// Names of its items no supplier on its rail network gives, so its loop leaves their cars empty.
-	TArray<FString> Missing;
-	// Why it gets no train, empty when it has trains or nothing is wrong.
-	FString Problem;
-	// The same in a few words, for the monitor's row ("no train fits its cars").
-	FString Cause;
-	// Problem and Cause as the model found them, before the split adds its own.
-	FString ModelProblem;
-	FString ModelCause;
-	// Its station's priority.
-	ESTPriority Priority = ESTPriority::Medium;
-	// Share of its rate its suppliers can give (they make less, or serve other loops too); its need counts only that.
-	double Supply = 1.0;
-	// Share of its machines that want input now (powered, running, output not backed up), averaged over a few minutes.
-	double Use = 1.0;
-	// Trains its loop needs running for that use (at least one); the rest of its trains wait at depot signals.
-	int32 Wanted = 0;
-	// Its trains waiting at a depot signal or on their way there.
-	int32 AtDepot = 0;
-};
-
-// What a supplier station offers of one item, and how much of it consumers' loops take.
-struct FSTSupplier
-{
-	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
-	TWeakObjectPtr<UClass> Item;
-	// Its most rate; below 0 when not known (it counts as having enough). [car loads/min]
-	double Rate = -1.0;
-	double Taken = 0.0;
-	// Car loads trains bring its factory per car load it ships, 0 when its factory takes nothing by train or runs anyway
-	// for an on-site use: loops take from lower scores first, then nearer (Docs/Architecture.md, "Relays"). ScoreWhy
-	// says why, for readouts.
-	double Score = 0.0;
-	FString ScoreWhy;
-};
 
 // Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their loops
 // (server).
@@ -195,7 +93,7 @@ public:
 	//~ Readouts for the menus (sent through USTRemoteCallObject). AppliedEdit is echoed for the receiving player.
 	FSTPlatformView MakePlatformView(const AFGBuildableTrainPlatformCargo* Platform, int32 AppliedEdit) const;
 	FSTTrainView MakeTrainView(const AFGTrain* Train, int32 AppliedEdit) const;
-	// The train view's cars, stops, state and its consumer's loop numbers (UI).
+	// The train view's cars, stops, state and its loop's numbers (UI).
 	void FillTrainLayout(const FSTTrainState* State, FSTTrainView& View) const;
 	// Seconds until State's train gets to its current stop: 0 docked there, -1 if not known.
 	float SecondsToStop(const FSTTrainState& State) const;
@@ -215,13 +113,13 @@ public:
 	TArray<FString> DescribeStation(const AFGTrainStationIdentifier* Station) const;
 	TArray<FString> DescribeTrain(const AFGTrain* Train) const;
 	TArray<FString> DescribeStatus() const;
-	// Consumers, suppliers and trains of the loop plan ("/st monitor").
+	// Loops, suppliers, items and trains of the loop plan ("/st monitor").
 	FSTMonitorView MakeMonitorView() const;
 	TArray<FString> DescribeMonitor() const;
 	TArray<FString> DescribeJobs() const;
-	// Which consumers Train fits and why not the others.
+	// Which loops Train fits and why not the others.
 	TArray<FString> DescribeFit(const AFGTrain* Train) const;
-	// /st patterns: every consumer's pattern and the trains on its loop.
+	// /st patterns: every loop's pattern and its trains.
 	TArray<FString> DescribePatterns() const;
 
 	// Vehicles beside each platform of Station when Train docks there: learned if seen, else predicted. bLearned is set
@@ -293,17 +191,25 @@ public:
 	bool SetNaming(const TArray<FString>& Words, const FString& Cause, FString& OutMessage);
 
 	//~ The loop plan (STLoopPlan.cpp), as last worked out.
-	const TArray<FSTConsumer>& GetConsumers() const { return mConsumers; }
+	const TArray<FSTLoop>& GetLoops() const { return mLoops; }
 	const TArray<FSTSupplier>& GetSuppliers() const { return mSuppliers; }
-	// The consumer whose station is Station, or nullptr.
-	const FSTConsumer* FindConsumer(const AFGTrainStationIdentifier* Station) const;
-	// How far Train's consist is from Consumer's station: cars it carries nothing in, plus how many vehicles (locomotives
-	// included) it has more or fewer than the station and its platforms hold. 0 is an exact match; the split gives trains
-	// to the consumers they match best first.
-	int32 GetMismatch(const AFGTrain* Train, const FSTConsumer& Consumer) const;
-	// Whether Train's cars line up with Consumer's pattern (a freight car beside every slot's platform, whatever it
-	// holds); OutCars gets the car beside each slot, OutWhy why not.
-	bool FitsConsumer(const AFGTrain* Train, const FSTConsumer& Consumer, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const;
+	const TArray<FSTDemand>& GetDemands() const { return mDemands; }
+	// The loop Key names, or nullptr.
+	const FSTLoop* FindLoop(const FSTLoopKey& Key) const;
+	FSTLoop* FindLoop(const FSTLoopKey& Key);
+	// The loop Station is a consumer of, or nullptr.
+	const FSTLoop* FindPullLoop(const AFGTrainStationIdentifier* Station) const;
+	// Station's Demand platforms, or nullptr.
+	const FSTDemand* FindDemand(const AFGTrainStationIdentifier* Station) const;
+	// The needs of the loops with trains or a target together: a loop's share of the trains is its need over this.
+	double GetTotalNeed() const;
+	// How far Train's consist is from Loop's stations: cars it carries nothing in, plus how many vehicles (locomotives
+	// included) it has more or fewer than the largest of its consumer stations with their platforms holds. 0 is an exact
+	// match; the split gives trains to the loops they match best first.
+	int32 GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) const;
+	// Whether Train's cars line up with Loop's slots (a freight car beside every slot's platform, whatever it holds, a
+	// different car for each); OutCars gets the car beside each slot, OutWhy why not.
+	bool FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const;
 
 	//~ Begin AActor
 	virtual void BeginPlay() override;
@@ -327,11 +233,11 @@ private:
 	// What the machines behind supply platform Platform make of Item per second now (recipe rate times productivity),
 	// a machine shared by several of the station's supply platforms counted in equal parts.
 	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
-	// The items the train's consumer runs short of (STLoopMath::IsRunningShort over its round trip) whose cars hold none
-	// left; OutWhy says how much each platform holds.
+	// The items the consumer of the train's loop runs short of (STLoopMath::IsRunningShort over the loop's round trip)
+	// whose cars hold none left; OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
-	// The most per second the factory of the train's consumer takes of Item from Platform, from the consumer's pattern;
-	// below 0 if not known.
+	// The most per second the factory behind Platform takes of Item, from the slots of the train's loop; below 0 if not
+	// known.
 	double GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
 	// tracks or the tracks under Docked (GetBodyTracks), or a train waiting for Station to be free on one line;
@@ -394,23 +300,37 @@ private:
 	void CheckLoops();
 	// What the factory behind one station uses or makes at most (one station per check, oldest first).
 	void StepRateScan();
-	// Consumers and suppliers from the platform settings and the scanned rates; round trips and needs.
+	// The model: suppliers, demands, flows and loops from the platform settings and the scanned rates.
 	void BuildLoopModel();
-	// Splits the trains over the consumers by need and gives each train its consumer, moving as few as it can.
+	// A supplier per station and Supply item, and a demand per station with Demand platforms (biggest first), with their
+	// rates: the scan's, else their machines' recipes.
+	void BuildSupplyAndDemand();
+	// Supplier scores (Docs/Architecture.md, "Relays").
+	void ScoreSuppliers();
+	// Stations a train on its own timetable stops at: what it takes there isn't counted (Relays).
+	TSet<const AFGTrainStationIdentifier*> FindOwnTimetableStops() const;
+	// The flows at the demands' run levels: each slot item from the suppliers of it on the same rail network, lowest score
+	// first, then nearest, within their spare rate.
+	void AllocateFlows();
+	// Each relay's run level from what the flows take of its output (Relays); true if one moved by more than 0.01.
+	bool UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>& OwnTimetables);
+	// The loops from the flows (a consumer's flows make its loop), with their round trips, needs, supply shares and
+	// problems.
+	void FormLoops();
+	// Splits the trains over the loops by need and gives each train its loop, moving as few as it can.
 	void AssignTrains();
-	// Puts a train just managed by a player on the loop of the nearest consumer it fits that has a need, by rail from
-	// where it stands; it stays there for a round trip (settling) and moves no other train (Docs/Architecture.md,
-	// "Joining a loop").
+	// Puts a train just managed by a player on the nearest loop it fits that has a need, by rail from where it stands; it
+	// stays there for a round trip (settling) and moves no other train (Docs/Architecture.md, "Joining a loop").
 	void JoinNearestLoop(FSTTrainState& State);
 
 	//~ Jobs (STJobs.cpp).
-	// Gives State's train the job its consumer calls for: its loop, or first what switching patterns needs. After is
+	// Gives State's train the job its loop calls for: its loop, or first what switching patterns needs. After is
 	// the kind of job it just finished (Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
 	// Sink it starts its loop with what is left.
 	void UpdateTrainJob(FSTTrainState& State, ESTJobKind After = ESTJobKind::Loop);
-	// State's loop for Consumer: its pattern's cars, the supplier each car loads at, and the stops. False with OutWhy
-	// if no stop could be made.
-	bool MakeLoopJob(const FSTTrainState& State, const FSTConsumer& Consumer, FSTJob& OutJob, FString& OutWhy) const;
+	// State's job on Loop: its slots' cars, the supplier each car loads at, and the stops. False with OutWhy if no stop
+	// could be made.
+	bool MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, FSTJob& OutJob, FString& OutWhy) const;
 	// What State's train holds that its new loop doesn't carry in that car: false if nothing.
 	bool HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Loop) const;
 	// Unloads (once) what State's train holds at Station's unloading platforms of the right items (Deliver), or at its
@@ -437,7 +357,7 @@ private:
 	void StopAtStation(FSTTrainState& State, const TCHAR* Why);
 
 	//~ Depot signals (Docs/Architecture.md, "Depot signals"): trains a consumer's use doesn't need now wait there.
-	// Measures each consumer's Use and sets Wanted; wakes depot trains of consumers that need them back.
+	// Measures each demand's Use, sets each loop's Use and Wanted; wakes depot trains of loops that need them back.
 	void UpdateUse();
 	// After its loop's last supplier: a train its consumer's use doesn't need now parks full. Full, it drives to a free
 	// depot signal; not yet full, it goes round its suppliers again (skipping its consumer) while a depot signal is
@@ -476,7 +396,7 @@ private:
 	TMap<TWeakObjectPtr<AFGTrain>, FDepotTrip> mDepotTrips;
 	// Depot signals no way was found to for a train, and until when (Now()) they aren't offered to it again.
 	TMap<TPair<const AFGTrain*, const class ASTBuildableDepotSignal*>, double> mDepotNoWay;
-	// Each consumer's averaged use, kept across loop models, and when it was last sampled. [Now()]
+	// Each demand station's averaged use, kept across loop models, and when it was last sampled. [Now()]
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, double> mUse;
 	double mUseSampledAt = -1.0;
 	FTimerHandle mUnlockTimer;
@@ -576,13 +496,15 @@ private:
 	// Stations whose platform settings changed: scanned again first.
 	TSet<TWeakObjectPtr<AFGTrainStationIdentifier>> mRatesDirty;
 	// The loop plan.
-	TArray<FSTConsumer> mConsumers;
 	TArray<FSTSupplier> mSuppliers;
-	// The split's inputs when the trains were last assigned (consumers, slots, rates, trains): a new split only when it
+	TArray<FSTDemand> mDemands;
+	TArray<FSTFlow> mFlows;
+	TArray<FSTLoop> mLoops;
+	// The split's inputs when the trains were last assigned (loops, sources, priorities, trains): a new split only when it
 	// changes (Docs/Architecture.md, "Rebalancing").
 	FString mSplitInputs;
-	// Each consumer's rate (times its supply share) at the last split.
-	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, double> mSplitRates;
+	// Each loop's rate (times its run level and supply share) at the last split, by FSTLoop::GetId.
+	TMap<FString, double> mSplitRates;
 	FTimerHandle mLoopTimer;
 	// When the consumers and suppliers were last worked out. [Now() s]
 	double mModelAt = -1.0e9;

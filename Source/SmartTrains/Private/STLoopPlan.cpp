@@ -25,9 +25,9 @@
 
 namespace
 {
-	// The consumers and suppliers are worked out again at most this often. [s]
+	// The loop model is worked out again at most this often. [s]
 	constexpr double ModelSeconds = 30.0;
-	// Below this share of its rate from its suppliers, a consumer is shown as short of supply.
+	// Below this share of its rate from its suppliers, a loop is shown as short of supply.
 	constexpr double SupplyShortShare = 0.9;
 	// Passes of the plan that work out relays' run levels from what the pass before took of their output (Docs/
 	// Architecture.md, "Relays"); a chain of relays deeper than this settles over the next plans.
@@ -54,7 +54,7 @@ void ASTSubsystem::CheckLoops()
 	mAtTravelCallsLeft = AtTravelCallsPerCheck;
 	StepRateScan();
 	const double Time = Now();
-	if (bCheckSoon || Time - mModelAt >= ModelSeconds || mConsumers.Num() == 0)
+	if (bCheckSoon || Time - mModelAt >= ModelSeconds || mLoops.Num() == 0)
 	{
 		mModelAt = Time;
 		BuildLoopModel();
@@ -201,8 +201,27 @@ void ASTSubsystem::StepRateScan()
 
 void ASTSubsystem::BuildLoopModel()
 {
-	mConsumers.Reset();
+	BuildSupplyAndDemand();
+	ScoreSuppliers();
+	// Relays (Docs/Architecture.md, "Relays"): every factory at its full rate first, then each relay at the share of its
+	// output the pass before took, until those shares settle.
+	const TSet<const AFGTrainStationIdentifier*> OwnTimetables = FindOwnTimetableStops();
+	for (int32 Pass = 0;; ++Pass)
+	{
+		AllocateFlows();
+		if (Pass + 1 >= RelayPasses || !UpdateRunLevels(OwnTimetables))
+		{
+			break;
+		}
+	}
+	FormLoops();
+	UE_LOG(LogSmartTrains, Verbose, TEXT("LOOPS model: %d loops, %d flows, %d supplier items"), mLoops.Num(), mFlows.Num(), mSuppliers.Num());
+}
+
+void ASTSubsystem::BuildSupplyAndDemand()
+{
 	mSuppliers.Reset();
+	mDemands.Reset();
 	// Platforms by station.
 	TMap<AFGTrainStationIdentifier*, TArray<TPair<int32, const FSTPlatformConfig*>>> ByStation;
 	for (const FSTPlatformConfig& Config : mPlatforms)
@@ -260,13 +279,13 @@ void ASTSubsystem::BuildLoopModel()
 			Supplier.Rate = PerMinute > 0.0 ? ToCarLoads(Item, PerMinute) : -1.0;
 		}
 	}
-	// Consumers: each station with Demand platforms, its slots in platform order.
+	// Demands: each station with Demand platforms, its slots in platform order.
 	for (TPair<AFGTrainStationIdentifier*, TArray<TPair<int32, const FSTPlatformConfig*>>>& Each : ByStation)
 	{
 		Each.Value.Sort([](const TPair<int32, const FSTPlatformConfig*>& A, const TPair<int32, const FSTPlatformConfig*>& B) { return A.Key < B.Key; });
-		FSTConsumer Consumer;
-		Consumer.Station = Each.Key;
-		Consumer.Priority = GetStationPriority(Each.Key);
+		FSTDemand Demand;
+		Demand.Station = Each.Key;
+		Demand.Priority = GetStationPriority(Each.Key);
 		TMap<UClass*, int32> SlotsOf;
 		for (const TPair<int32, const FSTPlatformConfig*>& Platform : Each.Value)
 		{
@@ -274,7 +293,8 @@ void ASTSubsystem::BuildLoopModel()
 			{
 				continue;
 			}
-			FSTLoopSlot& Slot = Consumer.Slots.AddDefaulted_GetRef();
+			FSTLoopSlot& Slot = Demand.Slots.AddDefaulted_GetRef();
+			Slot.Station = Each.Key;
 			Slot.Index = Platform.Key;
 			Slot.Platform = Platform.Value->Platform.Get();
 			Slot.bFluid = STLayout::GetPlatformCargoType(Platform.Value->Platform) == EFreightCargoType::FCT_Liquid;
@@ -288,16 +308,16 @@ void ASTSubsystem::BuildLoopModel()
 			}
 			if (Slot.Items.Num() == 0)
 			{
-				Consumer.Slots.Pop();
+				Demand.Slots.Pop();
 			}
 		}
-		if (Consumer.Slots.Num() == 0)
+		if (Demand.Slots.Num() == 0)
 		{
 			continue;
 		}
 		// Rates: the station's use of each item (the scan's, else its machines' recipes) shared over the slots that take it.
 		const FStationRates* Rates = mStationRates.Find(Each.Key);
-		for (FSTLoopSlot& Slot : Consumer.Slots)
+		for (FSTLoopSlot& Slot : Demand.Slots)
 		{
 			for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
 			{
@@ -307,16 +327,19 @@ void ASTSubsystem::BuildLoopModel()
 				Slot.ItemRates.Add(ToCarLoads(Item.Get(), PerMinute));
 				Slot.Rate += Slot.ItemRates.Last();
 			}
-			Consumer.Rate = FMath::Max(Consumer.Rate, Slot.Rate);
+			Demand.Rate = FMath::Max(Demand.Rate, Slot.Rate);
 		}
-		Consumer.bRateKnown = Consumer.Rate > 0.0;
-		mConsumers.Add(MoveTemp(Consumer));
+		Demand.bRateKnown = Demand.Rate > 0.0;
+		mDemands.Add(MoveTemp(Demand));
 	}
-	// Biggest consumers take suppliers first.
-	mConsumers.Sort([](const FSTConsumer& A, const FSTConsumer& B) { return A.Rate > B.Rate; });
+	// Biggest demands take suppliers first.
+	mDemands.Sort([](const FSTDemand& A, const FSTDemand& B) { return A.Rate > B.Rate; });
+}
 
-	// Supplier scores (Docs/Architecture.md, "Relays"): car loads trains bring a supplier's factory per car load it
-	// ships, 0 when it takes nothing by train, runs anyway for a use on site, or the scan isn't sure.
+void ASTSubsystem::ScoreSuppliers()
+{
+	// Car loads trains bring a supplier's factory per car load it ships, 0 when it takes nothing by train, runs anyway for
+	// a use on site, or the scan isn't sure.
 	for (FSTSupplier& Supplier : mSuppliers)
 	{
 		Supplier.Score = 0.0;
@@ -342,9 +365,9 @@ void ASTSubsystem::BuildLoopModel()
 		for (const TWeakObjectPtr<AFGBuildableTrainPlatformCargo>& Input : Links->Inputs)
 		{
 			const FSTLoopSlot* Slot = nullptr;
-			for (const FSTConsumer& Consumer : mConsumers)
+			for (const FSTDemand& Demand : mDemands)
 			{
-				Slot = Slot ? Slot : Consumer.Slots.FindByPredicate([&Input](const FSTLoopSlot& Each) { return Each.Platform == Input; });
+				Slot = Slot ? Slot : Demand.Slots.FindByPredicate([&Input](const FSTLoopSlot& Each) { return Each.Platform == Input; });
 			}
 			bKnown &= Slot && Slot->Rate > 0.0;
 			In += Slot ? Slot->Rate : 0.0;
@@ -367,208 +390,229 @@ void ASTSubsystem::BuildLoopModel()
 		Supplier.ScoreWhy = FString::Printf(TEXT("trains bring its factory %.2f car loads for each it ships, so loops take from suppliers fed with less by train first"),
 			Supplier.Score);
 	}
+}
 
-	// Stations a train on its own timetable stops at: what it takes there isn't counted, so a relay shipping there runs
-	// at its full rate.
-	TSet<const AFGTrainStationIdentifier*> OwnTimetables;
-	if (AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld()))
+TSet<const AFGTrainStationIdentifier*> ASTSubsystem::FindOwnTimetableStops() const
+{
+	TSet<const AFGTrainStationIdentifier*> Stops;
+	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
+	if (!Railroad)
 	{
-		TArray<AFGTrain*> Trains;
-		Railroad->GetAllTrains(Trains);
-		for (const AFGTrain* Train : Trains)
+		return Stops;
+	}
+	TArray<AFGTrain*> Trains;
+	Railroad->GetAllTrains(Trains);
+	for (const AFGTrain* Train : Trains)
+	{
+		const FSTTrainState* State = IsValid(Train) ? FindTrainState(Train) : nullptr;
+		const AFGRailroadTimeTable* TimeTable = IsValid(Train) && !(State && State->bManaged) ? Train->GetTimeTable() : nullptr;
+		if (!TimeTable)
 		{
-			const FSTTrainState* State = IsValid(Train) ? FindTrainState(Train) : nullptr;
-			const AFGRailroadTimeTable* TimeTable = IsValid(Train) && !(State && State->bManaged) ? Train->GetTimeTable() : nullptr;
-			if (!TimeTable)
-			{
-				continue;
-			}
-			TArray<FTimeTableStop> Stops;
-			TimeTable->GetStops(Stops);
-			for (const FTimeTableStop& Stop : Stops)
-			{
-				OwnTimetables.Add(ToRawPtr(Stop.Station));
-			}
+			continue;
+		}
+		TArray<FTimeTableStop> Each;
+		TimeTable->GetStops(Each);
+		for (const FTimeTableStop& Stop : Each)
+		{
+			Stops.Add(ToRawPtr(Stop.Station));
 		}
 	}
+	return Stops;
+}
 
-	// Each consumer's sources at its run level: each slot item from the suppliers of it on the same rail network, lowest
-	// score first, then nearest, within their spare rate; then its round trip and need.
-	auto AllocateSources = [&]()
+void ASTSubsystem::AllocateFlows()
+{
+	mFlows.Reset();
+	for (FSTSupplier& Supplier : mSuppliers)
 	{
-		for (FSTSupplier& Supplier : mSuppliers)
-		{
-			Supplier.Taken = 0.0;
-		}
-		for (FSTConsumer& Consumer : mConsumers)
-		{
-			Consumer.Sources.Reset();
-			Consumer.bPushPullOnly = false;
-			AFGTrainStationIdentifier* Station = Consumer.Station.Get();
-			const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
-			TArray<FString> Missing;
-			TSet<AFGTrainStationIdentifier*> Visit;
-			for (int32 SlotIndex = 0; SlotIndex < Consumer.Slots.Num(); ++SlotIndex)
-			{
-				const FSTLoopSlot& Slot = Consumer.Slots[SlotIndex];
-				for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
-				{
-					TArray<int32> Candidates;
-					TArray<STLoopMath::FOffer> Offers;
-					// Suppliers a train with one locomotive reaches; if there are none, those a push-pull train reaches.
-					for (const bool bPushPull : {false, true})
-					{
-						for (int32 Index = 0; Index < mSuppliers.Num(); ++Index)
-						{
-							const FSTSupplier& Supplier = mSuppliers[Index];
-							const AFGBuildableRailroadStation* From = Supplier.Station.IsValid() ? Supplier.Station->GetStation() : nullptr;
-							if (Supplier.Item != Slot.Items[Item] || !From || !Building || From->GetTrackGraphID() != Building->GetTrackGraphID() || Supplier.Station == Consumer.Station)
-							{
-								continue;
-							}
-							const float Travel = EstimateTravelSeconds(Supplier.Station.Get(), Station, bPushPull);
-							if (Travel < 0.f)
-							{
-								continue;
-							}
-							Candidates.Add(Index);
-							Offers.Add({Travel, Supplier.Rate < 0.0 ? -1.0 : FMath::Max(0.0, Supplier.Rate - Supplier.Taken), Supplier.Score});
-						}
-						if (Candidates.Num() > 0)
-						{
-							Consumer.bPushPullOnly |= bPushPull;
-							break;
-						}
-					}
-					if (Candidates.Num() == 0)
-					{
-						Missing.AddUnique(STNames::Item(Slot.Items[Item].Get()));
-						continue;
-					}
-					const TArray<double> Taken = STLoopMath::Allocate(FMath::Max(Slot.ItemRates[Item] * Consumer.RunLevel, 1e-6), Offers);
-					for (int32 Offer = 0; Offer < Taken.Num(); ++Offer)
-					{
-						if (Taken[Offer] > 0.0)
-						{
-							FSTSupplier& Supplier = mSuppliers[Candidates[Offer]];
-							Supplier.Taken += Taken[Offer];
-							Consumer.Sources.Add({Slot.Items[Item], Candidates[Offer], Taken[Offer], SlotIndex});
-							Visit.Add(Supplier.Station.Get());
-						}
-					}
-				}
-			}
-			// Round trip: the shortest round from the consumer through its suppliers and back, with the stays.
-			double RoundTrip = EstimateStaySeconds(Station);
-			double Travel = 0.0;
-			const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), Consumer.bPushPullOnly, &Travel);
-			RoundTrip += Travel;
-			for (const AFGTrainStationIdentifier* Each : Round)
-			{
-				RoundTrip += EstimateStaySeconds(Each);
-			}
-			Consumer.RoundTrip = RoundTrip;
-			Consumer.Need = Consumer.Sources.Num() > 0 ? Consumer.Rate * Consumer.RunLevel * RoundTrip / 60.0 : 0.0;
-			Consumer.Problem = !Consumer.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
-				: Consumer.Sources.Num() == 0 ? FString::Printf(TEXT("no supplier of %s on its rail network"), *FString::Join(Missing, TEXT(", ")))
-				: Missing.Num() > 0 ? FString::Printf(TEXT("no supplier of %s on its rail network; its loop brings the rest"), *FString::Join(Missing, TEXT(", ")))
-				: Consumer.RunLevel <= 0.0 ? FString::Printf(TEXT("idle: %s"), *Consumer.RunWhy)
-				: FString();
-			Consumer.Cause = !Consumer.bRateKnown ? FString(TEXT("rate not known"))
-				: Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *FString::Join(Missing, TEXT(", ")))
-				: Consumer.Sources.Num() > 0 && Consumer.RunLevel <= 0.0 ? FString(TEXT("output not needed now"))
-				: FString();
-			Consumer.Missing = Missing;
-			Consumer.ModelProblem = Consumer.Problem;
-			Consumer.ModelCause = Consumer.Cause;
-		}
-	};
-
-	// Run levels from what the last pass took: a relay (its items go on only to Supply platforms, the scan is sure, no
-	// train on its own timetable stops there) runs at the largest share taken of any item it ships. True if one moved.
-	auto UpdateRunLevels = [&]()
+		Supplier.Taken = 0.0;
+	}
+	for (int32 DemandIndex = 0; DemandIndex < mDemands.Num(); ++DemandIndex)
 	{
-		bool bMoved = false;
-		for (FSTConsumer& Consumer : mConsumers)
+		FSTDemand& Demand = mDemands[DemandIndex];
+		Demand.Missing.Reset();
+		AFGTrainStationIdentifier* Station = Demand.Station.Get();
+		const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
+		for (int32 SlotIndex = 0; SlotIndex < Demand.Slots.Num(); ++SlotIndex)
 		{
-			double Level = 1.0;
-			FString Most;
-			const FStationRates* Rates = mStationRates.Find(Consumer.Station);
-			const FSTFactoryLinks* Links = Rates ? &Rates->Links : nullptr;
-			if (Links && Links->bDemandSure && Links->DemandUses.Num() == 0 && Links->Outputs.Num() > 0)
+			const FSTLoopSlot& Slot = Demand.Slots[SlotIndex];
+			for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
 			{
-				Level = 0.0;
-				for (const TWeakObjectPtr<AFGBuildableTrainPlatformCargo>& Output : Links->Outputs)
+				TArray<int32> Candidates;
+				TArray<STLoopMath::FOffer> Offers;
+				bool bPushPull = false;
+				// Suppliers a train with one locomotive reaches; if there are none, those a push-pull train reaches.
+				for (const bool bBothEnds : {false, true})
 				{
-					const FSTPlatformConfig* Config = FindPlatformConfig(Output.Get());
-					const AFGTrainStationIdentifier* At = Output.IsValid() ? STLayout::GetIdentifier(STLayout::FindStation(Output.Get())) : nullptr;
-					if (!Config || !At || OwnTimetables.Contains(At))
+					for (int32 Index = 0; Index < mSuppliers.Num(); ++Index)
 					{
-						Level = 1.0;
-						Most.Reset();
-						break;
-					}
-					for (const FSTItemRule& Rule : Config->Items)
-					{
-						const FSTSupplier* Supplier = mSuppliers.FindByPredicate([&](const FSTSupplier& Each) { return Each.Station.Get() == At && Each.Item.Get() == Rule.Item.Get(); });
-						const double Share = Supplier && Supplier->Rate > 0.0 ? Supplier->Taken / Supplier->Rate : 1.0;
-						if (Share >= Level)
+						const FSTSupplier& Supplier = mSuppliers[Index];
+						const AFGBuildableRailroadStation* From = Supplier.Station.IsValid() ? Supplier.Station->GetStation() : nullptr;
+						if (Supplier.Item != Slot.Items[Item] || !From || !Building || From->GetTrackGraphID() != Building->GetTrackGraphID() || Supplier.Station == Demand.Station)
 						{
-							Level = FMath::Min(Share, 1.0);
-							Most = STNames::Item(Rule.Item.Get());
+							continue;
 						}
+						const float Travel = EstimateTravelSeconds(Supplier.Station.Get(), Station, bBothEnds);
+						if (Travel < 0.f)
+						{
+							continue;
+						}
+						Candidates.Add(Index);
+						Offers.Add({Travel, Supplier.Rate < 0.0 ? -1.0 : FMath::Max(0.0, Supplier.Rate - Supplier.Taken), Supplier.Score});
 					}
-					if (Level >= 1.0)
+					if (Candidates.Num() > 0)
 					{
+						bPushPull = bBothEnds;
 						break;
 					}
 				}
+				if (Candidates.Num() == 0)
+				{
+					Demand.Missing.AddUnique(STNames::Item(Slot.Items[Item].Get()));
+					continue;
+				}
+				const TArray<double> Taken = STLoopMath::Allocate(FMath::Max(Slot.ItemRates[Item] * Demand.RunLevel, 1e-6), Offers);
+				for (int32 Offer = 0; Offer < Taken.Num(); ++Offer)
+				{
+					if (Taken[Offer] > 0.0)
+					{
+						mSuppliers[Candidates[Offer]].Taken += Taken[Offer];
+						mFlows.Add({Slot.Items[Item], Candidates[Offer], DemandIndex, SlotIndex, Taken[Offer], bPushPull});
+					}
+				}
 			}
-			Consumer.RunWhy = Level < 1.0 && !Most.IsEmpty()
-				? FString::Printf(TEXT("its factory ships what it makes only by train, and loops take %.0f %% of its %s (suppliers fed with less by train come first), so it gets %s for that share"),
-					100.0 * Level, *Most, Level > 0.0 ? TEXT("trains") : TEXT("no trains"))
-				: FString();
-			bMoved |= FMath::Abs(Level - Consumer.RunLevel) > 0.01;
-			Consumer.RunLevel = Level;
-		}
-		return bMoved;
-	};
-
-	// Relays (Docs/Architecture.md, "Relays"): every factory at its full rate first, then each relay at the share of its
-	// output the pass before took, until those shares settle.
-	for (int32 Pass = 0;; ++Pass)
-	{
-		AllocateSources();
-		if (Pass + 1 >= RelayPasses || !UpdateRunLevels())
-		{
-			break;
 		}
 	}
-	// What the suppliers can give: a supplier taken beyond its rate shares that rate out in proportion, and a consumer
-	// needs only the trains that carry what it can get, so no train runs near empty for want of supply.
-	for (FSTConsumer& Consumer : mConsumers)
+}
+
+bool ASTSubsystem::UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>& OwnTimetables)
+{
+	// A relay (its items go on only to Supply platforms, the scan is sure, no train on its own timetable stops there) runs
+	// at the largest share the flows take of any item it ships.
+	bool bMoved = false;
+	for (FSTDemand& Demand : mDemands)
 	{
+		double Level = 1.0;
+		FString Most;
+		const FStationRates* Rates = mStationRates.Find(Demand.Station);
+		const FSTFactoryLinks* Links = Rates ? &Rates->Links : nullptr;
+		if (Links && Links->bDemandSure && Links->DemandUses.Num() == 0 && Links->Outputs.Num() > 0)
+		{
+			Level = 0.0;
+			for (const TWeakObjectPtr<AFGBuildableTrainPlatformCargo>& Output : Links->Outputs)
+			{
+				const FSTPlatformConfig* Config = FindPlatformConfig(Output.Get());
+				const AFGTrainStationIdentifier* At = Output.IsValid() ? STLayout::GetIdentifier(STLayout::FindStation(Output.Get())) : nullptr;
+				if (!Config || !At || OwnTimetables.Contains(At))
+				{
+					Level = 1.0;
+					Most.Reset();
+					break;
+				}
+				for (const FSTItemRule& Rule : Config->Items)
+				{
+					const FSTSupplier* Supplier = mSuppliers.FindByPredicate([&](const FSTSupplier& Each) { return Each.Station.Get() == At && Each.Item.Get() == Rule.Item.Get(); });
+					const double Share = Supplier && Supplier->Rate > 0.0 ? Supplier->Taken / Supplier->Rate : 1.0;
+					if (Share >= Level)
+					{
+						Level = FMath::Min(Share, 1.0);
+						Most = STNames::Item(Rule.Item.Get());
+					}
+				}
+				if (Level >= 1.0)
+				{
+					break;
+				}
+			}
+		}
+		Demand.RunWhy = Level < 1.0 && !Most.IsEmpty()
+			? FString::Printf(TEXT("its factory ships what it makes only by train, and loops take %.0f %% of its %s (suppliers fed with less by train come first), so it gets %s for that share"),
+				100.0 * Level, *Most, Level > 0.0 ? TEXT("trains") : TEXT("no trains"))
+			: FString();
+		bMoved |= FMath::Abs(Level - Demand.RunLevel) > 0.01;
+		Demand.RunLevel = Level;
+	}
+	return bMoved;
+}
+
+void ASTSubsystem::FormLoops()
+{
+	mLoops.Reset();
+	// Pull: each demand's flows make its loop, its suppliers then it.
+	for (int32 DemandIndex = 0; DemandIndex < mDemands.Num(); ++DemandIndex)
+	{
+		const FSTDemand& Demand = mDemands[DemandIndex];
+		FSTLoop& Loop = mLoops.AddDefaulted_GetRef();
+		Loop.Pulls.Add(Demand.Station);
+		Loop.Slots = Demand.Slots;
+		Loop.Rate = Demand.Rate;
+		Loop.bRateKnown = Demand.bRateKnown;
+		Loop.RunLevel = Demand.RunLevel;
+		Loop.RunWhy = Demand.RunWhy;
+		Loop.Priority = Demand.Priority;
+		Loop.Missing = Demand.Missing;
+		for (int32 FlowIndex = 0; FlowIndex < mFlows.Num(); ++FlowIndex)
+		{
+			const FSTFlow& Flow = mFlows[FlowIndex];
+			if (Flow.Demand == DemandIndex)
+			{
+				Loop.Sources.Add({Flow.Item, Flow.Supplier, Flow.Taken, Flow.Slot, FlowIndex});
+				Loop.bPushPullOnly |= Flow.bPushPull;
+			}
+		}
+	}
+	// Each loop's round trip, need and supply share, and what is wrong with it.
+	for (FSTLoop& Loop : mLoops)
+	{
+		// Round trip: the shortest round from its consumer through its suppliers and back, with the stays.
+		AFGTrainStationIdentifier* Station = Loop.GetAnchor();
+		TSet<AFGTrainStationIdentifier*> Visit;
+		for (const FSTLoopSource& Source : Loop.Sources)
+		{
+			Visit.Add(mSuppliers[Source.Supplier].Station.Get());
+		}
+		double RoundTrip = EstimateStaySeconds(Station);
+		double Travel = 0.0;
+		const TArray<AFGTrainStationIdentifier*> Round = OrderPickups(Station, Visit.Array(), Loop.bPushPullOnly, &Travel);
+		RoundTrip += Travel;
+		for (const AFGTrainStationIdentifier* Each : Round)
+		{
+			RoundTrip += EstimateStaySeconds(Each);
+		}
+		Loop.RoundTrip = RoundTrip;
+		Loop.Need = Loop.Sources.Num() > 0 ? Loop.Rate * Loop.RunLevel * RoundTrip / 60.0 : 0.0;
+		const FString Missing = FString::Join(Loop.Missing, TEXT(", "));
+		Loop.ModelProblem = !Loop.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
+			: Loop.Sources.Num() == 0 ? FString::Printf(TEXT("no supplier of %s on its rail network"), *Missing)
+			: Loop.Missing.Num() > 0 ? FString::Printf(TEXT("no supplier of %s on its rail network; its loop brings the rest"), *Missing)
+			: Loop.RunLevel <= 0.0 ? FString::Printf(TEXT("idle: %s"), *Loop.RunWhy)
+			: FString();
+		Loop.ModelCause = !Loop.bRateKnown ? FString(TEXT("rate not known"))
+			: Loop.Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *Missing)
+			: Loop.Sources.Num() > 0 && Loop.RunLevel <= 0.0 ? FString(TEXT("output not needed now"))
+			: FString();
+		// What the suppliers can give: a supplier taken beyond its rate shares that rate out in proportion, and a loop
+		// needs only the trains that carry what it can get, so no train runs near empty for want of supply.
 		double Wanted = 0.0;
 		double Given = 0.0;
-		for (const FSTLoopSource& Source : Consumer.Sources)
+		for (const FSTLoopSource& Source : Loop.Sources)
 		{
 			const FSTSupplier* Supplier = mSuppliers.IsValidIndex(Source.Supplier) ? &mSuppliers[Source.Supplier] : nullptr;
 			const double Share = Supplier && Supplier->Rate >= 0.0 && Supplier->Taken > Supplier->Rate ? Supplier->Rate / Supplier->Taken : 1.0;
 			Wanted += Source.Taken;
 			Given += Source.Taken * Share;
 		}
-		Consumer.Supply = Wanted > 0.0 ? FMath::Clamp(Given / Wanted, 0.0, 1.0) : 1.0;
-		Consumer.Need *= Consumer.Supply;
-		if (Consumer.Supply < SupplyShortShare && Consumer.ModelProblem.IsEmpty())
+		Loop.Supply = Wanted > 0.0 ? FMath::Clamp(Given / Wanted, 0.0, 1.0) : 1.0;
+		Loop.Need *= Loop.Supply;
+		if (Loop.Supply < SupplyShortShare && Loop.ModelProblem.IsEmpty())
 		{
-			Consumer.ModelProblem = FString::Printf(TEXT("its suppliers can give %.0f %% of what it uses at most (they make less, or serve other loops too), so it gets trains for that"),
-				100.0 * Consumer.Supply);
-			Consumer.ModelCause = FString::Printf(TEXT("supply %.0f %%"), 100.0 * Consumer.Supply);
-			Consumer.Problem = Consumer.ModelProblem;
-			Consumer.Cause = Consumer.ModelCause;
+			Loop.ModelProblem = FString::Printf(TEXT("its suppliers can give %.0f %% of what it uses at most (they make less, or serve other loops too), so it gets trains for that"),
+				100.0 * Loop.Supply);
+			Loop.ModelCause = FString::Printf(TEXT("supply %.0f %%"), 100.0 * Loop.Supply);
 		}
+		Loop.Problem = Loop.ModelProblem;
+		Loop.Cause = Loop.ModelCause;
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("LOOPS model: %d consumers, %d supplier items"), mConsumers.Num(), mSuppliers.Num());
 }
 
 TArray<AFGTrainStationIdentifier*> ASTSubsystem::OrderPickups(AFGTrainStationIdentifier* Consumer, const TArray<AFGTrainStationIdentifier*>& Pickups, bool bPushPull,
@@ -608,50 +652,91 @@ TArray<AFGTrainStationIdentifier*> ASTSubsystem::OrderPickups(AFGTrainStationIde
 	return Ordered;
 }
 
-const FSTConsumer* ASTSubsystem::FindConsumer(const AFGTrainStationIdentifier* Station) const
+const FSTLoop* ASTSubsystem::FindLoop(const FSTLoopKey& Key) const
 {
-	return Station ? mConsumers.FindByPredicate([Station](const FSTConsumer& Each) { return Each.Station.Get() == Station; }) : nullptr;
+	return Key.IsEmpty() ? nullptr : mLoops.FindByPredicate([&Key](const FSTLoop& Each) { return Each.Matches(Key); });
 }
 
-int32 ASTSubsystem::GetMismatch(const AFGTrain* Train, const FSTConsumer& Consumer) const
+FSTLoop* ASTSubsystem::FindLoop(const FSTLoopKey& Key)
 {
-	const AFGTrainStationIdentifier* Identifier = Consumer.Station.Get();
-	const AFGBuildableRailroadStation* Station = Identifier ? Identifier->GetStation() : nullptr;
-	if (!Train || !Station)
+	return const_cast<FSTLoop*>(static_cast<const ASTSubsystem*>(this)->FindLoop(Key));
+}
+
+const FSTLoop* ASTSubsystem::FindPullLoop(const AFGTrainStationIdentifier* Station) const
+{
+	return Station ? mLoops.FindByPredicate([Station](const FSTLoop& Each)
+	{
+		return Each.Pulls.ContainsByPredicate([Station](const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull) { return Pull.Get() == Station; });
+	}) : nullptr;
+}
+
+const FSTDemand* ASTSubsystem::FindDemand(const AFGTrainStationIdentifier* Station) const
+{
+	return Station ? mDemands.FindByPredicate([Station](const FSTDemand& Each) { return Each.Station.Get() == Station; }) : nullptr;
+}
+
+double ASTSubsystem::GetTotalNeed() const
+{
+	double Total = 0.0;
+	for (const FSTLoop& Loop : mLoops)
+	{
+		Total += Loop.Trains.Num() > 0 || Loop.Target > 0 ? Loop.Need : 0.0;
+	}
+	return Total;
+}
+
+int32 ASTSubsystem::GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) const
+{
+	// The station itself holds one vehicle, each platform one more: the longest of its consumers' stations.
+	int32 Places = 0;
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
+	{
+		const AFGBuildableRailroadStation* Station = Pull.IsValid() ? Pull->GetStation() : nullptr;
+		Places = Station ? FMath::Max(Places, 1 + STLayout::GetPlatforms(Station).Num()) : Places;
+	}
+	if (!Train || Places == 0)
 	{
 		return 0;
 	}
-	// Cars it carries nothing in, and how far its length (locomotives included) is from the station's: the station
-	// itself holds one vehicle, each platform one more.
-	const int32 IdleCars = FMath::Max(0, STLayout::GetCars(Train).Num() - Consumer.Slots.Num());
-	const int32 Places = 1 + STLayout::GetPlatforms(Station).Num();
+	// Cars it carries nothing in, and how far its length (locomotives included) is from the station's.
+	const int32 IdleCars = FMath::Max(0, STLayout::GetCars(Train).Num() - Loop.Slots.Num());
 	return IdleCars + FMath::Abs(STLayout::GetVehicles(Train).Num() - Places);
 }
 
-bool ASTSubsystem::FitsConsumer(const AFGTrain* Train, const FSTConsumer& Consumer, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const
+bool ASTSubsystem::FitsLoop(const AFGTrain* Train, const FSTLoop& Loop, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy) const
 {
 	OutCars.Reset();
-	const AFGTrainStationIdentifier* Station = Consumer.Station.Get();
-	if (!CanServe(Train, Station))
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
 	{
-		OutWhy = TEXT("not on its rail network");
-		return false;
+		if (!CanServe(Train, Pull.Get()))
+		{
+			OutWhy = TEXT("not on its rail network");
+			return false;
+		}
 	}
-	if (Consumer.bPushPullOnly && !IsPushPull(Train))
+	if (Loop.bPushPullOnly && !IsPushPull(Train))
 	{
 		OutWhy = TEXT("its suppliers are reached only by backing out of a station, so it needs a locomotive at each end");
 		return false;
 	}
-	const TArray<TArray<AFGRailroadVehicle*>> Maps = GetDockMaps(Train, Station);
-	if (Maps.Num() == 0)
+	// Each slot's car: from the first dock map at its station (the way round it was seen docking, else its lead
+	// locomotive's).
+	TMap<const AFGTrainStationIdentifier*, TArray<AFGRailroadVehicle*>> MapAt;
+	for (const FSTLoopSlot& Slot : Loop.Slots)
 	{
-		OutWhy = TEXT("it has no locomotive to dock with");
-		return false;
-	}
-	// The first map: the way round it was seen docking, else its lead locomotive's.
-	const TArray<AFGRailroadVehicle*>& Map = Maps[0];
-	for (const FSTLoopSlot& Slot : Consumer.Slots)
-	{
+		const AFGTrainStationIdentifier* Station = Slot.Station.Get();
+		if (!MapAt.Contains(Station))
+		{
+			const TArray<TArray<AFGRailroadVehicle*>> Maps = GetDockMaps(Train, Station);
+			if (Maps.Num() == 0)
+			{
+				OutWhy = TEXT("it has no locomotive to dock with");
+				OutCars.Reset();
+				return false;
+			}
+			MapAt.Add(Station, Maps[0]);
+		}
+		const TArray<AFGRailroadVehicle*>& Map = MapAt[Station];
 		AFGFreightWagon* Car = Map.IsValidIndex(Slot.Index) ? Cast<AFGFreightWagon>(Map[Slot.Index]) : nullptr;
 		if (!Car)
 		{
@@ -677,38 +762,49 @@ void ASTSubsystem::AssignTrains()
 			Available.Add(&State);
 		}
 	}
-	// Which consumers each train fits, and how far its consist is from each one's station (GetMismatch).
+	// The loop each train is on now (index into mLoops, INDEX_NONE for none).
+	TMap<const FSTTrainState*, int32> OnNow;
+	for (const FSTTrainState* State : Available)
+	{
+		OnNow.Add(State, mLoops.IndexOfByPredicate([State](const FSTLoop& Each) { return Each.Matches(State->Loop); }));
+	}
+	auto LoopOf = [&OnNow](const FSTTrainState* State)
+	{
+		const int32* Index = OnNow.Find(State);
+		return Index ? *Index : INDEX_NONE;
+	};
+	// Which loops each train fits, and how far its consist is from each one's stations (GetMismatch).
 	TMap<const FSTTrainState*, TArray<int32>> Fits;
 	TMap<TPair<const FSTTrainState*, int32>, int32> Mismatch;
 	TArray<int32> Fitting;
-	Fitting.Init(0, mConsumers.Num());
+	Fitting.Init(0, mLoops.Num());
 	for (const FSTTrainState* State : Available)
 	{
 		TArray<int32>& List = Fits.Add(State);
-		for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+		for (int32 Index = 0; Index < mLoops.Num(); ++Index)
 		{
 			TArray<AFGFreightWagon*> Cars;
 			FString Why;
-			if (FitsConsumer(State->Train, mConsumers[Index], Cars, Why))
+			if (FitsLoop(State->Train, mLoops[Index], Cars, Why))
 			{
 				List.Add(Index);
 				++Fitting[Index];
-				Mismatch.Add(TPair<const FSTTrainState*, int32>(State, Index), GetMismatch(State->Train, mConsumers[Index]));
+				Mismatch.Add(TPair<const FSTTrainState*, int32>(State, Index), GetMismatch(State->Train, mLoops[Index]));
 			}
 		}
 	}
 	auto MismatchOf = [&Mismatch](const FSTTrainState* State, int32 Index) { return Mismatch.FindRef(TPair<const FSTTrainState*, int32>(State, Index)); };
-	// A new split only when what it depends on changed: the consumers, their sources and priority, the trains and what
-	// they fit, or a consumer's rate (what its suppliers can give of it) by more than the Mods menu's share since the
-	// last split. Moving a train costs a round or more, so small changes don't move any.
+	// A new split only when what it depends on changed: the loops, their sources and priority, the trains and what they
+	// fit, or a loop's rate (what its suppliers can give of it) by more than the Mods menu's share since the last split.
+	// Moving a train costs a round or more, so small changes don't move any.
 	FString Inputs;
 	bool bRateMoved = false;
-	for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+	for (const FSTLoop& Loop : mLoops)
 	{
-		const FSTConsumer& Consumer = mConsumers[Index];
-		Inputs += FString::Printf(TEXT("%p:%d:%d;"), Consumer.Station.Get(), Consumer.Sources.Num(), static_cast<int32>(Consumer.Priority));
-		const double Rate = Consumer.Rate * Consumer.RunLevel * Consumer.Supply;
-		const double* Last = mSplitRates.Find(Consumer.Station);
+		const FString Id = Loop.GetId();
+		Inputs += FString::Printf(TEXT("%s:%d:%d;"), *Id, Loop.Sources.Num(), static_cast<int32>(Loop.Priority));
+		const double Rate = Loop.Rate * Loop.RunLevel * Loop.Supply;
+		const double* Last = mSplitRates.Find(Id);
 		bRateMoved |= !Last || FMath::Abs(Rate - *Last) > 0.01 * mSettings.ResplitPercent * FMath::Max3(Rate, *Last, 1e-3);
 	}
 	for (const FSTTrainState* State : Available)
@@ -721,11 +817,11 @@ void ASTSubsystem::AssignTrains()
 		Inputs += TEXT(";");
 	}
 	bool bResplit = Inputs != mSplitInputs || bRateMoved;
-	// Whether a train stays with its consumer over that consumer's target: only while it carries cargo of that loop the
-	// consumer can take (it would have to get rid of it first, switching patterns). Leftovers of another loop don't
-	// count, nor cargo the consumer had no room for last time (FSTTrainState::bConsumerFull): before 0.62.0 any cargo
-	// kept a train, so a consumer whose buffer was full kept every train it had (8 where 3 were wanted on 2026-12-03,
-	// adding to the traffic that gridlocked around it).
+	// Whether a train stays on its loop over that loop's target: only while it carries cargo of that loop the consumer
+	// can take (it would have to get rid of it first, switching patterns). Leftovers of another loop don't count, nor
+	// cargo the consumer had no room for last time (FSTTrainState::bConsumerFull): before 0.62.0 any cargo kept a train,
+	// so a consumer whose buffer was full kept every train it had (8 where 3 were wanted on 2026-12-03, adding to the
+	// traffic that gridlocked around it).
 	auto Keeps = [this](const FSTTrainState* State)
 	{
 		if (State->bHasJob && State->Job.Kind != ESTJobKind::Loop)
@@ -752,38 +848,38 @@ void ASTSubsystem::AssignTrains()
 		}
 		return false;
 	};
-	// Given its consumer less than a round trip ago: it stays there, so a train isn't moved back and forth between loops
+	// Given its loop less than a round trip ago: it stays there, so a train isn't moved back and forth between loops
 	// (before 0.68.0 one went Nitric Acid, Heavy Oil Residue, Nitric Acid in 7 min and sank its Heavy Oil Residue).
-	auto Settling = [this](const FSTTrainState* State)
+	auto Settling = [this, &LoopOf](const FSTTrainState* State)
 	{
-		const FSTConsumer* Consumer = State->LoopSince > 0.0 ? FindConsumer(State->LoopConsumer.Get()) : nullptr;
-		return Consumer && Now() - State->LoopSince < Consumer->RoundTrip;
+		const int32 Index = State->LoopSince > 0.0 ? LoopOf(State) : INDEX_NONE;
+		return mLoops.IsValidIndex(Index) && Now() - State->LoopSince < mLoops[Index].RoundTrip;
 	};
-	// Joined by a player's Manage and still settling: on top of its consumer's target.
+	// Joined by a player's Manage and still settling: on top of its loop's target.
 	auto Extra = [&Settling](const FSTTrainState* State) { return State->bJoined && Settling(State); };
-	// The targets: all trains that fit some consumer, split by need over the consumers some train fits.
+	// The targets: all trains that fit some loop, split by need over the loops some train fits.
 	TArray<double> Needs;
 	TArray<uint8> Tiers;
-	for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+	for (int32 Index = 0; Index < mLoops.Num(); ++Index)
 	{
-		FSTConsumer& Consumer = mConsumers[Index];
+		FSTLoop& Loop = mLoops[Index];
 		// The split's own reasons are worked out afresh each time.
-		Consumer.Problem = Consumer.ModelProblem;
-		Consumer.Cause = Consumer.ModelCause;
-		Tiers.Add(static_cast<uint8>(Consumer.Priority));
-		if (Fitting[Index] == 0 && Consumer.Problem.IsEmpty())
+		Loop.Problem = Loop.ModelProblem;
+		Loop.Cause = Loop.ModelCause;
+		Tiers.Add(static_cast<uint8>(Loop.Priority));
+		if (Fitting[Index] == 0 && Loop.Problem.IsEmpty())
 		{
 			// The platforms it needs a freight car beside.
 			TArray<FString> Platforms;
-			for (const FSTLoopSlot& Slot : Consumer.Slots)
+			for (const FSTLoopSlot& Slot : Loop.Slots)
 			{
 				Platforms.Add(FString::FromInt(Slot.Index + 1));
 			}
-			Consumer.Problem = FString::Printf(TEXT("no managed train on its rail network has a freight car beside platform%s %s"), Platforms.Num() > 1 ? TEXT("s") : TEXT(""),
+			Loop.Problem = FString::Printf(TEXT("no managed train on its rail network has a freight car beside platform%s %s"), Platforms.Num() > 1 ? TEXT("s") : TEXT(""),
 				*FString::Join(Platforms, TEXT(", ")));
-			Consumer.Cause = TEXT("no train has cars beside its platforms");
+			Loop.Cause = TEXT("no train has cars beside its platforms");
 		}
-		Needs.Add(Fitting[Index] > 0 ? Consumer.Need : 0.0);
+		Needs.Add(Fitting[Index] > 0 ? Loop.Need : 0.0);
 	}
 	int32 Usable = 0;
 	for (const FSTTrainState* State : Available)
@@ -792,14 +888,14 @@ void ASTSubsystem::AssignTrains()
 	}
 	const TArray<int32> Targets = STLoopMath::SplitByPriority(Needs, Tiers, Fitting, Usable);
 	TArray<TArray<FSTTrainState*>> On;
-	On.SetNum(mConsumers.Num());
-	// A consumer over its target with a train that may move and fits a consumer short of its own: split again.
+	On.SetNum(mLoops.Num());
+	// A loop over its target with a train that may move and fits a loop short of its own: split again.
 	{
 		TArray<int32> Current;
-		Current.Init(0, mConsumers.Num());
+		Current.Init(0, mLoops.Num());
 		for (const FSTTrainState* State : Available)
 		{
-			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			const int32 Index = LoopOf(State);
 			if (Index != INDEX_NONE && !Extra(State))
 			{
 				++Current[Index];
@@ -807,7 +903,7 @@ void ASTSubsystem::AssignTrains()
 		}
 		for (const FSTTrainState* State : Available)
 		{
-			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			const int32 Index = LoopOf(State);
 			if (bResplit || Index == INDEX_NONE || Current[Index] <= Targets[Index] || Keeps(State) || Settling(State))
 			{
 				continue;
@@ -816,8 +912,8 @@ void ASTSubsystem::AssignTrains()
 			{
 				if (Other != Index && Current[Other] < Targets[Other])
 				{
-					UE_LOG(LogSmartTrains, Log, TEXT("SPLIT again: %s has %d trains for a target of %d and %s may move to %s (%d of %d)"), *STLayout::Name(mConsumers[Index].Station.Get()),
-						Current[Index], Targets[Index], *STLayout::Name(State->Train), *STLayout::Name(mConsumers[Other].Station.Get()), Current[Other], Targets[Other]);
+					UE_LOG(LogSmartTrains, Log, TEXT("SPLIT again: %s has %d trains for a target of %d and %s may move to %s (%d of %d)"), *mLoops[Index].GetName(),
+						Current[Index], Targets[Index], *STLayout::Name(State->Train), *mLoops[Other].GetName(), Current[Other], Targets[Other]);
 					bResplit = true;
 					break;
 				}
@@ -826,10 +922,10 @@ void ASTSubsystem::AssignTrains()
 	}
 	if (!bResplit)
 	{
-		// Unchanged: every train keeps its consumer.
+		// Unchanged: every train keeps its loop.
 		for (FSTTrainState* State : Available)
 		{
-			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			const int32 Index = LoopOf(State);
 			if (On.IsValidIndex(Index))
 			{
 				On[Index].Add(State);
@@ -840,14 +936,14 @@ void ASTSubsystem::AssignTrains()
 	{
 		mSplitInputs = Inputs;
 		mSplitRates.Reset();
-		for (const FSTConsumer& Consumer : mConsumers)
+		for (const FSTLoop& Loop : mLoops)
 		{
-			mSplitRates.Add(Consumer.Station, Consumer.Rate * Consumer.RunLevel * Consumer.Supply);
+			mSplitRates.Add(Loop.GetId(), Loop.Rate * Loop.RunLevel * Loop.Supply);
 		}
-		// Each train keeps its consumer while it fits there and the consumer isn't over its target, and a train carrying
-		// that loop's cargo keeps it anyway (Keeps): moved loaded, it has to get rid of that cargo first (switching
-		// patterns), which costs far more than a round over target. The next split moves it once it has delivered.
-		// The fullest trains keep their places first, so the emptiest move (they have least to get rid of).
+		// Each train keeps its loop while it fits there and the loop isn't over its target, and a train carrying that
+		// loop's cargo keeps it anyway (Keeps): moved loaded, it has to get rid of that cargo first (switching patterns),
+		// which costs far more than a round over target. The next split moves it once it has delivered. The fullest
+		// trains keep their places first, so the emptiest move (they have least to get rid of).
 		TArray<FSTTrainState*> Fullest = Available;
 		TMap<const FSTTrainState*, double> Fill;
 		for (const FSTTrainState* State : Fullest)
@@ -857,10 +953,10 @@ void ASTSubsystem::AssignTrains()
 		Fullest.StableSort([&Fill](const FSTTrainState& A, const FSTTrainState& B) { return Fill.FindRef(&A) > Fill.FindRef(&B); });
 		TArray<FSTTrainState*> Free;
 		TArray<int32> ExtraOn;
-		ExtraOn.Init(0, mConsumers.Num());
+		ExtraOn.Init(0, mLoops.Num());
 		for (FSTTrainState* State : Fullest)
 		{
-			const int32 Index = mConsumers.IndexOfByPredicate([State](const FSTConsumer& Each) { return Each.Station.Get() == State->LoopConsumer; });
+			const int32 Index = LoopOf(State);
 			if (On.IsValidIndex(Index) && Fits.FindRef(State).Contains(Index) && (On[Index].Num() - ExtraOn[Index] < Targets[Index] || Keeps(State) || Settling(State)))
 			{
 				On[Index].Add(State);
@@ -871,11 +967,11 @@ void ASTSubsystem::AssignTrains()
 				Free.Add(State);
 			}
 		}
-		// Consumers short of their target take free trains that fit them, pair by pair: the train whose consist matches
-		// the station best first (GetMismatch), then the consumer furthest short, then empty trains, then the nearest.
-		auto Distance = [this](const FSTTrainState* State, const FSTConsumer& Consumer)
+		// Loops short of their target take free trains that fit them, pair by pair: the train whose consist matches the
+		// stations best first (GetMismatch), then the loop furthest short, then empty trains, then the nearest.
+		auto Distance = [this](const FSTTrainState* State, const FSTLoop& Loop)
 		{
-			const float Travel = State->LastStation ? EstimateTravelSeconds(State->LastStation.Get(), Consumer.Station.Get(), IsPushPull(State->Train)) : -1.f;
+			const float Travel = State->LastStation ? EstimateTravelSeconds(State->LastStation.Get(), Loop.GetAnchor(), IsPushPull(State->Train)) : -1.f;
 			return Travel >= 0.f ? Travel : TNumericLimits<float>::Max() / 2.f;
 		};
 		for (;;)
@@ -885,7 +981,7 @@ void ASTSubsystem::AssignTrains()
 			int32 PickMismatch = 0;
 			bool bPickEmpty = false;
 			float PickDistance = 0.f;
-			for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+			for (int32 Index = 0; Index < mLoops.Num(); ++Index)
 			{
 				const int32 Short = Targets[Index] - On[Index].Num();
 				if (Short <= 0)
@@ -905,7 +1001,7 @@ void ASTSubsystem::AssignTrains()
 					if (Pick && Off == PickMismatch)
 					{
 						bBetter = Short > BestShort || (Short == BestShort && ((bEmpty && !bPickEmpty)
-							|| (bEmpty == bPickEmpty && Distance(State, mConsumers[Index]) < PickDistance)));
+							|| (bEmpty == bPickEmpty && Distance(State, mLoops[Index]) < PickDistance)));
 					}
 					if (bBetter)
 					{
@@ -913,7 +1009,7 @@ void ASTSubsystem::AssignTrains()
 						Pick = State;
 						PickMismatch = Off;
 						bPickEmpty = bEmpty;
-						PickDistance = Distance(State, mConsumers[Index]);
+						PickDistance = Distance(State, mLoops[Index]);
 					}
 				}
 			}
@@ -924,7 +1020,7 @@ void ASTSubsystem::AssignTrains()
 			On[Best].Add(Pick);
 			Free.Remove(Pick);
 		}
-		// Trains left over (their fitting consumers are full): each goes where its consist matches best, then where it fits
+		// Trains left over (the loops they fit are full): each goes where its consist matches best, then where it fits
 		// that is furthest below its share.
 		for (FSTTrainState* State : Free)
 		{
@@ -949,55 +1045,56 @@ void ASTSubsystem::AssignTrains()
 			}
 		}
 	}
-	// The result into the trains and the consumers.
+	// The result into the trains and the loops.
 	for (FSTTrainState* State : Available)
 	{
-		AFGTrainStationIdentifier* Before = State->LoopConsumer.Get();
-		AFGTrainStationIdentifier* After = nullptr;
-		for (int32 Index = 0; Index < mConsumers.Num() && !After; ++Index)
+		int32 After = INDEX_NONE;
+		for (int32 Index = 0; Index < mLoops.Num() && After == INDEX_NONE; ++Index)
 		{
-			After = On[Index].Contains(State) ? mConsumers[Index].Station.Get() : nullptr;
+			After = On[Index].Contains(State) ? Index : INDEX_NONE;
 		}
-		State->LoopConsumer = After;
-		State->LoopSince = Before != After ? Now() : State->LoopSince;
-		State->bJoined = State->bJoined && Before == After && Settling(State);
-		State->IdleReason = After ? FString() : Fits.FindRef(State).Num() == 0 ? FString(TEXT("its cars line up with no consumer's pattern"))
+		const FSTLoopKey Before = State->Loop;
+		const bool bMoved = After == INDEX_NONE ? !Before.IsEmpty() : !mLoops[After].Matches(Before);
+		State->Loop = After != INDEX_NONE ? mLoops[After].GetKey() : FSTLoopKey();
+		State->LoopSince = bMoved ? Now() : State->LoopSince;
+		State->bJoined = State->bJoined && !bMoved && Settling(State);
+		State->IdleReason = After != INDEX_NONE ? FString() : Fits.FindRef(State).Num() == 0 ? FString(TEXT("its cars line up with no consumer's pattern"))
 			: FString(TEXT("no consumer it fits has a known need"));
-		if (Before != After)
+		if (bMoved)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: %s (was %s)"), *STLayout::Name(State->Train), After ? *FString::Printf(TEXT("serves %s"), *STLayout::Name(After))
-				: *FString::Printf(TEXT("no loop: %s"), *State->IdleReason), Before ? *STLayout::Name(Before) : TEXT("none"));
+			UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: %s (was %s)"), *STLayout::Name(State->Train), After != INDEX_NONE ? *FString::Printf(TEXT("serves %s"), *mLoops[After].GetName())
+				: *FString::Printf(TEXT("no loop: %s"), *State->IdleReason), Before.IsEmpty() ? TEXT("none") : *Before.GetName());
 		}
 	}
-	for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+	for (int32 Index = 0; Index < mLoops.Num(); ++Index)
 	{
-		FSTConsumer& Consumer = mConsumers[Index];
-		Consumer.Target = Targets[Index];
-		Consumer.Trains.Reset();
+		FSTLoop& Loop = mLoops[Index];
+		Loop.Target = Targets[Index];
+		Loop.Trains.Reset();
 		for (const FSTTrainState* State : On[Index])
 		{
-			Consumer.Trains.Add(State->Train.Get());
+			Loop.Trains.Add(State->Train.Get());
 		}
 	}
-	for (FSTConsumer& Consumer : mConsumers)
+	for (FSTLoop& Loop : mLoops)
 	{
-		if (Consumer.Trains.Num() == 0 && Consumer.Problem.IsEmpty())
+		if (Loop.Trains.Num() == 0 && Loop.Problem.IsEmpty())
 		{
-			const bool bOutranked = mConsumers.ContainsByPredicate([&Consumer](const FSTConsumer& Each) { return Each.Priority > Consumer.Priority && Each.Trains.Num() > 0; });
-			Consumer.Problem = bOutranked ? TEXT("unserved: higher-priority loops take the trains it fits until they have their full need")
+			const bool bOutranked = mLoops.ContainsByPredicate([&Loop](const FSTLoop& Each) { return Each.Priority > Loop.Priority && Each.Trains.Num() > 0; });
+			Loop.Problem = bOutranked ? TEXT("unserved: higher-priority loops take the trains it fits until they have their full need")
 				: TEXT("unserved: fewer trains than consumers, and its share is among the smallest");
-			Consumer.Cause = bOutranked ? TEXT("higher priority loops come first") : TEXT("fewer trains than consumers");
+			Loop.Cause = bOutranked ? TEXT("higher priority loops come first") : TEXT("fewer trains than consumers");
 		}
 	}
 	if (bResplit)
 	{
 		TArray<FString> Parts;
-		for (const FSTConsumer& Consumer : mConsumers)
+		for (const FSTLoop& Loop : mLoops)
 		{
-			Parts.Add(FString::Printf(TEXT("%s %d (need %.2f%s)"), *STLayout::Name(Consumer.Station.Get()), Consumer.Trains.Num(), Consumer.Need,
-				Consumer.Priority == ESTPriority::Medium ? TEXT("") : *FString::Printf(TEXT(", %s"), STNames::Priority(Consumer.Priority))));
+			Parts.Add(FString::Printf(TEXT("%s %d (need %.2f%s)"), *Loop.GetName(), Loop.Trains.Num(), Loop.Need,
+				Loop.Priority == ESTPriority::Medium ? TEXT("") : *FString::Printf(TEXT(", %s"), STNames::Priority(Loop.Priority))));
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d consumers: %s"), Usable, mConsumers.Num(), *FString::Join(Parts, TEXT(", ")));
+		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d consumers: %s"), Usable, mLoops.Num(), *FString::Join(Parts, TEXT(", ")));
 	}
 }
 
@@ -1009,17 +1106,18 @@ void ASTSubsystem::JoinNearestLoop(FSTTrainState& State)
 	{
 		return;
 	}
-	// Consumers it fits with a need, by straight line; the nearest few by rail decide.
+	// Loops it fits with a need, by straight line to their consumer; the nearest few by rail decide.
 	constexpr int32 ByRail = 5;
 	const FVector At = Front->GetActorLocation();
 	TArray<TPair<double, int32>> Near;
-	for (int32 Index = 0; Index < mConsumers.Num(); ++Index)
+	for (int32 Index = 0; Index < mLoops.Num(); ++Index)
 	{
-		const FSTConsumer& Consumer = mConsumers[Index];
-		const AFGBuildableRailroadStation* Building = Consumer.Station.IsValid() ? Consumer.Station->GetStation() : nullptr;
+		const FSTLoop& Loop = mLoops[Index];
+		const AFGTrainStationIdentifier* Anchor = Loop.GetAnchor();
+		const AFGBuildableRailroadStation* Building = Anchor ? Anchor->GetStation() : nullptr;
 		TArray<AFGFreightWagon*> Cars;
 		FString Why;
-		if (Building && Consumer.Need > 0.0 && FitsConsumer(Train, Consumer, Cars, Why))
+		if (Building && Loop.Need > 0.0 && FitsLoop(Train, Loop, Cars, Why))
 		{
 			Near.Add({FVector::Dist(At, Building->GetActorLocation()), Index});
 		}
@@ -1030,7 +1128,7 @@ void ASTSubsystem::JoinNearestLoop(FSTTrainState& State)
 	for (int32 Rank = 0; Rank < Near.Num() && Rank < ByRail; ++Rank)
 	{
 		TArray<const AFGBuildableRailroadTrack*> Tracks;
-		if (!FindGameRoute(Train, mConsumers[Near[Rank].Value].Station->GetStation(), Tracks))
+		if (!FindGameRoute(Train, mLoops[Near[Rank].Value].GetAnchor()->GetStation(), Tracks))
 		{
 			continue;
 		}
@@ -1050,10 +1148,9 @@ void ASTSubsystem::JoinNearestLoop(FSTTrainState& State)
 		UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: no consumer it fits with a need is reachable from where it stands; the next split gives it a loop"), *STLayout::Name(Train));
 		return;
 	}
-	AFGTrainStationIdentifier* Station = mConsumers[Best].Station.Get();
-	State.LoopConsumer = Station;
+	State.Loop = mLoops[Best].GetKey();
 	State.LoopSince = Now();
 	State.bJoined = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: serves %s (joined the nearest consumer it fits, %.1f km by rail)"), *STLayout::Name(Train), *STLayout::Name(Station),
+	UE_LOG(LogSmartTrains, Log, TEXT("LOOP %s: serves %s (joined the nearest consumer it fits, %.1f km by rail)"), *STLayout::Name(Train), *mLoops[Best].GetName(),
 		BestLength / 100000.0);
 }
