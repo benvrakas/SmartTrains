@@ -628,61 +628,76 @@ TArray<FString> USTPanel::DescribeNextTrains(const TArray<FSTArrivalView>& Arriv
 	return Lines;
 }
 
-void USTPanel::FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key)
+USTPanel::FCard USTPanel::MakeCardRow(UVerticalBox* Box, bool bIcon)
 {
-	const int32 Shown = FMath::Min(Arrivals.Num(), Max);
-	FString NewKey = FString::Printf(TEXT("%d;"), Arrivals.Num());
-	for (int32 Index = 0; Index < Shown; ++Index)
+	FCard Card;
+	UBorder* Border = nullptr;
+	UVerticalBox* Row = MakeCard(Box, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f), &Border);
+	Card.Root = Border;
+	UHorizontalBox* Line = MakeHBox(Row);
+	if (bIcon)
 	{
-		const FSTArrivalView& Arrival = Arrivals[Index];
-		NewKey += Arrival.Train + TEXT("|") + DescribeWhen(Arrival) + TEXT("|") + Arrival.Doing + TEXT(";");
+		Card.Icon = MakeIcon(Line, 20.f);
 	}
-	if (NewKey == Key)
+	Card.Name = MakeTinted(Line, FText::GetEmpty(), 10, STStyle::Text, true, true, FMargin(bIcon ? 6.f : 0.f, 0.f, 0.f, 0.f));
+	SetFill(Card.Name);
+	SetVAlignCenter(Card.Name);
+	Card.Side = MakeTinted(Line, FText::GetEmpty(), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
+	SetVAlignCenter(Card.Side);
+	// Under the name, past the icon.
+	Card.Detail = MakeTinted(Row, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(bIcon ? 26.f : 0.f, 1.f, 0.f, 0.f));
+	return Card;
+}
+
+void USTPanel::SetCardRow(const FCard& Card, UClass* Item, const FString& Name, const FString& Side, const FLinearColor& SideColor, bool bSideBold,
+	const FString& Detail)
+{
+	SetIcon(Card.Icon, Item);
+	Card.Name->SetText(FText::FromString(Name));
+	Card.Side->SetText(FText::FromString(Side));
+	Restyle(Card.Side, SideColor, bSideBold);
+	Card.Detail->SetText(FText::FromString(Detail));
+	Card.Detail->SetVisibility(Detail.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+}
+
+void USTPanel::Restyle(UTextBlock* Text, const FLinearColor& Color, bool bBold)
+{
+	FStyledText* Styled = Text ? mStyled.FindByPredicate([Text](const FStyledText& Each) { return Each.Text.Get() == Text; }) : nullptr;
+	if (!Styled)
 	{
 		return;
 	}
-	Key = NewKey;
-	Box->ClearChildren();
+	if (Styled->bBold != bBold)
+	{
+		Styled->bBold = bBold;
+		Text->SetFont(GetFont(Styled->Size, bBold));
+	}
+	Tint(Text, Color);
+}
+
+void USTPanel::FillArrivalCards(UVerticalBox* Box, TArray<FCard>& Cards, UTextBlock* More, const TArray<FSTArrivalView>& Arrivals, int32 Max)
+{
+	const int32 Shown = FMath::Min(Arrivals.Num(), Max);
+	SyncRows<FCard>(Cards, Shown, [this, Box]() { return MakeCardRow(Box, false); });
 	for (int32 Index = 0; Index < Shown; ++Index)
 	{
 		const FSTArrivalView& Arrival = Arrivals[Index];
-		UVerticalBox* Row = MakeCard(Box, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
-		UHorizontalBox* Line = MakeHBox(Row);
-		UTextBlock* Name = MakeTinted(Line, FText::FromString(Arrival.Train), 10, STStyle::Text, true, true);
-		SetFill(Name);
-		SetVAlignCenter(Name);
-		UTextBlock* When = MakeTinted(Line, FText::FromString(DescribeWhen(Arrival)), 9, Arrival.Seconds == 0.f ? STStyle::Good : STStyle::Muted, Arrival.Seconds == 0.f, false,
-			FMargin(6.f, 0.f, 0.f, 0.f));
-		SetVAlignCenter(When);
-		MakeTinted(Row, FText::FromString(Arrival.Doing), 9, STStyle::Muted, false, true, FMargin(0.f, 1.f, 0.f, 0.f));
+		const bool bDocked = Arrival.Seconds == 0.f;
+		SetCardRow(Cards[Index], nullptr, Arrival.Train, DescribeWhen(Arrival), bDocked ? STStyle::Good : STStyle::Muted, bDocked, Arrival.Doing);
 	}
-	if (Arrivals.Num() > Shown)
+	if (More)
 	{
-		MakeTinted(Box, FText::FromString(FString::Printf(TEXT("and %d more"), Arrivals.Num() - Shown)), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+		More->SetText(FText::FromString(FString::Printf(TEXT("and %d more"), Arrivals.Num() - Shown)));
+		More->SetVisibility(Arrivals.Num() > Shown ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
-void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Links, bool bServices, FString& Key)
+void USTPanel::FillLinkCards(UVerticalBox* Box, TArray<FCard>& Cards, const TArray<FSTSourceView>& Links, bool bServices)
 {
-	FString NewKey = bServices ? TEXT("l") : TEXT("s");
-	for (const FSTSourceView& Link : Links)
+	SyncRows<FCard>(Cards, Links.Num(), [this, Box]() { return MakeCardRow(Box, true); });
+	for (int32 Index = 0; Index < Links.Num(); ++Index)
 	{
-		NewKey += Link.Station + GetNameSafe(Link.Item.Get()) + FString::Printf(TEXT("%.0f:%.2f:%.2f:%d:%d;"), Link.Seconds, Link.Rate, Link.Taken, Link.Trains, Link.AtDepot);
-	}
-	if (NewKey == Key)
-	{
-		return;
-	}
-	Key = NewKey;
-	Box->ClearChildren();
-	for (const FSTSourceView& Link : Links)
-	{
-		UVerticalBox* Row = MakeCard(Box, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
-		UHorizontalBox* Line = MakeHBox(Row);
-		SetIcon(MakeIcon(Line, 20.f), Link.Item.Get());
-		UTextBlock* Name = MakeTinted(Line, FText::FromString(Link.Station), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
-		SetFill(Name);
-		SetVAlignCenter(Name);
+		const FSTSourceView& Link = Links[Index];
 		FString Right;
 		if (bServices)
 		{
@@ -692,8 +707,6 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		{
 			Right = Link.Seconds >= 0.f ? FString::Printf(TEXT("%s away"), *STStyle::Duration(Link.Seconds)) : FString();
 		}
-		UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
-		SetVAlignCenter(Side);
 		FString Detail;
 		if (bServices)
 		{
@@ -710,10 +723,11 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, const TArray<FSTSourceView>& Lin
 		else
 		{
 			Detail = Link.Rate >= 0.f
-				? FString::Printf(TEXT("%s: the service takes %.2f car loads/min of the %.2f made there"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate)
+				? FString::Printf(TEXT("%s: the service takes %.2f car loads/min of the %.2f made there%s"), *STNames::Item(Link.Item.Get()), Link.Taken, Link.Rate,
+					*STNames::Now(Link.Running))
 				: FString::Printf(TEXT("%s: the service takes %.2f car loads/min"), *STNames::Item(Link.Item.Get()), Link.Taken);
 		}
-		MakeTinted(Row, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(26.f, 1.f, 0.f, 0.f));
+		SetCardRow(Cards[Index], Link.Item.Get(), Link.Station, Right, STStyle::Muted, false, Detail);
 	}
 }
 

@@ -203,7 +203,7 @@ bool USTPlatformPanel::OnShown()
 	mItemBox->ClearChildren();
 	mLines->SetText(FText::GetEmpty());
 	mLinks->ClearChildren();
-	mLinksKey.Reset();
+	mLinkCards.Reset();
 	mLinksLabel->SetVisibility(ESlateVisibility::Collapsed);
 	mLinks->SetVisibility(ESlateVisibility::Collapsed);
 	mTitle->SetText(LOCTEXT("Loading", "Asking the server..."));
@@ -289,7 +289,7 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 void USTPlatformPanel::RefreshLinks(const FSTPlatformView& View, bool bWorks)
 {
 	const bool bSupply = View.Role == ESTRole::Supply;
-	FillLinkCards(mLinks, View.Links, bSupply, mLinksKey);
+	FillLinkCards(mLinks, mLinkCards, View.Links, bSupply);
 	mLinksLabel->SetText(FText::FromString((bSupply ? FString(TEXT("Taken from here by")) : FString(TEXT("Supplied from"))).ToUpper()));
 	const bool bShow = bWorks && View.Links.Num() > 0;
 	mLinksLabel->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);

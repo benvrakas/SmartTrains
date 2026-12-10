@@ -23,8 +23,9 @@ namespace
 {
 	// Tallest the section gets before it scrolls; the stop list above keeps the rest of the column.
 	constexpr float TrainPanelMaxHeight = 360.f;
-	// Width of one car tile. [px]
+	// Width of a car's tile and of a locomotive's. [px]
 	constexpr float CarTileWidth = 112.f;
+	constexpr float LocomotiveTileWidth = 84.f;
 
 	// "1,200 / 6,400", or "1,680 / 2,400 m³" for a fluid (inventories count fluids in litres).
 	FString CarAmount(const FSTCarView& Car)
@@ -75,7 +76,7 @@ void USTTrainDisplay::BuildTrainContent(UVerticalBox* Root)
 	SetVAlignCenter(mServes);
 
 	mTrainSection = MakeVBox(Root);
-	MakeLabel(mTrainSection, LOCTEXT("PatternLabel", "Pattern"));
+	MakeLabel(mTrainSection, LOCTEXT("PatternLabel", "Pattern, car by car"));
 	mCars = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
 	mCars->SetInnerSlotPadding(FVector2D(4.f, 4.f));
 	mTrainSection->AddChildToVerticalBox(mCars);
@@ -132,74 +133,70 @@ void USTTrainDisplay::ShowTrain(const FSTTrainView& View)
 		return;
 	}
 
-	// Car tiles: rebuilt when the cars or their items change, else only their amounts and bars.
-	FString CarsKey;
-	for (const FSTCarView& Car : View.Cars)
+	// A tile per vehicle in train order: a locomotive, or a car with its item, how full it is and its stops.
+	SyncRows<FCarWidgets>(mCarWidgets, View.Cars.Num(), [this]()
 	{
-		CarsKey += GetNameSafe(Car.Item.Get()) + TEXT(";");
-	}
-	if (CarsKey != mCarsKey)
-	{
-		mCarsKey = CarsKey;
-		mCars->ClearChildren();
-		mCarWidgets.Reset();
-		for (const FSTCarView& Car : View.Cars)
-		{
-			USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			Width->SetWidthOverride(CarTileWidth);
-			mCars->AddChild(Width);
-			UVerticalBox* Tile = MakeCard(nullptr, STStyle::Card, FMargin(7.f, 6.f), FMargin(0.f));
-			Width->AddChild(Tile->GetParent());
-			FCarWidgets& Widgets = mCarWidgets.AddDefaulted_GetRef();
-			UHorizontalBox* Top = MakeHBox(Tile);
-			Widgets.Icon = MakeIcon(Top, 26.f);
-			SetIcon(Widgets.Icon, Car.Item.Get());
-			Widgets.Name = MakeTinted(Top, FText::FromString(STNames::Item(Car.Item)), 10, STStyle::Text, true, true, FMargin(5.f, 0.f, 0.f, 0.f));
-			SetFill(Widgets.Name);
-			SetVAlignCenter(Widgets.Name);
-			Widgets.Bar = MakeBar(Tile, 5.f, FMargin(0.f, 5.f, 0.f, 2.f));
-			Widgets.Amount = MakeTinted(Tile, FText::GetEmpty(), 9, STStyle::Muted, false, true);
-		}
-	}
-	for (int32 Index = 0; Index < View.Cars.Num() && Index < mCarWidgets.Num(); ++Index)
+		FCarWidgets Widgets;
+		Widgets.Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		mCars->AddChild(Widgets.Width);
+		Widgets.Root = Widgets.Width;
+		UVerticalBox* Tile = MakeCard(nullptr, STStyle::Card, FMargin(7.f, 6.f), FMargin(0.f), &Widgets.Face);
+		Widgets.Width->AddChild(Widgets.Face);
+		Widgets.Label = MakeTinted(Tile, FText::GetEmpty(), 9, STStyle::Muted, true, false, FMargin(0.f, 0.f, 0.f, 3.f));
+		UHorizontalBox* Top = MakeHBox(Tile);
+		Widgets.Top = Top;
+		Widgets.Icon = MakeIcon(Top, 26.f);
+		Widgets.Name = MakeTinted(Top, FText::GetEmpty(), 10, STStyle::Text, true, true, FMargin(5.f, 0.f, 0.f, 0.f));
+		SetFill(Widgets.Name);
+		SetVAlignCenter(Widgets.Name);
+		Widgets.Bar = MakeBar(Tile, 5.f, FMargin(0.f, 5.f, 0.f, 2.f));
+		Widgets.Amount = MakeTinted(Tile, FText::GetEmpty(), 9, STStyle::Muted, false, true);
+		Widgets.Work = MakeTinted(Tile, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+		return Widgets;
+	});
+	for (int32 Index = 0; Index < View.Cars.Num(); ++Index)
 	{
 		const FSTCarView& Car = View.Cars[Index];
 		const FCarWidgets& Widgets = mCarWidgets[Index];
-		const float Fill = Car.Capacity > 0 ? static_cast<float>(Car.Amount) / Car.Capacity : 0.f;
-		Widgets.Bar->SetValue(Fill);
+		const bool bCargo = !Car.bLocomotive && Car.Item;
+		Widgets.Width->SetWidthOverride(Car.bLocomotive ? LocomotiveTileWidth : CarTileWidth);
+		Widgets.Face->SetBrush(STStyle::Rounded(bCargo ? STStyle::Card : STStyle::Inset));
+		Widgets.Label->SetText(Car.bLocomotive ? LOCTEXT("TileLocomotive", "Locomotive") : FText::Format(LOCTEXT("TileCar", "Car {0}"), Car.Number));
+		Widgets.Top->SetVisibility(Car.bLocomotive ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+		SetIcon(Widgets.Icon, Car.Item.Get());
+		Widgets.Name->SetText(bCargo ? FText::FromString(STNames::Item(Car.Item)) : LOCTEXT("TileNotUsed", "Not used"));
+		Tint(Widgets.Name, bCargo ? STStyle::Text : STStyle::Muted);
+		Widgets.Bar->GetParent()->SetVisibility(bCargo ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		Widgets.Bar->SetValue(Car.Capacity > 0 ? static_cast<float>(Car.Amount) / Car.Capacity : 0.f);
 		Widgets.Bar->SetPulse(Car.bActive);
 		Widgets.Amount->SetText(FText::FromString(Car.Amount <= 0 ? FString(TEXT("Empty")) : CarAmount(Car)));
+		Widgets.Amount->SetVisibility(bCargo ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		// Its stops, or that it carries cargo its service doesn't use (left over from another).
+		const FString Work = !Car.Work.IsEmpty() || !bCargo ? Car.Work : FString(TEXT("Not used on its service"));
+		Widgets.Work->SetText(FText::FromString(Work));
+		Widgets.Work->SetVisibility(Work.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	}
 
-	// Stop rows: rebuilt when the stations change.
-	FString StopsKey;
-	for (const FSTStopView& Stop : View.Stops)
+	// Stop rows: a row per stop with its number, station and what the train does there.
+	SyncRows<FStopWidgets>(mStopWidgets, View.Stops.Num(), [this]()
 	{
-		StopsKey += Stop.Station + TEXT(";");
-	}
-	if (StopsKey != mStopsKey)
-	{
-		mStopsKey = StopsKey;
-		mStops->ClearChildren();
-		mStopWidgets.Reset();
-		for (int32 Index = 0; Index < View.Stops.Num(); ++Index)
-		{
-			FStopWidgets& Widgets = mStopWidgets.AddDefaulted_GetRef();
-			UVerticalBox* Row = MakeCard(mStops, STStyle::Panel, FMargin(6.f, 4.f), FMargin(0.f, 1.f), &Widgets.Row);
-			UHorizontalBox* Line = MakeHBox(Row);
-			Widgets.Number = MakeBadge(Line);
-			Widgets.Number.Text->SetText(FText::AsNumber(Index + 1));
-			Widgets.Name = MakeTinted(Line, FText::FromString(View.Stops[Index].Station), 11, STStyle::Text, false, true, FMargin(8.f, 0.f, 0.f, 0.f));
-			SetFill(Widgets.Name);
-			SetVAlignCenter(Widgets.Name);
-			Widgets.Right = MakeTinted(Line, FText::GetEmpty(), 10, STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f));
-			SetVAlignCenter(Widgets.Right);
-		}
-	}
-	for (int32 Index = 0; Index < View.Stops.Num() && Index < mStopWidgets.Num(); ++Index)
+		FStopWidgets Widgets;
+		UVerticalBox* Row = MakeCard(mStops, STStyle::Panel, FMargin(6.f, 4.f), FMargin(0.f, 1.f), &Widgets.Row);
+		Widgets.Root = Widgets.Row;
+		UHorizontalBox* Line = MakeHBox(Row);
+		Widgets.Number = MakeBadge(Line);
+		Widgets.Name = MakeTinted(Line, FText::GetEmpty(), 11, STStyle::Text, false, true, FMargin(8.f, 0.f, 0.f, 0.f));
+		SetFill(Widgets.Name);
+		SetVAlignCenter(Widgets.Name);
+		Widgets.Right = MakeTinted(Line, FText::GetEmpty(), 10, STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f));
+		SetVAlignCenter(Widgets.Right);
+		return Widgets;
+	});
+	for (int32 Index = 0; Index < View.Stops.Num(); ++Index)
 	{
 		const FSTStopView& Stop = View.Stops[Index];
 		const FStopWidgets& Widgets = mStopWidgets[Index];
+		Widgets.Name->SetText(FText::FromString(Stop.Station));
 		FString Right = Stop.Kind == 0 ? TEXT("Pick up") : Stop.Kind == 1 ? TEXT("Deliver") : TEXT("Drive");
 		if (Stop.bDocked)
 		{

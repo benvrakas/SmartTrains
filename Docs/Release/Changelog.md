@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.87.0 (beta)
+
+- **A stalled supplier's consumers go elsewhere.** The plan now counts what a supplier's machines can make right now,
+  not only what its factory makes at most. A machine counts as long as it runs or only waits for a train to take its
+  output; standing without power, on standby, short of an input, or with a byproduct backed up counts against it (a
+  factory fed by trains isn't judged by its inputs, since the network brings those). Averaged over a few minutes, so
+  short hiccups don't move trains. When No Man's Land's iron ingots stopped, Grass Fields' iron plate line kept waiting
+  there while Rocky Desert had plenty; now its ingots come from Rocky Desert until No Man's Land runs again. The menus
+  show it ("makes at most 2.60 (0 % now)"), the monitor's Suppliers tab marks it Stalled with the reason, and the log
+  says `SUPPLY`.
+- **Rates are known right after a load.** Every station's factory is now scanned in the first seconds (a few each
+  frame), and the plan waits for that. Before, one station was scanned every 5 s, so on a big save some rates were
+  missing for over 10 minutes and trains were moved off services meanwhile.
+- **Station priorities from older saves are kept.** A save from before 0.81.0 kept priority per station; copying it to
+  the Demand platforms ran before the game had linked platforms to their stations, so the priorities were lost. Saves
+  already loaded with 0.81.0 to 0.86.0 have lost them: set them again in the station menu.
+- **The locomotive menu shows the whole train.** A tile per car in train order, numbered as in the log, plus the
+  locomotives, so you see which car carries what; cars the service doesn't use show "Not used". Each car also says
+  where it loads and unloads, by the stop numbers in the list below.
+- **No more flicker.** The station menu redrew its lists every time a due train's time changed, and the monitor
+  whenever a train's state did; they now keep their rows and only change the values.
+- The setting "Spare trains: average a factory's use over" is now "Average a factory's use and output over": it also
+  sets how quickly a stalled supplier's consumers move.
+
 ## 0.86.0 (beta)
 
 - **Services merge.** Consumers whose services together need clearly fewer trains (at least a quarter of a train) now

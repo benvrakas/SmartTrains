@@ -142,7 +142,8 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 			{
 				return Each.Station.Get() == Identifier && Each.Item.Get() == Rule.Item.Get();
 			});
-			Rate = Supplier && Supplier->Rate >= 0.0 ? FString::Printf(TEXT(", makes at most %.2f car loads/min, services take %.2f"), Supplier->Rate, Supplier->Taken)
+			Rate = Supplier && Supplier->Most >= 0.0
+				? FString::Printf(TEXT(", makes at most %.2f car loads/min%s, services take %.2f"), Supplier->Most, *STNames::Now(Supplier->Running), Supplier->Taken)
 				: FString(TEXT(", rate not known"));
 		}
 		View.ItemLines.Add(FString::Printf(TEXT("%s / %s%s"), *STNames::Amount(Rule.Item, Stock), *STNames::Amount(Rule.Item, Capacity), *Rate));
@@ -378,7 +379,8 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 			Each->Item = Supplier.Item.Get();
 			Each->Rate = 0.f;
 		}
-		Each->Rate = Each->Rate < 0.f || Supplier.Rate < 0.0 ? -1.f : Each->Rate + static_cast<float>(Supplier.Rate);
+		Each->Rate = Each->Rate < 0.f || Supplier.Most < 0.0 ? -1.f : Each->Rate + static_cast<float>(Supplier.Most);
+		Each->Running = static_cast<float>(Supplier.Running);
 		Each->Taken += static_cast<float>(Supplier.Taken);
 	}
 	return View;
@@ -624,7 +626,8 @@ TArray<FSTSourceView> ASTSubsystem::FindSuppliersOf(const AFGTrainStationIdentif
 		Each.Station = STLayout::Name(Supplier.Station.Get());
 		Each.Item = Flow.Item.Get();
 		Each.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Station, Flow.bPushPull);
-		Each.Rate = static_cast<float>(Supplier.Rate);
+		Each.Rate = static_cast<float>(Supplier.Most);
+		Each.Running = static_cast<float>(Supplier.Running);
 		Each.Taken = static_cast<float>(Flow.Taken);
 	}
 	Rows.Sort([](const FSTSourceView& A, const FSTSourceView& B) { return A.Taken > B.Taken; });
@@ -654,17 +657,43 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 	const bool bDocked = IsValid(Train) && Train->IsDocked();
 	const FSTJob& Job = State->Job;
 	const FSTJobLeg* Here = State->bHasJob && Job.Legs.IsValidIndex(Job.Leg) ? &Job.Legs[Job.Leg] : nullptr;
-	// The cars of its pattern in train order: the item each carries on its service (or holds).
-	for (AFGFreightWagon* Car : STLayout::GetCars(Train))
+	// Every vehicle in train order: a locomotive, or a car with the item it carries on its service (or holds) and the
+	// stops where it loads and unloads.
+	int32 CarNumber = 0;
+	for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
 	{
+		FSTCarView& Each = View.Cars.AddDefaulted_GetRef();
+		AFGFreightWagon* Car = Cast<AFGFreightWagon>(Vehicle);
+		if (!Car)
+		{
+			Each.bLocomotive = true;
+			continue;
+		}
+		Each.Number = ++CarNumber;
 		UClass* Item = nullptr;
+		TArray<FString> Loads;
+		TArray<FString> Unloads;
 		for (int32 Leg = 0; State->bHasJob && Leg < Job.Legs.Num(); ++Leg)
 		{
 			for (const FSTCarWork& Work : Job.Legs[Leg].Work)
 			{
-				Item = Work.Car == Car ? Work.Item.Get() : Item;
+				if (Work.Car == Car)
+				{
+					Item = Work.Item.Get();
+					(Work.bLoad ? Loads : Unloads).AddUnique(FString::FromInt(Leg + 1));
+				}
 			}
 		}
+		TArray<FString> Parts;
+		if (Loads.Num() > 0)
+		{
+			Parts.Add(TEXT("Loads at ") + FString::Join(Loads, TEXT(", ")));
+		}
+		if (Unloads.Num() > 0)
+		{
+			Parts.Add((Parts.Num() > 0 ? TEXT("unloads at ") : TEXT("Unloads at ")) + FString::Join(Unloads, TEXT(", ")));
+		}
+		Each.Work = FString::Join(Parts, TEXT(" · "));
 		if (!Item)
 		{
 			for (const TPair<UClass*, int32>& Held : STLayout::GetCarCargo(Car))
@@ -672,15 +701,14 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 				Item = Held.Key;
 			}
 		}
+		Each.bFluid = STLayout::GetCargoType(Car) == EFreightCargoType::FCT_Liquid;
 		if (!Item)
 		{
 			continue;
 		}
-		FSTCarView& Each = View.Cars.AddDefaulted_GetRef();
 		Each.Item = Item;
 		Each.Amount = CountInCar(Car, Item);
 		Each.Capacity = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
-		Each.bFluid = STLayout::GetCargoType(Car) == EFreightCargoType::FCT_Liquid;
 		Each.bActive = bDocked && Here && State->DockedStation.Get() == Here->Station.Get()
 			&& Here->Work.ContainsByPredicate([Car](const FSTCarWork& Work) { return Work.Car == Car; });
 	}

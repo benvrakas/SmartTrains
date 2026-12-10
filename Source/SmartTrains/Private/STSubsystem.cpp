@@ -53,6 +53,8 @@ namespace
 	constexpr float LineStandSpeed = 50.f;
 	// How often the services are checked (CheckServices). [s]
 	constexpr float ServiceCheckSeconds = 5.f;
+	// After a load, a step of the first scan of every station's factory this often (StepFirstScan). [s]
+	constexpr float FirstScanStepSeconds = 0.05f;
 }
 
 ASTSubsystem* ASTSubsystem::Get(const UObject* WorldContext)
@@ -76,6 +78,8 @@ void ASTSubsystem::BeginPlay()
 	Timers.SetTimer(mNewTrainTimer, this, &ASTSubsystem::ManageNewTrains, 5.f, true, 10.f);
 	Timers.SetTimer(mTravelTimer, this, &ASTSubsystem::StepTravel, 0.5f, true, 2.f);
 	Timers.SetTimer(mServiceTimer, this, &ASTSubsystem::CheckServices, ServiceCheckSeconds, true, 5.f);
+	Timers.SetTimer(mFirstScanTimer, this, &ASTSubsystem::StepFirstScan, FirstScanStepSeconds, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true,
+		.FirstDelay = 1.f});
 	Timers.SetTimer(mUnlockTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { STDepots::KeepUnlocked(GetWorld()); }), 5.f, true, 5.f);
 	int32 Managed = 0;
 	for (const FSTTrainState& State : mTrains)
@@ -98,6 +102,7 @@ void ASTSubsystem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ASTSubsystem::PreSaveGame_Implementation(int32 SaveVersion, int32 GameVersion)
 {
+	MigrateStationPriorities();
 	mClockAtSave = Now();
 	mLoopsVersion = 2;
 	for (FSTTrainState& State : mTrains)
@@ -129,6 +134,32 @@ void ASTSubsystem::PreSaveGame_Implementation(int32 SaveVersion, int32 GameVersi
 	mDockMaps.RemoveAll([](const FSTDockMap& Map) { return !IsValid(Map.Train) || !IsValid(Map.Station); });
 	mTrips.RemoveAll([](const FSTTripTime& Trip) { return !IsValid(Trip.From) || !IsValid(Trip.To); });
 	mStays.RemoveAll([](const FSTDwellTime& Stay) { return !IsValid(Stay.Station); });
+}
+
+void ASTSubsystem::MigrateStationPriorities()
+{
+	if (!bPrioritiesToCopy)
+	{
+		return;
+	}
+	bPrioritiesToCopy = false;
+	int32 Copied = 0;
+	for (FSTPlatformConfig& Config : mPlatforms)
+	{
+		const AFGTrainStationIdentifier* Station = Config.Role == ESTRole::Demand ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
+		const FSTStationConfig* Old = Station ? mStationConfigs.FindByPredicate([Station](const FSTStationConfig& Each) { return Each.Station == Station; }) : nullptr;
+		if (Old)
+		{
+			Config.Priority = Old->Priority;
+			++Copied;
+		}
+	}
+	if (Copied == 0 && mStationConfigs.Num() > 0)
+	{
+		UE_LOG(LogSmartTrains, Warning, TEXT("Loaded a save from before 0.81.0: no Demand platform found for its %d station priorities"), mStationConfigs.Num());
+		return;
+	}
+	UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
 }
 
 void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVersion)
@@ -172,22 +203,8 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its service"), Dropped);
 	}
-	if (mLoopsVersion < 2)
-	{
-		// Saves from before 0.81.0 keep priority per station: its Demand platforms get it.
-		int32 Copied = 0;
-		for (FSTPlatformConfig& Config : mPlatforms)
-		{
-			const AFGTrainStationIdentifier* Station = Config.Role == ESTRole::Demand ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
-			const FSTStationConfig* Old = Station ? mStationConfigs.FindByPredicate([Station](const FSTStationConfig& Each) { return Each.Station == Station; }) : nullptr;
-			if (Old)
-			{
-				Config.Priority = Old->Priority;
-				++Copied;
-			}
-		}
-		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
-	}
+	// Saves from before 0.81.0 keep priority per station; their platforms lead to their stations once the world is up.
+	bPrioritiesToCopy = mLoopsVersion < 2;
 	// Saves from before 0.80.0 name a train's service and its service job by the consumer station only.
 	for (FSTTrainState& State : mTrains)
 	{

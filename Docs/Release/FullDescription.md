@@ -37,8 +37,9 @@ gets follows how much it needs compared with the rest of your network. You don't
   for every factory: High takes trains from other services until it has enough for its factory's full input, Low waits
   until every Medium and High service has.
 - **Trains:** in the locomotive menu, switch **Managed** on. SmartTrains writes its timetable; the game, or Auto
-  Trains, drives it. The menu shows its pattern as car tiles with fill bars, its service's stops and how many trains
-  share its pattern; while you ride it, the same shows as a card at the top right of the screen.
+  Trains, drives it. The menu shows the whole train car by car, locomotives included: each car's item, how full it is
+  and at which of its service's stops it loads and unloads (or that the service doesn't use it), then the stops and how
+  many trains share its pattern; while you ride it, the same shows as a card at the top right of the screen.
 - **Depot Signals** (build menu, next to the Block Signal): when a factory runs well below its most (machines on
   standby, without power or backed up), its spare trains fill up at its suppliers and wait full at the nearest free
   depot signal's passing siding, then deliver straight away when it picks up. Without one they keep circulating.
@@ -73,6 +74,10 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Suppliers:** each item comes from the nearest supplier with rate to spare, then the next nearest for the rest;
   a supplier's most rate is shared out over the consumers that use it. A consumer whose suppliers can't keep up gets
   trains only for what they can give, so no train runs near empty.
+- **A stalled supplier is worked around:** a supplier counts only the machines that can make its item now: running,
+  or just waiting for a train to take their output. When its factory stops (no power, no ore, a byproduct backed up),
+  its consumers take that item from other suppliers within a few minutes, and come back once it runs again. A factory
+  fed by trains isn't judged by its inputs: the trains bring those.
 - **Shortest round:** a service visits its stations in the order that makes the whole round shortest, the way back
   included. A train passes a supplier when the cars that load there already hold enough to fill their platforms at the
   consumer, counting what the factory can use at most before the train arrives.

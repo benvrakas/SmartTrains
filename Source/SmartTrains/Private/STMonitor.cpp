@@ -306,15 +306,33 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		Row.Item = Item;
 		const bool bKnown = Supplier.Rate >= 0.0;
 		const bool bOver = bKnown && Supplier.Taken > Supplier.Rate * 1.01;
+		// Its machines can make only part of its rate now (Docs/Architecture.md, "Supply now").
+		const bool bShort = bKnown && Supplier.Running < 1.0;
 		const double Ratio = bKnown && Supplier.Rate > 0.0 ? Supplier.Taken / Supplier.Rate : -1.0;
-		Row.Verdict = !bKnown ? TEXT("Rate not known") : Supplier.Taken <= 0.0 ? TEXT("Not used") : bOver ? TEXT("Over its rate") : TEXT("Used");
-		Row.Severity = bOver ? 1 : 0;
+		if (!bKnown)
+		{
+			Row.Verdict = TEXT("Rate not known");
+		}
+		else if (bShort)
+		{
+			Row.Verdict = Supplier.Running <= 0.0 ? FString(TEXT("Stalled")) : FString::Printf(TEXT("Makes %.0f %% now"), 100.0 * Supplier.Running);
+		}
+		else
+		{
+			Row.Verdict = Supplier.Taken <= 0.0 ? TEXT("Not used") : bOver ? TEXT("Over its rate") : TEXT("Used");
+		}
+		Row.Severity = bOver || bShort ? 1 : 0;
 		Row.Columns.Add(STNames::Item(Item));
-		Row.Columns.Add(bKnown ? PerMinuteText(Item, FromCarLoads(Item, Supplier.Rate)) : FString(TEXT("not known")));
+		Row.Columns.Add(bKnown ? PerMinuteText(Item, FromCarLoads(Item, Supplier.Most)) : FString(TEXT("not known")));
 		Row.Columns.Add(PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken)));
 		Row.Columns.Add(RatioText(Ratio));
-		Row.Values = {NoValue, bKnown ? static_cast<float>(FromCarLoads(Item, Supplier.Rate)) : NoValue, static_cast<float>(FromCarLoads(Item, Supplier.Taken)),
+		Row.Values = {NoValue, bKnown ? static_cast<float>(FromCarLoads(Item, Supplier.Most)) : NoValue, static_cast<float>(FromCarLoads(Item, Supplier.Taken)),
 			Ratio >= 0.0 ? static_cast<float>(Ratio) : NoValue};
+		if (bShort)
+		{
+			Row.Details.Add(FString::Printf(TEXT("It can make %.0f %% of its rate now%s. Services count only that, so its consumers take the rest from other suppliers."),
+				100.0 * Supplier.Running, Supplier.StopWhy.IsEmpty() ? TEXT("") : *(TEXT(": ") + Supplier.StopWhy)));
+		}
 		if (bOver)
 		{
 			Row.Details.Add(FString::Printf(TEXT("Services take %s, it makes %s: they share what it makes, so their consumers get less."),
@@ -328,8 +346,9 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		++ItemTotal.Suppliers;
 		ItemTotal.Unknown += bKnown ? 0 : 1;
 		ItemTotal.Made += bKnown ? Supplier.Rate : 0.0;
-		ItemTotal.SupplierLines.Add(FString::Printf(TEXT("%s: makes %s, services take %s"), *Row.Title,
-			bKnown ? *PerMinuteText(Item, FromCarLoads(Item, Supplier.Rate)) : TEXT("a rate not known yet"), *PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken))));
+		ItemTotal.SupplierLines.Add(FString::Printf(TEXT("%s: makes %s%s, services take %s"), *Row.Title,
+			bKnown ? *PerMinuteText(Item, FromCarLoads(Item, Supplier.Most)) : TEXT("a rate not known yet"), *STNames::Now(Supplier.Running),
+			*PerMinuteText(Item, FromCarLoads(Item, Supplier.Taken))));
 		RatesUnknown += bKnown ? 0 : 1;
 	}
 	View.Suppliers.Sort([](const FSTMonitorRow& A, const FSTMonitorRow& B) { return A.Severity != B.Severity ? A.Severity > B.Severity : A.Title < B.Title; });

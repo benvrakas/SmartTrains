@@ -4,6 +4,7 @@
 #include "Buildables/FGBuildableManufacturer.h"
 #include "Buildables/FGBuildableRailroadSignal.h"
 #include "Buildables/FGBuildableRailroadTrack.h"
+#include "Buildables/FGBuildableResourceExtractorBase.h"
 #include "EngineUtils.h"
 #include "FGInventoryComponent.h"
 #include "FGLocomotive.h"
@@ -60,6 +61,137 @@ namespace
 		}
 		return true;
 	}
+
+	// Why a machine behind a Supply platform stands; None while it can make the platform's Item: it runs, it waits only
+	// for room for Item (for a train to take it), or (bByTrain) it waits for an input trains bring its factory.
+	enum class EStand : uint8
+	{
+		None,
+		NoInput,
+		NoPower,
+		Standby,
+		Jammed,
+		Count,
+	};
+	EStand StandOf(const AFGBuildableFactory* Factory, UClass* Item, bool bByTrain)
+	{
+		if (Factory->IsProductionPaused())
+		{
+			return EStand::Standby;
+		}
+		if (!Factory->HasPower())
+		{
+			return EStand::NoPower;
+		}
+		if (Factory->IsProducing())
+		{
+			return EStand::None;
+		}
+		const AFGBuildableManufacturer* Maker = Cast<AFGBuildableManufacturer>(Factory);
+		const AFGBuildableResourceExtractorBase* Extractor = Cast<AFGBuildableResourceExtractorBase>(Factory);
+		const UFGInventoryComponent* Output = Maker ? Maker->GetOutputInventory() : Extractor ? Extractor->GetOutputInventory() : nullptr;
+		bool bOtherFull = false;
+		for (int32 Index = 0; Output && Index < Output->GetSizeLinear(); ++Index)
+		{
+			FInventoryStack Stack;
+			if (Output->GetStackFromIndex(Index, Stack) && Stack.HasItems())
+			{
+				const int32 Most = UFGItemDescriptor::GetStackSize(Stack.Item.GetItemClass());
+				if (Most > 0 && Stack.NumItems >= Most)
+				{
+					if (Stack.Item.GetItemClass() == Item)
+					{
+						return EStand::None;
+					}
+					bOtherFull = true;
+				}
+			}
+		}
+		return bOtherFull ? EStand::Jammed : bByTrain ? EStand::None : EStand::NoInput;
+	}
+
+	// The plan's share of a supplier's rate: its average in steps of a quarter.
+	double QuarterOf(double Share)
+	{
+		return FMath::RoundToDouble(FMath::Clamp(Share, 0.0, 1.0) * 4.0) / 4.0;
+	}
+	// The step moves once the average is this far from it, so small swings don't move trains.
+	constexpr double SupplyStepMargin = 0.15;
+}
+
+void ASTSubsystem::UpdateSupplyNow(double Blend)
+{
+	// Supply platforms by station, once.
+	TMap<const AFGTrainStationIdentifier*, TArray<const FSTPlatformConfig*>> SupplyAt;
+	for (const FSTPlatformConfig& Config : mPlatforms)
+	{
+		if (Config.Role == ESTRole::Supply && IsValid(Config.Platform))
+		{
+			if (const AFGTrainStationIdentifier* Station = STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)))
+			{
+				SupplyAt.FindOrAdd(Station).Add(&Config);
+			}
+		}
+	}
+	for (const FSTSupplier& Supplier : mSuppliers)
+	{
+		const AFGTrainStationIdentifier* Station = Supplier.Station.Get();
+		UClass* Item = Supplier.Item.Get();
+		const TArray<const FSTPlatformConfig*>* Platforms = Station && Item ? SupplyAt.Find(Station) : nullptr;
+		if (!Platforms)
+		{
+			continue;
+		}
+		// A factory trains bring inputs to isn't judged by its inputs: the plan works out what it gets (Relays).
+		const FStationRates* Rates = mStationRates.Find(Supplier.Station);
+		const bool bByTrain = Rates && Rates->Links.Inputs.Num() > 0;
+		int32 Machines = 0;
+		int32 Stands[static_cast<int32>(EStand::Count)] = {};
+		TSet<const AActor*> Seen;
+		for (const FSTPlatformConfig* Config : *Platforms)
+		{
+			if (!Config->FindRule(Item))
+			{
+				continue;
+			}
+			for (const TObjectPtr<AActor>& Machine : Config->Machines)
+			{
+				const AFGBuildableFactory* Factory = Cast<AFGBuildableFactory>(Machine.Get());
+				if (!IsValid(Factory) || Seen.Contains(Factory))
+				{
+					continue;
+				}
+				Seen.Add(Factory);
+				++Machines;
+				++Stands[static_cast<int32>(StandOf(Factory, Item, bByTrain))];
+			}
+		}
+		// Without traced machines what it can make now isn't known: it counts as making its rate.
+		const int32 Can = Stands[static_cast<int32>(EStand::None)];
+		const double Raw = Machines > 0 ? static_cast<double>(Can) / Machines : 1.0;
+		const TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<UClass>> Key(Supplier.Station, Supplier.Item);
+		// A supplier first seen counts as making its rate until its average says otherwise.
+		FSupplyNow* Measured = &mSupplyNow.FindOrAdd(Key);
+		Measured->Average += (Raw - Measured->Average) * Blend;
+		TArray<FString> Why;
+		const TCHAR* Labels[] = {TEXT(""), TEXT("without input"), TEXT("without power"), TEXT("on standby"), TEXT("with another output backed up")};
+		for (int32 Stand = 1; Stand < static_cast<int32>(EStand::Count); ++Stand)
+		{
+			if (Stands[Stand] > 0)
+			{
+				Why.Add(FString::Printf(TEXT("%d %s"), Stands[Stand], Labels[Stand]));
+			}
+		}
+		Measured->StopWhy = Why.Num() > 0 ? FString::Printf(TEXT("%d of its %d machines stand: %s"), Machines - Can, Machines, *FString::Join(Why, TEXT(", "))) : FString();
+		if (FMath::Abs(Measured->Average - Measured->Step) > SupplyStepMargin && QuarterOf(Measured->Average) != Measured->Step)
+		{
+			UE_LOG(LogSmartTrains, Log, TEXT("SUPPLY %s, %s: the plan counts %.0f %% of its rate (was %.0f %%; %.0f %% of its machines could make it on average)%s"),
+				*STLayout::Name(Station), *STNames::Item(Item), 100.0 * QuarterOf(Measured->Average), 100.0 * Measured->Step, 100.0 * Measured->Average,
+				Measured->StopWhy.IsEmpty() ? TEXT("") : *(TEXT("; now ") + Measured->StopWhy));
+			Measured->Step = QuarterOf(Measured->Average);
+			bCheckSoon = true;
+		}
+	}
 }
 
 void ASTSubsystem::UpdateUse()
@@ -94,6 +226,7 @@ void ASTSubsystem::UpdateUse()
 		Average += (Raw - Average) * Blend;
 		Demand.Use = FMath::Clamp(Average, 0.0, 1.0);
 	}
+	UpdateSupplyNow(Since <= 0.0 ? 0.0 : Blend);
 	// A service's use is its consumers' most.
 	for (FSTService& Service : mServices)
 	{

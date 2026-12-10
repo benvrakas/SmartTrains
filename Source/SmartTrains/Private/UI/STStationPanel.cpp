@@ -3,6 +3,7 @@
 #include "Buildables/FGBuildableRailroadStation.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -96,7 +97,7 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	SetFill(B2);
 	mServed = MakeStat(B2, LOCTEXT("StationServed", "trains of its share"));
 	mNote = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
-	mOwnRoute = MakeVBox(mConsumer);
+	mOwnRoute = MakeRouteLine(mConsumer);
 
 	MakeLabel(mConsumer, LOCTEXT("StationPriorityLabel", "Priority of all its Demand platforms"));
 	mPrioritySegments = MakeSegments(mConsumer, PriorityLabels(), [this](int32 Index) { SetPriority(static_cast<ESTPriority>(Index)); });
@@ -107,6 +108,8 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 
 	mArrivalsLabel = MakeLabel(Root, LOCTEXT("ArrivalsLabel", "Trains due"));
 	mArrivals = MakeVBox(Root);
+	mArrivalsMore = MakeTinted(Root, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+	mArrivalsMore->SetVisibility(ESlateVisibility::Collapsed);
 	mNoArrivals = MakeTinted(Root, LOCTEXT("NoArrivals", "No train is due here."), 10, STStyle::Muted);
 	mSuppliedLabel = MakeLabel(Root, LOCTEXT("SuppliedFrom", "Supplied from"));
 	mSupplied = MakeVBox(Root);
@@ -140,21 +143,20 @@ bool USTStationPanel::OnShown()
 			List->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
-	for (UTextBlock* Text : {mArrivalsLabel.Get(), mNoArrivals.Get(), mSuppliedLabel.Get(), mSourcesLabel.Get(), mServicesLabel.Get()})
+	mArrivalCards.Reset();
+	mSuppliedCards.Reset();
+	mSourceCards.Reset();
+	mServiceCards.Reset();
+	for (UTextBlock* Text : {mArrivalsLabel.Get(), mArrivalsMore.Get(), mNoArrivals.Get(), mSuppliedLabel.Get(), mSourcesLabel.Get(), mServicesLabel.Get()})
 	{
 		if (Text)
 		{
 			Text->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
-	mArrivalsKey.Reset();
-	mSuppliedKey.Reset();
-	mSourcesKey.Reset();
-	mServicesKey.Reset();
-	mOwnRouteKey.Reset();
-	if (mOwnRoute)
+	if (mConsumer)
 	{
-		mOwnRoute->ClearChildren();
+		mConsumer->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	return true;
 }
@@ -316,53 +318,10 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	}
 
 	// Platforms in order from the station: a tile each with its role's colour, icon and item.
-	FString StripKey;
-	for (const FSTPlatformChip& Chip : View->Platforms)
+	SyncRows<FTile>(mTiles, View->Platforms.Num(), [this]() { return MakeTile(); });
+	for (int32 Index = 0; Index < View->Platforms.Num(); ++Index)
 	{
-		StripKey += FString::Printf(TEXT("%d:%d:%d:%d:"), Chip.Index, static_cast<int32>(Chip.Role), static_cast<int32>(Chip.Priority), static_cast<int32>(Chip.Effective));
-		for (const TSubclassOf<UFGItemDescriptor>& Item : Chip.Items)
-		{
-			StripKey += GetNameSafe(Item.Get()) + TEXT(",");
-		}
-		StripKey += TEXT(";");
-	}
-	if (StripKey != mStripKey)
-	{
-		mStripKey = StripKey;
-		mStrip->ClearChildren();
-		for (const FSTPlatformChip& Chip : View->Platforms)
-		{
-			const FLinearColor RoleColor = Chip.Role == ESTRole::Demand ? STStyle::Orange : Chip.Role == ESTRole::Supply ? STStyle::Good
-				: Chip.Role == ESTRole::Sink ? STStyle::Warn : STStyle::Line;
-			USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			Width->SetWidthOverride(118.f);
-			mStrip->AddChild(Width);
-			UBorder* Edge = nullptr;
-			UVerticalBox* Outer = MakeCard(nullptr, RoleColor, FMargin(0.f, 3.f, 0.f, 0.f), FMargin(0.f), &Edge);
-			Width->AddChild(Edge);
-			UVerticalBox* Tile = MakeCard(Outer, Chip.Role == ESTRole::Off ? STStyle::Inset : STStyle::Card, FMargin(7.f, 5.f), FMargin(0.f));
-			MakeTinted(Tile, FText::FromString(FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))), 9, STStyle::Muted, true, false);
-			if (Chip.Items.Num() == 0)
-			{
-				MakeTinted(Tile, Chip.Role == ESTRole::Sink ? LOCTEXT("SinkAny", "Any cargo") : LOCTEXT("NotUsed", "Not used"), 10, STStyle::Muted, false, true,
-					FMargin(0.f, 3.f, 0.f, 0.f));
-			}
-			for (const TSubclassOf<UFGItemDescriptor>& Item : Chip.Items)
-			{
-				UHorizontalBox* Line = MakeHBox(Tile, FMargin(0.f, 3.f, 0.f, 0.f));
-				SetIcon(MakeIcon(Line, 22.f), Item.Get());
-				UTextBlock* Name = MakeTinted(Line, FText::FromString(STNames::Item(Item)), 10, STStyle::Text, true, true, FMargin(5.f, 0.f, 0.f, 0.f));
-				SetFill(Name);
-				SetVAlignCenter(Name);
-			}
-			// A Demand platform's priority when not the default, or the one it runs at when raised.
-			if (Chip.Role == ESTRole::Demand && (Chip.Effective > Chip.Priority || Chip.Priority != ESTPriority::Medium))
-			{
-				const bool bRaised = Chip.Effective > Chip.Priority;
-				MakeTinted(Tile, FText::FromString(bRaised ? FString::Printf(TEXT("Runs as %s"), STNames::Priority(Chip.Effective))
-					: FString::Printf(TEXT("%s priority"), STNames::Priority(Chip.Priority))), 9, bRaised ? STStyle::Orange : STStyle::Muted, true, false, FMargin(0.f, 3.f, 0.f, 0.f));
-			}
-		}
+		SetTile(mTiles[Index], View->Platforms[Index]);
 	}
 
 	// Its services: its own (the consumer card), then a card per service loading or unloading here.
@@ -395,13 +354,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		mNote->SetText(FText::FromString(Note));
 		Tint(mNote, Own->Problem.IsEmpty() || bIdle ? STStyle::Muted : STStyle::Orange);
 		mNote->SetVisibility(Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-		const FString RouteKey = FString::Join(Own->Route, TEXT("|")) + FString::Printf(TEXT("#%d"), Own->Cars.Num());
-		if (RouteKey != mOwnRouteKey)
-		{
-			mOwnRouteKey = RouteKey;
-			mOwnRoute->ClearChildren();
-			AddRouteLine(mOwnRoute, *Own);
-		}
+		SetRouteLine(mOwnRoute, *Own);
 		if (View->AppliedEdit >= mPriorityEdit)
 		{
 			mPriority = View->Priority;
@@ -418,90 +371,97 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 
 	// Trains due here, for every station SmartTrains sends trains to.
 	const bool bUsed = bConsumer || bSupplier || bAllSink || View->Arrivals.Num() > 0;
-	FillArrivalCards(mArrivals, View->Arrivals, MaxArrivals, mArrivalsKey);
+	FillArrivalCards(mArrivals, mArrivalCards, mArrivalsMore, View->Arrivals, MaxArrivals);
 	mArrivalsLabel->SetVisibility(bUsed ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mArrivals->SetVisibility(bUsed && View->Arrivals.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mNoArrivals->SetVisibility(bUsed && View->Arrivals.Num() == 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
 	// A consumer's suppliers, as on its demand platforms.
-	FillLinkCards(mSupplied, View->Suppliers, false, mSuppliedKey);
+	FillLinkCards(mSupplied, mSuppliedCards, View->Suppliers, false);
 	const bool bSupplied = View->Suppliers.Num() > 0;
 	mSuppliedLabel->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mSupplied->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
 	// What a supplier offers, item by item.
-	FString SourcesKey;
-	for (const FSTSourceView& Source : View->Supplies)
+	SyncRows<FCard>(mSourceCards, View->Supplies.Num(), [this]() { return MakeCardRow(mSources, true); });
+	for (int32 Index = 0; Index < View->Supplies.Num(); ++Index)
 	{
-		SourcesKey += GetNameSafe(Source.Item.Get()) + FString::Printf(TEXT("%.2f:%.2f;"), Source.Rate, Source.Taken);
-	}
-	if (SourcesKey != mSourcesKey)
-	{
-		mSourcesKey = SourcesKey;
-		mSources->ClearChildren();
-		for (const FSTSourceView& Source : View->Supplies)
-		{
-			UVerticalBox* Row = MakeCard(mSources, STStyle::Inset, FMargin(7.f, 4.f), FMargin(0.f, 1.f));
-			UHorizontalBox* Line = MakeHBox(Row);
-			SetIcon(MakeIcon(Line, 20.f), Source.Item.Get());
-			UTextBlock* Name = MakeTinted(Line, FText::FromString(STNames::Item(Source.Item)), 10, STStyle::Text, true, true, FMargin(6.f, 0.f, 0.f, 0.f));
-			SetFill(Name);
-			SetVAlignCenter(Name);
-			const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f, services take %.2f"), Source.Rate, Source.Taken)
-				: FString::Printf(TEXT("services take %.2f"), Source.Taken);
-			UTextBlock* Side = MakeTinted(Line, FText::FromString(Right), 9, STStyle::Muted, false, false, FMargin(6.f, 0.f, 0.f, 0.f));
-			SetVAlignCenter(Side);
-		}
+		const FSTSourceView& Source = View->Supplies[Index];
+		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f%s, services take %.2f"), Source.Rate, *STNames::Now(Source.Running), Source.Taken)
+			: FString::Printf(TEXT("services take %.2f"), Source.Taken);
+		SetCardRow(mSourceCards[Index], Source.Item.Get(), STNames::Item(Source.Item), Right, STStyle::Muted, false, FString());
 	}
 	const bool bOffers = View->Supplies.Num() > 0;
 	mSourcesLabel->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mSources->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void USTStationPanel::AddRouteLine(UPanelWidget* Parent, const FSTServiceView& Service)
+USTStationPanel::FRouteLine USTStationPanel::MakeRouteLine(UPanelWidget* Parent)
 {
-	UHorizontalBox* Line = MakeHBox(Parent, FMargin(0.f, 5.f, 0.f, 0.f));
-	for (const TSubclassOf<UFGItemDescriptor>& Car : Service.Cars)
+	FRouteLine Line;
+	UHorizontalBox* Box = MakeHBox(Parent, FMargin(0.f, 5.f, 0.f, 0.f));
+	Line.Cars = MakeHBox(Box);
+	SetVAlignCenter(Line.Cars);
+	Line.Stops = MakeTinted(Box, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(6.f, 0.f, 0.f, 0.f));
+	SetFill(Line.Stops);
+	SetVAlignCenter(Line.Stops);
+	return Line;
+}
+
+void USTStationPanel::SetRouteLine(FRouteLine& Line, const FSTServiceView& Service)
+{
+	while (Line.Icons.Num() > Service.Cars.Num())
 	{
-		SetIcon(MakeIcon(Line, 18.f, FMargin(0.f, 0.f, 2.f, 0.f)), Car.Get());
+		Line.Icons.Pop()->GetParent()->RemoveFromParent();
 	}
-	UTextBlock* Route = MakeTinted(Line, FText::FromString(FString::Join(Service.Route, TEXT(" > "))), 9, STStyle::Muted, false, true, FMargin(6.f, 0.f, 0.f, 0.f));
-	SetFill(Route);
-	SetVAlignCenter(Route);
+	while (Line.Icons.Num() < Service.Cars.Num())
+	{
+		Line.Icons.Add(MakeIcon(Line.Cars, 18.f, FMargin(0.f, 0.f, 2.f, 0.f)));
+	}
+	for (int32 Index = 0; Index < Service.Cars.Num(); ++Index)
+	{
+		SetIcon(Line.Icons[Index], Service.Cars[Index].Get());
+	}
+	Line.Stops->SetText(FText::FromString(FString::Join(Service.Route, TEXT(" > "))));
 }
 
 void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 {
-	FString Key;
+	TArray<const FSTServiceView*> Others;
 	for (const FSTServiceView& Service : Services)
 	{
 		if (!Service.bOwn)
 		{
-			Key += Service.Name + FString::Join(Service.Route, TEXT("|")) + Service.Problem + Service.PriorityNote
-				+ FString::Printf(TEXT("#%d:%d:%d:%d:%.2f:%.0f;"), Service.Cars.Num(), Service.Trains, Service.Target, Service.AtDepot, Service.Taken, Service.RoundTrip);
+			Others.Add(&Service);
 		}
 	}
-	mServices->SetVisibility(Key.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-	if (Key == mServicesKey)
+	mServices->SetVisibility(Others.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	SyncRows<FServiceCard>(mServiceCards, Others.Num(), [this]()
 	{
-		return;
-	}
-	mServicesKey = Key;
-	mServices->ClearChildren();
-	for (const FSTServiceView& Service : Services)
+		FServiceCard Card;
+		UBorder* Border = nullptr;
+		UVerticalBox* Box = MakeCard(mServices, STStyle::Inset, FMargin(8.f, 6.f), FMargin(0.f, 2.f), &Border);
+		Card.Root = Border;
+		UHorizontalBox* Top = MakeHBox(Box);
+		Card.Name = MakeTinted(Top, FText::GetEmpty(), 11, STStyle::Text, true, true);
+		SetFill(Card.Name);
+		SetVAlignCenter(Card.Name);
+		Card.Trains = MakeTinted(Top, FText::GetEmpty(), 9, STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f));
+		SetVAlignCenter(Card.Trains);
+		Card.Detail = MakeTinted(Box, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+		Card.Route = MakeRouteLine(Box);
+		Card.Problem = MakeTinted(Box, FText::GetEmpty(), 9, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
+		return Card;
+	});
+	for (int32 Index = 0; Index < Others.Num(); ++Index)
 	{
-		if (Service.bOwn)
-		{
-			continue;
-		}
-		UVerticalBox* Card = MakeCard(mServices, STStyle::Inset, FMargin(8.f, 6.f), FMargin(0.f, 2.f));
-		UHorizontalBox* Top = MakeHBox(Card);
-		UTextBlock* Name = MakeTinted(Top, FText::FromString(Service.Name), 11, STStyle::Text, true, true);
-		SetFill(Name);
-		SetVAlignCenter(Name);
+		const FSTServiceView& Service = *Others[Index];
+		FServiceCard& Card = mServiceCards[Index];
+		Card.Name->SetText(FText::FromString(Service.Name));
 		const FString Trains = Service.bIdle ? FString(TEXT("idle")) : FString::Printf(TEXT("%d of %d trains%s"), Service.Trains, Service.Target,
 			Service.AtDepot > 0 ? *FString::Printf(TEXT(", %d at a depot"), Service.AtDepot) : TEXT(""));
-		SetVAlignCenter(MakeTinted(Top, FText::FromString(Trains), 9, Service.Trains == 0 && !Service.bIdle ? STStyle::Orange : STStyle::Muted, true, false, FMargin(6.f, 0.f, 0.f, 0.f)));
+		Card.Trains->SetText(FText::FromString(Trains));
+		Tint(Card.Trains, Service.Trains == 0 && !Service.bIdle ? STStyle::Orange : STStyle::Muted);
 		TArray<FString> Items;
 		for (const TSubclassOf<UFGItemDescriptor>& Item : Service.Items)
 		{
@@ -516,13 +476,63 @@ void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 		{
 			Detail += FString::Printf(TEXT(" · %s priority%s"), STNames::Priority(Service.Priority), Service.PriorityNote.IsEmpty() ? TEXT("") : TEXT(" (raised)"));
 		}
-		MakeTinted(Card, FText::FromString(Detail), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
-		AddRouteLine(Card, Service);
-		if (!Service.Problem.IsEmpty())
-		{
-			MakeTinted(Card, FText::FromString(Service.Problem), 9, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
-		}
+		Card.Detail->SetText(FText::FromString(Detail));
+		SetRouteLine(Card.Route, Service);
+		Card.Problem->SetText(FText::FromString(Service.Problem));
+		Card.Problem->SetVisibility(Service.Problem.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	}
+}
+
+USTStationPanel::FTile USTStationPanel::MakeTile()
+{
+	FTile Tile;
+	USizeBox* Width = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	Width->SetWidthOverride(118.f);
+	mStrip->AddChild(Width);
+	Tile.Root = Width;
+	UVerticalBox* Outer = MakeCard(nullptr, STStyle::Line, FMargin(0.f, 3.f, 0.f, 0.f), FMargin(0.f), &Tile.Edge);
+	Width->AddChild(Tile.Edge);
+	UVerticalBox* Face = MakeCard(Outer, STStyle::Card, FMargin(7.f, 5.f), FMargin(0.f), &Tile.Face);
+	Tile.Label = MakeTinted(Face, FText::GetEmpty(), 9, STStyle::Muted, true, false);
+	Tile.Empty = MakeTinted(Face, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
+	Tile.Lines = MakeVBox(Face);
+	Tile.Priority = MakeTinted(Face, FText::GetEmpty(), 9, STStyle::Muted, true, false, FMargin(0.f, 3.f, 0.f, 0.f));
+	return Tile;
+}
+
+void USTStationPanel::SetTile(FTile& Tile, const FSTPlatformChip& Chip)
+{
+	const FLinearColor RoleColor = Chip.Role == ESTRole::Demand ? STStyle::Orange : Chip.Role == ESTRole::Supply ? STStyle::Good
+		: Chip.Role == ESTRole::Sink ? STStyle::Warn : STStyle::Line;
+	Tile.Edge->SetBrush(STStyle::Rounded(RoleColor));
+	Tile.Face->SetBrush(STStyle::Rounded(Chip.Role == ESTRole::Off ? STStyle::Inset : STStyle::Card));
+	Tile.Label->SetText(FText::FromString(FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))));
+	Tile.Empty->SetText(Chip.Role == ESTRole::Sink ? LOCTEXT("SinkAny", "Any cargo") : LOCTEXT("NotUsed", "Not used"));
+	Tile.Empty->SetVisibility(Chip.Items.Num() == 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	UVerticalBox* Lines = Tile.Lines;
+	SyncRows<FTileLine>(Tile.Items, Chip.Items.Num(), [this, Lines]()
+	{
+		FTileLine Line;
+		UHorizontalBox* Box = MakeHBox(Lines, FMargin(0.f, 3.f, 0.f, 0.f));
+		Line.Root = Box;
+		Line.Icon = MakeIcon(Box, 22.f);
+		Line.Name = MakeTinted(Box, FText::GetEmpty(), 10, STStyle::Text, true, true, FMargin(5.f, 0.f, 0.f, 0.f));
+		SetFill(Line.Name);
+		SetVAlignCenter(Line.Name);
+		return Line;
+	});
+	for (int32 Index = 0; Index < Chip.Items.Num(); ++Index)
+	{
+		SetIcon(Tile.Items[Index].Icon, Chip.Items[Index].Get());
+		Tile.Items[Index].Name->SetText(FText::FromString(STNames::Item(Chip.Items[Index])));
+	}
+	// A Demand platform's priority when not the default, or the one it runs at when raised.
+	const bool bRaised = Chip.Effective > Chip.Priority;
+	const bool bPriority = Chip.Role == ESTRole::Demand && (bRaised || Chip.Priority != ESTPriority::Medium);
+	Tile.Priority->SetText(FText::FromString(bRaised ? FString::Printf(TEXT("Runs as %s"), STNames::Priority(Chip.Effective))
+		: FString::Printf(TEXT("%s priority"), STNames::Priority(Chip.Priority))));
+	Tint(Tile.Priority, bRaised ? STStyle::Orange : STStyle::Muted);
+	Tile.Priority->SetVisibility(bPriority ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void USTStationSetupBar::BuildContent(UVerticalBox* Root)

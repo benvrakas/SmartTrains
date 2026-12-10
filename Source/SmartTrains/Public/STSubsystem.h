@@ -300,11 +300,21 @@ private:
 	void EndJob(FSTTrainState& State, const TCHAR* Why);
 
 	//~ The plan (STServicePlan.cpp).
-	// Every ServiceCheckSeconds: one factory scan, the consumers and suppliers, a new split when its inputs changed, and
-	// each managed train's job made to match.
+	// Every ServiceCheckSeconds once every station's factory has had its first scan: factory scans, the consumers and
+	// suppliers, a new split when its inputs changed, and each managed train's job made to match.
 	void CheckServices();
-	// What the factory behind one station uses or makes at most (one station per check, oldest first).
-	void StepRateScan();
+	// Scans the factories of the stations due (never scanned or changed first, then those scanned RateScanSeconds ago)
+	// for about BudgetMs, at least one. Returns true once every station has had its first scan.
+	bool StepRateScan(double BudgetMs);
+	// What the factory behind Station uses and makes at most, and its machines (FStationRates, platform machines).
+	void ScanStation(AFGTrainStationIdentifier* Station);
+	// After a load: scans every station's factory a few per moment (StepRateScan), then lets the plan start.
+	void StepFirstScan();
+	FTimerHandle mFirstScanTimer;
+	// When the first scan started. [FPlatformTime s, -1 before]
+	double mFirstScanStarted = -1.0;
+	// Every station's factory has had its first scan since the load: the services may be planned.
+	bool bRatesReady = false;
 	// The model: suppliers, demands, flows and services from the platform settings and the scanned rates.
 	void BuildServiceModel();
 	// A supplier per station and Supply item, and a demand per station with Demand platforms (biggest first), with their
@@ -365,8 +375,12 @@ private:
 	void StopAtStation(FSTTrainState& State, const TCHAR* Why);
 
 	//~ Depot signals (Docs/Architecture.md, "Depot signals"): trains a consumer's use doesn't need now wait there.
-	// Measures each demand's Use, sets each service's Use and Wanted; wakes depot trains of services that need them back.
+	// Measures each demand's Use and each supplier's machines that can make its item now (UpdateSupplyNow), sets each
+	// service's Use and Wanted; wakes depot trains of services that need them back.
 	void UpdateUse();
+	// Each supplier's share of machines that can make its item now, averaged like a demand's Use (Docs/Architecture.md,
+	// "Supply now"). Blend: how far this sample moves the averages.
+	void UpdateSupplyNow(double Blend);
 	// Its loads done, before its first delivery: a train its consumers' use doesn't need now parks full. Full, it drives
 	// to a free depot signal; not yet full, it goes round its loads again (skipping its deliveries) while a depot signal
 	// is free for it, unless it just left them. True if its plan changed.
@@ -407,6 +421,15 @@ private:
 	// Each demand station's averaged use, kept across service models, and when it was last sampled. [Now()]
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, double> mUse;
 	double mUseSampledAt = -1.0;
+	// A supplier's (station, item) share of machines that can make the item now: its average, the step of a quarter the
+	// plan uses (FSTSupplier::Running), and why the others stand.
+	struct FSupplyNow
+	{
+		double Average = 1.0;
+		double Step = 1.0;
+		FString StopWhy;
+	};
+	TMap<TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<UClass>>, FSupplyNow> mSupplyNow;
 	FTimerHandle mUnlockTimer;
 
 public:
@@ -492,6 +515,10 @@ private:
 	// (before 0.81.0) were copied to their Demand platforms.
 	UPROPERTY(SaveGame)
 	int32 mLoopsVersion = 0;
+	// Copies the station priorities of a save from before 0.81.0 to their Demand platforms, once the world is up
+	// (Docs/Architecture.md, "Saves").
+	void MigrateStationPriorities();
+	bool bPrioritiesToCopy = false;
 
 	// What the factory behind a station uses (In) and makes (Out) at most per item, and when it was scanned. [/min,
 	// m³ for fluids]

@@ -133,11 +133,47 @@ protected:
 	// The priority segments' labels (Low, Medium, High), and what a priority does (Docs/Architecture.md, "Priority").
 	static TArray<FText> PriorityLabels();
 	static FText PriorityHint(ESTPriority Priority);
-	// Fills Box with a card per due train (at most Max), rebuilding only when the rows changed since Key.
-	void FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key);
-	// Fills Box with a card per link: bServices, services taking from a supplier (consumer, take); else a consumer's
-	// suppliers (travel time, take of what they make). Rebuilt only when the rows changed since Key.
-	void FillLinkCards(UVerticalBox* Box, const TArray<struct FSTSourceView>& Links, bool bServices, FString& Key);
+
+	//~ Lists that keep their rows between readouts (Docs/Architecture.md, "UI").
+	// Keeps Count rows: makes the missing ones at the end (Make adds each to its list) and removes the extra ones; the
+	// others keep their widgets for the caller to give new values. TRow has the row's outermost widget as Root.
+	template <typename TRow>
+	static void SyncRows(TArray<TRow>& Rows, int32 Count, TFunctionRef<TRow()> Make)
+	{
+		while (Rows.Num() > Count)
+		{
+			if (UWidget* Root = Rows.Last().Root)
+			{
+				Root->RemoveFromParent();
+			}
+			Rows.Pop();
+		}
+		while (Rows.Num() < Count)
+		{
+			Rows.Add(Make());
+		}
+	}
+	// A card of a list: an item icon (if made with one), a bold name with a short text on its right, and a wrapped line
+	// under them.
+	struct FCard
+	{
+		UWidget* Root = nullptr;
+		UImage* Icon = nullptr;
+		UTextBlock* Name = nullptr;
+		UTextBlock* Side = nullptr;
+		UTextBlock* Detail = nullptr;
+	};
+	FCard MakeCardRow(UVerticalBox* Box, bool bIcon);
+	// Shows a card's values; an empty Detail hides its line.
+	void SetCardRow(const FCard& Card, UClass* Item, const FString& Name, const FString& Side, const FLinearColor& SideColor, bool bSideBold,
+		const FString& Detail);
+	// Shows a card per due train (at most Max) in Box, and "and N more" in More.
+	void FillArrivalCards(UVerticalBox* Box, TArray<FCard>& Cards, UTextBlock* More, const TArray<FSTArrivalView>& Arrivals, int32 Max);
+	// Shows a card per link in Box: bServices, services taking from a supplier (consumer, take); else a consumer's
+	// suppliers (travel time, take of what they make).
+	void FillLinkCards(UVerticalBox* Box, TArray<FCard>& Cards, const TArray<struct FSTSourceView>& Links, bool bServices);
+	// Sets a text's colour and weight, kept when the panel copies the menu's font again.
+	void Restyle(UTextBlock* Text, const FLinearColor& Color, bool bBold);
 
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 

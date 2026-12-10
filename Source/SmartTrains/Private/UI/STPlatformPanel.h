@@ -117,8 +117,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mLinksHint;
 
-	// What the cards were built for.
-	FString mLinksKey;
+	TArray<FCard> mLinkCards;
 
 	// The "Items" heading, hidden with the item list where a role has no items (Off, Sink).
 	UPROPERTY()

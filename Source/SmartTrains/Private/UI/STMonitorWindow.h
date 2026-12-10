@@ -69,44 +69,113 @@ private:
 
 	void SelectTab(ETab Tab);
 	void UpdateTabs(const FSTMonitorView& View);
+	// Shows the view in the tab: its frame (notes, headings, sort bar, column headings and lists) is made when the tab is
+	// first shown (BuildTab), then each readout fills it in place.
 	void ShowTab(const FSTMonitorView& View);
-	void ShowOverview(const FSTMonitorView& View);
-	void ShowNetwork(const FSTMonitorView& View);
+	void BuildTab();
+	void FillOverview(const FSTMonitorView& View);
+	void FillNetwork(const FSTMonitorView& View);
+	void FillConsumers(const FSTMonitorView& View);
+	void FillSuppliers(const FSTMonitorView& View);
+	void FillTrains(const FSTMonitorView& View);
 	// The tab's sort choices, and its rows in the order chosen.
 	TArray<FSortChoice> SortChoices(ETab Tab) const;
 	void AddSortBar(ETab Tab);
+	// Marks the tab's sort choice on its sort bar.
+	void SelectSort(ETab Tab);
 	TArray<const FSTMonitorRow*> Sorted(ETab Tab, const TArray<FSTMonitorRow>& Rows) const;
-	// An item row (Network tab and overview): icon, item, verdict and the tab's cells, its advice under it.
-	void AddItemRow(const FSTMonitorRow& Row, bool bCells);
-	void ShowConsumers(const FSTMonitorView& View);
-	void ShowSuppliers(const FSTMonitorView& View);
-	void ShowTrains(const FSTMonitorView& View);
+	void ShowTiles(const FSTMonitorView& View);
+	// The details of the open rows as last received, for the refresh check.
+	FString OpenDetailsSignature(const USTRemoteCallObject* RCO) const;
 
 	// Table pieces. Width 0 fills the rest of the line.
 	UHorizontalBox* AddLine(const FMargin& Spacing = FMargin(0.f, 3.f));
 	void AddCell(UHorizontalBox* Line, UWidget* Cell, float Width);
-	UTextBlock* MakeCell(const FString& Text, int32 Size, const FLinearColor& Color, bool bWrap = false);
-	UWidget* MakeItemIcon(TSubclassOf<UFGItemDescriptor> Item, float Size);
-	// A row card: severity on its left edge, and a More toggle when it has details (bHasDetails: the server's, asked
-	// for while open; Extra: lines the window adds). Key: USTRemoteCallObject::MonitorKey, or any text for a row
-	// without details.
-	UHorizontalBox* AddRowCard(uint8 Severity, const FString& Key, bool bHasDetails, const TArray<FString>& Extra = TArray<FString>());
-	void ShowTiles(const FSTMonitorView& View);
-	// Puts the row's More toggle (from AddRowCard), or a gap as wide, at the end of Line, so all rows' cells line up.
-	void FinishRow(UHorizontalBox* Line);
-	// The details of the open rows as last received, for the rebuild check.
-	FString OpenDetailsSignature(const USTRemoteCallObject* RCO) const;
+	UTextBlock* MakeCell(int32 Size, const FLinearColor& Color, bool bWrap = false);
+	UWidget* AddHeader(const TArray<TPair<FText, float>>& Columns);
+	UTextBlock* AddHeading(const FText& Text);
+	UTextBlock* AddNote(const FText& Text, const FLinearColor& Color);
+	// An item icon with the item's name as its tooltip.
+	static void SetItemIcon(UImage* Icon, TSubclassOf<UFGItemDescriptor> Item);
 
-	UPROPERTY()
-	TObjectPtr<UHorizontalBox> mPendingToggle;
-	void AddHeader(const TArray<TPair<FText, float>>& Columns);
-	void AddDivider();
-	void AddHeading(const FText& Text);
-	void AddDetails(const TArray<FString>& Lines, float Indent);
-	void AddNote(const FText& Text, const FLinearColor& Color);
-	// A row's Title, Verdict and cells with the tab's widths, and its details for rows that aren't fine.
-	void AddRow(const FSTMonitorRow& Row, bool bIcon, const TArray<float>& Widths, float TitleWidth, float VerdictWidth);
+	// A tile on top or a health card on the overview: a big value over its label (and advice).
+	struct FTileCard
+	{
+		UWidget* Root = nullptr;
+		UBorder* Box = nullptr;
+		UTextBlock* Verdict = nullptr;
+		UTextBlock* Title = nullptr;
+		UTextBlock* Advice = nullptr;
+	};
+	FTileCard MakeTileCard(UHorizontalBox* Parent, int32 VerdictSize, bool bAdvice);
+
+	// A table row: a card with severity on its edge, a line of cells, a More toggle at its end (rows made with one) and
+	// the details under it while open. Each kind fills the cells it made.
+	struct FRow
+	{
+		UWidget* Root = nullptr;
+		UBorder* Card = nullptr;
+		UHorizontalBox* Line = nullptr;
+		UImage* Icon = nullptr;
+		UTextBlock* Title = nullptr;
+		UTextBlock* Sub = nullptr;
+		TArray<UTextBlock*> Cells;
+		UHorizontalBox* Pattern = nullptr;
+		TArray<UImage*> PatternIcons;
+		UHorizontalBox* Pips = nullptr;
+		TArray<UBorder*> PipBoxes;
+		UTextBlock* PipText = nullptr;
+		class USTSegment* Toggle = nullptr;
+		// What the toggle was last set up for.
+		FString Key;
+		bool bHasDetails = false;
+		UTextBlock* Details = nullptr;
+	};
+	FRow MakeRowFrame(UVerticalBox* List);
+	void AddToggle(FRow& Row);
+	// The card's severity, and the toggle and details for Key (USTRemoteCallObject::MonitorKey; bHasDetails: the
+	// server's, asked for while open; Extra: lines the window adds).
+	void SetRowFrame(FRow& Row, uint8 Severity, const FString& Key, bool bHasDetails, const TArray<FString>& Extra);
+	// Item rows (Network tab, overview) and supplier rows: icon, name (and advice under it), verdict and cells.
+	FRow MakeIconRow(UVerticalBox* List, float VerdictWidth, TArrayView<const float> Widths);
+	void FillIconRow(FRow& Row, const FSTMonitorRow& Data, TCHAR Kind, bool bAdviceUnder);
+	// Consumer rows: name over verdict, pattern, trains against share as pips, and cells.
+	FRow MakeConsumerRow(UVerticalBox* List);
+	void FillConsumerRow(FRow& Row, const FSTMonitorRow& Data);
+	// Train rows: name, state and service.
+	FRow MakeTrainRow(UVerticalBox* List);
+	void FillTrainRow(FRow& Row, const FSTMonitorRow& Data);
+	// The overview's rows needing a look: name, verdict and advice, no toggle.
+	FRow MakeLookRow(UVerticalBox* List);
+	void FillLookRow(FRow& Row, const FSTMonitorRow& Data);
+	// Fills List with an item row per entry (bCells: the Network tab's cells, else the overview's).
+	void FillItemRows(int32 List, const TArray<const FSTMonitorRow*>& Rows, bool bCells);
+	// Shows the note of an empty list (Text in Color), or hides it.
+	void SetEmpty(int32 List, bool bEmpty, const FText& Text, const FLinearColor& Color);
 	void RestoreGameInput();
+
+	// The frame of the tab shown (BuildTab).
+	struct FTabParts
+	{
+		// Overview: health cards.
+		UHorizontalBox* Health = nullptr;
+		TArray<FTileCard> HealthCards;
+		// Network: how to read it.
+		UTextBlock* Intro = nullptr;
+		UWidget* SortBar = nullptr;
+		TArray<USTSegment*> SortSegments;
+		UWidget* Header = nullptr;
+		// Overview: bottlenecks, rows needing a look, unused output. Other tabs: their rows in the first. Each with a
+		// heading (overview) and the note shown while it is empty.
+		UVerticalBox* Lists[3] = {};
+		TArray<FRow> Rows[3];
+		UTextBlock* Headings[3] = {};
+		UTextBlock* Empty[3] = {};
+	};
+	FTabParts mParts;
+	ETab mBuiltTab = ETab::Overview;
+	bool bTabBuilt = false;
+	TArray<FTileCard> mTileCards;
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mContent;
@@ -125,7 +194,7 @@ private:
 
 	TWeakObjectPtr<APlayerController> mController;
 	bool bInputTaken = false;
-	// The text of the view shown and the tab it was shown in, to rebuild only when either changes.
+	// The text of the view shown and the tab it was shown in, to refresh only when either changes.
 	FString mShown;
 	ETab mShownTab = ETab::Overview;
 

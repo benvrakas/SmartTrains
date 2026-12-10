@@ -34,6 +34,14 @@ namespace
 	constexpr float MonitorWidth = 1100.f;
 	constexpr float MonitorMaxHeight = 820.f;
 	constexpr float MonitorIconSize = 28.f;
+	// Cell widths after the status: the Network tab's items, the overview's items and the Suppliers tab.
+	constexpr float ItemWidths[] = {100.f, 100.f, 80.f, 100.f, 70.f};
+	constexpr float OverviewItemWidths[] = {100.f, 100.f};
+	constexpr float SupplierWidths[] = {180.f, 100.f, 100.f, 90.f};
+	// The Consumers tab's cells after the trains: rate, round trip, share and what its suppliers can give (the row's
+	// Columns 0, 1, 2 and 4), and their widths.
+	constexpr int32 ConsumerColumns[] = {0, 1, 2, 4};
+	constexpr float ConsumerWidths[] = {100.f, 80.f, 60.f, 70.f};
 	// Wait after the command before taking the input, so the closing chat doesn't take it back. [s]
 	constexpr float MonitorOpenDelay = 0.2f;
 
@@ -300,32 +308,101 @@ void USTMonitorWindow::Refresh(USTRemoteCallObject* RCO)
 
 void USTMonitorWindow::ShowTiles(const FSTMonitorView& View)
 {
-	mTiles->ClearChildren();
-	for (const FSTMonitorRow& Tile : View.Tiles)
+	SyncRows<FTileCard>(mTileCards, View.Tiles.Num(), [this]() { return MakeTileCard(mTiles, 22, false); });
+	for (int32 Index = 0; Index < View.Tiles.Num(); ++Index)
 	{
-		UBorder* Box = nullptr;
-		UVerticalBox* Inside = MakeCard(mTiles, Tile.Severity > 0 ? STStyle::Alert : STStyle::Header, FMargin(12.f, 8.f), FMargin(0.f), &Box);
-		if (Tile.Severity > 0)
-		{
-			Box->SetBrush(STStyle::Outlined(STStyle::Alert, STStyle::OrangeDeep, 1.f, 4.f));
-		}
-		SetFill(Box);
-		SetSlotPadding(Box, FMargin(mTiles->GetChildrenCount() > 1 ? 6.f : 0.f, 0.f, 0.f, 0.f));
-		MakeTinted(Inside, FText::FromString(Tile.Verdict), 22, Tile.Severity > 0 ? STStyle::Orange : STStyle::Text, true, false);
-		MakeTinted(Inside, FText::FromString(Tile.Title), 9, STStyle::Muted, false, true);
+		const FSTMonitorRow& Tile = View.Tiles[Index];
+		const FTileCard& Card = mTileCards[Index];
+		Card.Box->SetBrush(Tile.Severity > 0 ? STStyle::Outlined(STStyle::Alert, STStyle::OrangeDeep, 1.f, 4.f) : STStyle::Rounded(STStyle::Header));
+		Card.Verdict->SetText(FText::FromString(Tile.Verdict));
+		Tint(Card.Verdict, Tile.Severity > 0 ? STStyle::Orange : STStyle::Text);
+		Card.Title->SetText(FText::FromString(Tile.Title));
 	}
+}
+
+USTMonitorWindow::FTileCard USTMonitorWindow::MakeTileCard(UHorizontalBox* Parent, int32 VerdictSize, bool bAdvice)
+{
+	FTileCard Card;
+	UVerticalBox* Inside = MakeCard(Parent, STStyle::Header, FMargin(12.f, 8.f), FMargin(0.f), &Card.Box);
+	Card.Root = Card.Box;
+	SetFill(Card.Box);
+	SetSlotPadding(Card.Box, FMargin(Parent->GetChildrenCount() > 1 ? 6.f : 0.f, 0.f, 0.f, 0.f));
+	Card.Verdict = MakeTinted(Inside, FText::GetEmpty(), VerdictSize, STStyle::Text, true, false);
+	Card.Title = MakeTinted(Inside, FText::GetEmpty(), bAdvice ? 10 : 9, bAdvice ? STStyle::Text : STStyle::Muted, false, true);
+	if (bAdvice)
+	{
+		Card.Advice = MakeTinted(Inside, FText::GetEmpty(), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
+	}
+	return Card;
 }
 
 void USTMonitorWindow::ShowTab(const FSTMonitorView& View)
 {
-	mContent->ClearChildren();
+	if (!bTabBuilt || mBuiltTab != sTab)
+	{
+		BuildTab();
+	}
 	switch (sTab)
 	{
-	case ETab::Network: ShowNetwork(View); break;
-	case ETab::Consumers: ShowConsumers(View); break;
-	case ETab::Suppliers: ShowSuppliers(View); break;
-	case ETab::Trains: ShowTrains(View); break;
-	default: ShowOverview(View); break;
+	case ETab::Network: FillNetwork(View); break;
+	case ETab::Consumers: FillConsumers(View); break;
+	case ETab::Suppliers: FillSuppliers(View); break;
+	case ETab::Trains: FillTrains(View); break;
+	default: FillOverview(View); break;
+	}
+}
+
+void USTMonitorWindow::BuildTab()
+{
+	mContent->ClearChildren();
+	mParts = FTabParts();
+	mBuiltTab = sTab;
+	bTabBuilt = true;
+	// A list and the note shown while it is empty.
+	auto AddList = [this](int32 Index)
+	{
+		mParts.Lists[Index] = MakeVBox(mContent);
+		mParts.Empty[Index] = AddNote(FText::GetEmpty(), STStyle::Muted);
+	};
+	switch (sTab)
+	{
+	case ETab::Overview:
+		mParts.Health = MakeHBox(mContent, FMargin(0.f, 0.f, 0.f, 4.f));
+		mParts.Headings[0] = AddHeading(LOCTEXT("Bottlenecks", "Biggest bottlenecks"));
+		AddList(0);
+		mParts.Headings[1] = AddHeading(LOCTEXT("NeedsALook", "What needs a look"));
+		AddList(1);
+		mParts.Headings[2] = AddHeading(LOCTEXT("Unused", "Unused output"));
+		AddList(2);
+		AddNote(LOCTEXT("SeeNetwork", "The Network tab lists every item made and used on the rail network."), STStyle::Muted);
+		break;
+	case ETab::Network:
+		mParts.Empty[0] = AddNote(LOCTEXT("NoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
+		mParts.Intro = AddNote(LOCTEXT("NetworkHow", "Every item train stations supply or demand. Made: what Supply stations' factories make. Used: what Demand stations' machines use at their run level. Only what travels by train counts."), STStyle::Muted);
+		AddSortBar(ETab::Network);
+		mParts.Header = AddHeader({{FText::GetEmpty(), MonitorIconSize}, {LOCTEXT("ColItem", "Item"), 0.f}, {LOCTEXT("ColStatus", "Status"), 110.f}, {LOCTEXT("ColMade", "Made"), 100.f},
+			{LOCTEXT("ColUsed", "Used"), 100.f}, {LOCTEXT("ColUsedPerMade", "Used / made"), 80.f}, {LOCTEXT("ColBalance", "Balance"), 100.f},
+			{LOCTEXT("ColShort", "Short"), 70.f}, {FText::GetEmpty(), 64.f}});
+		mParts.Lists[0] = MakeVBox(mContent);
+		break;
+	case ETab::Consumers:
+		AddSortBar(ETab::Consumers);
+		mParts.Header = AddHeader({{LOCTEXT("ColConsumer", "Consumer"), 0.f}, {LOCTEXT("ColPattern", "Pattern"), 150.f}, {LOCTEXT("ColTrains", "Trains"), 150.f},
+			{LOCTEXT("ColRate", "Car loads/min"), ConsumerWidths[0]}, {LOCTEXT("ColRoundTrip", "Round trip"), ConsumerWidths[1]}, {LOCTEXT("ColShare", "Share"), ConsumerWidths[2]},
+			{LOCTEXT("ColCanGet", "Can get"), ConsumerWidths[3]}, {FText::GetEmpty(), 64.f}});
+		AddList(0);
+		break;
+	case ETab::Suppliers:
+		AddSortBar(ETab::Suppliers);
+		mParts.Header = AddHeader({{FText::GetEmpty(), MonitorIconSize}, {LOCTEXT("ColSupplier", "Supplier"), 0.f}, {LOCTEXT("ColStatus", "Status"), 120.f},
+			{LOCTEXT("ColItem", "Item"), SupplierWidths[0]}, {LOCTEXT("ColMakes", "Makes"), SupplierWidths[1]}, {LOCTEXT("ColTaken", "Taken"), SupplierWidths[2]},
+			{LOCTEXT("ColTakenPerMade", "Taken / made"), SupplierWidths[3]}, {FText::GetEmpty(), 64.f}});
+		AddList(0);
+		break;
+	case ETab::Trains:
+		mParts.Header = AddHeader({{LOCTEXT("ColTrain", "Train"), 0.f}, {LOCTEXT("ColState", "State"), 150.f}, {LOCTEXT("ColService", "Its service"), 260.f}, {FText::GetEmpty(), 64.f}});
+		AddList(0);
+		break;
 	}
 }
 
@@ -359,148 +436,296 @@ void USTMonitorWindow::AddCell(UHorizontalBox* Line, UWidget* Cell, float Width)
 	}
 }
 
-UTextBlock* USTMonitorWindow::MakeCell(const FString& Text, int32 Size, const FLinearColor& Color, bool bWrap)
+UTextBlock* USTMonitorWindow::MakeCell(int32 Size, const FLinearColor& Color, bool bWrap)
 {
-	return MakeTinted(nullptr, FText::FromString(Text), Size, Color, false, bWrap);
+	return MakeTinted(nullptr, FText::GetEmpty(), Size, Color, false, bWrap);
 }
 
-UWidget* USTMonitorWindow::MakeItemIcon(TSubclassOf<UFGItemDescriptor> Item, float Size)
+void USTMonitorWindow::SetItemIcon(UImage* Icon, TSubclassOf<UFGItemDescriptor> Item)
 {
-	USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	Box->SetWidthOverride(Size);
-	Box->SetHeightOverride(Size);
-	if (UTexture2D* Texture = Item ? UFGItemDescriptor::GetSmallIcon(Item) : nullptr)
+	SetIcon(Icon, Item.Get());
+	if (Icon && Item)
 	{
-		UImage* Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		Icon->SetBrushFromTexture(Texture);
 		Icon->SetToolTipText(UFGItemDescriptor::GetItemName(Item));
-		Box->AddChild(Icon);
+		Icon->SetVisibility(ESlateVisibility::Visible);
 	}
-	return Box;
 }
 
-void USTMonitorWindow::AddHeader(const TArray<TPair<FText, float>>& Columns)
+UWidget* USTMonitorWindow::AddHeader(const TArray<TPair<FText, float>>& Columns)
 {
 	UHorizontalBox* Line = AddLine(FMargin(10.f, 0.f, 10.f, 4.f));
 	for (const TPair<FText, float>& Column : Columns)
 	{
 		AddCell(Line, MakeTinted(nullptr, FText::FromString(Column.Key.ToString().ToUpper()), 9, STStyle::Muted, true, false), Column.Value);
 	}
-}
-
-void USTMonitorWindow::AddDivider()
-{
-}
-
-void USTMonitorWindow::AddHeading(const FText& Text)
-{
-	MakeLabel(mContent, Text, FMargin(0.f, 12.f, 0.f, 6.f));
-}
-
-void USTMonitorWindow::AddDetails(const TArray<FString>& Lines, float Indent)
-{
-	if (Lines.Num() == 0)
-	{
-		return;
-	}
-	UTextBlock* Text = MakeTinted(mContent, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(Indent, 0.f, 8.f, 4.f));
-	SetLines(Text, Lines);
-}
-
-void USTMonitorWindow::AddNote(const FText& Text, const FLinearColor& Color)
-{
-	MakeTinted(mContent, Text, 11, Color, false, true, FMargin(0.f, 4.f));
-}
-
-UHorizontalBox* USTMonitorWindow::AddRowCard(uint8 Severity, const FString& Key, bool bHasDetails, const TArray<FString>& Extra)
-{
-	UBorder* Card = nullptr;
-	UVerticalBox* Inside = MakeCard(mContent, Severity >= 2 ? STStyle::Alert : STStyle::Header, FMargin(10.f, 6.f), FMargin(0.f, 2.f), &Card);
-	if (Severity > 0)
-	{
-		Card->SetBrush(STStyle::Outlined(Severity >= 2 ? STStyle::Alert : STStyle::Header, Severity >= 2 ? STStyle::OrangeDeep : STStyle::Line, 1.f, 4.f));
-	}
-	UHorizontalBox* Line = MakeHBox(Inside);
-	const bool bOpen = mExpanded.Contains(Key);
-	if (bHasDetails || Extra.Num() > 0)
-	{
-		// The details stay closed until asked for: a toggle at the row's end.
-		UHorizontalBox* Tail = MakeHBox(nullptr);
-		USTSegment* Toggle = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
-		Toggle->SetText(bOpen ? LOCTEXT("Less", "Less") : LOCTEXT("More", "More"));
-		Toggle->SetFont(GetFont(10, true));
-		Toggle->SetSelected(bOpen);
-		Toggle->OnClick = [this, Key, bHasDetails]()
-		{
-			if (mExpanded.Remove(Key) == 0)
-			{
-				mExpanded.Add(Key);
-				USTRemoteCallObject* RCO = bHasDetails ? USTRemoteCallObject::GetLocal(this) : nullptr;
-				if (RCO)
-				{
-					RCO->Server_RequestMonitorDetails(Key, RCO->GetMonitorDetailsHash(Key));
-				}
-			}
-			mShown.Reset();
-			RefreshSoon();
-		};
-		Tail->AddChildToHorizontalBox(Toggle);
-		if (bOpen)
-		{
-			TArray<FString> Lines;
-			if (bHasDetails)
-			{
-				const USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
-				const TArray<FString>* Details = RCO ? RCO->GetMonitorDetails(Key) : nullptr;
-				Lines = Details ? *Details : TArray<FString>({TEXT("Asking the server...")});
-			}
-			for (const FString& Each : Extra)
-			{
-				Lines.AddUnique(Each);
-			}
-			UTextBlock* Text = MakeTinted(Inside, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
-			SetLines(Text, Lines);
-		}
-		// Added last by the caller's cells; kept here to place after them.
-		mPendingToggle = Tail;
-	}
-	else
-	{
-		mPendingToggle = nullptr;
-	}
 	return Line;
 }
 
-void USTMonitorWindow::AddRow(const FSTMonitorRow& Row, bool bIcon, const TArray<float>& Widths, float TitleWidth, float VerdictWidth)
+UTextBlock* USTMonitorWindow::AddHeading(const FText& Text)
 {
-	TArray<FString> Extra;
-	if (!Row.Advice.IsEmpty())
-	{
-		Extra.Add(TEXT("What to do: ") + Row.Advice);
-	}
-	UHorizontalBox* Line = AddRowCard(Row.Severity, USTRemoteCallObject::MonitorKey(TEXT('s'), Row.Title), Row.bHasDetails, Extra);
-	if (bIcon)
-	{
-		AddCell(Line, MakeItemIcon(Row.Item, MonitorIconSize), MonitorIconSize);
-	}
-	AddCell(Line, MakeTinted(nullptr, FText::FromString(Row.Title), 12, STStyle::Text, true, true), TitleWidth);
-	AddCell(Line, MakeCell(Row.Verdict, 11, Row.Severity > 0 ? STStyle::SeverityColor(Row.Severity) : STStyle::Muted), VerdictWidth);
-	for (int32 Index = 0; Index < Widths.Num(); ++Index)
-	{
-		AddCell(Line, MakeCell(Row.Columns.IsValidIndex(Index) ? Row.Columns[Index] : FString(), 11, STStyle::Text), Widths[Index]);
-	}
-	FinishRow(Line);
+	return MakeLabel(mContent, Text, FMargin(0.f, 12.f, 0.f, 6.f));
 }
 
-void USTMonitorWindow::FinishRow(UHorizontalBox* Line)
+UTextBlock* USTMonitorWindow::AddNote(const FText& Text, const FLinearColor& Color)
 {
-	AddCell(Line, mPendingToggle ? static_cast<UWidget*>(mPendingToggle) : WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass()), 64.f);
-	mPendingToggle = nullptr;
+	return MakeTinted(mContent, Text, 11, Color, false, true, FMargin(0.f, 4.f));
+}
+
+void USTMonitorWindow::SetEmpty(int32 List, bool bEmpty, const FText& Text, const FLinearColor& Color)
+{
+	if (UTextBlock* Note = mParts.Empty[List])
+	{
+		Note->SetText(Text);
+		Tint(Note, Color);
+		Note->SetVisibility(bEmpty ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+//~ Rows
+
+USTMonitorWindow::FRow USTMonitorWindow::MakeRowFrame(UVerticalBox* List)
+{
+	FRow Row;
+	UVerticalBox* Inside = MakeCard(List, STStyle::Header, FMargin(10.f, 6.f), FMargin(0.f, 2.f), &Row.Card);
+	Row.Root = Row.Card;
+	Row.Line = MakeHBox(Inside);
+	Row.Details = MakeTinted(Inside, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
+	Row.Details->SetVisibility(ESlateVisibility::Collapsed);
+	return Row;
+}
+
+void USTMonitorWindow::AddToggle(FRow& Row)
+{
+	// At the row's end, as wide whether shown or not, so all rows' cells line up.
+	UHorizontalBox* Tail = MakeHBox(nullptr);
+	Row.Toggle = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
+	Row.Toggle->SetFont(GetFont(10, true));
+	Tail->AddChildToHorizontalBox(Row.Toggle);
+	AddCell(Row.Line, Tail, 64.f);
+}
+
+void USTMonitorWindow::SetRowFrame(FRow& Row, uint8 Severity, const FString& Key, bool bHasDetails, const TArray<FString>& Extra)
+{
+	Row.Card->SetBrush(Severity > 0 ? STStyle::Outlined(Severity >= 2 ? STStyle::Alert : STStyle::Header, Severity >= 2 ? STStyle::OrangeDeep : STStyle::Line, 1.f, 4.f)
+		: STStyle::Rounded(STStyle::Header));
+	const bool bToggle = Row.Toggle && (bHasDetails || Extra.Num() > 0);
+	const bool bOpen = bToggle && mExpanded.Contains(Key);
+	if (Row.Toggle)
+	{
+		Row.Toggle->SetVisibility(bToggle ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		Row.Toggle->SetText(bOpen ? LOCTEXT("Less", "Less") : LOCTEXT("More", "More"));
+		Row.Toggle->SetSelected(bOpen);
+		// Set again only for another row: a click runs this refresh from inside the toggle's handler.
+		if (Row.Key != Key || Row.bHasDetails != bHasDetails || !Row.Toggle->OnClick)
+		{
+			Row.Key = Key;
+			Row.bHasDetails = bHasDetails;
+			Row.Toggle->OnClick = [this, Key, bHasDetails]()
+			{
+				if (mExpanded.Remove(Key) == 0)
+				{
+					mExpanded.Add(Key);
+					USTRemoteCallObject* RCO = bHasDetails ? USTRemoteCallObject::GetLocal(this) : nullptr;
+					if (RCO)
+					{
+						RCO->Server_RequestMonitorDetails(Key, RCO->GetMonitorDetailsHash(Key));
+					}
+				}
+				mShown.Reset();
+				RefreshSoon();
+			};
+		}
+	}
+	TArray<FString> Lines;
+	if (bOpen)
+	{
+		if (bHasDetails)
+		{
+			const USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
+			const TArray<FString>* Details = RCO ? RCO->GetMonitorDetails(Key) : nullptr;
+			Lines = Details ? *Details : TArray<FString>({TEXT("Asking the server...")});
+		}
+		for (const FString& Each : Extra)
+		{
+			Lines.AddUnique(Each);
+		}
+	}
+	SetLines(Row.Details, Lines);
+}
+
+USTMonitorWindow::FRow USTMonitorWindow::MakeIconRow(UVerticalBox* List, float VerdictWidth, TArrayView<const float> Widths)
+{
+	FRow Row = MakeRowFrame(List);
+	Row.Icon = MakeIcon(nullptr, MonitorIconSize);
+	AddCell(Row.Line, Row.Icon->GetParent(), MonitorIconSize);
+	UVerticalBox* Name = MakeVBox(nullptr);
+	Row.Title = MakeTinted(Name, FText::GetEmpty(), 12, STStyle::Text, true, true);
+	Row.Sub = MakeTinted(Name, FText::GetEmpty(), 10, STStyle::Muted, false, true);
+	AddCell(Row.Line, Name, 0.f);
+	Row.Cells.Add(MakeCell(11, STStyle::Muted));
+	AddCell(Row.Line, Row.Cells.Last(), VerdictWidth);
+	for (const float Width : Widths)
+	{
+		Row.Cells.Add(MakeCell(11, STStyle::Text));
+		AddCell(Row.Line, Row.Cells.Last(), Width);
+	}
+	AddToggle(Row);
+	return Row;
+}
+
+void USTMonitorWindow::FillIconRow(FRow& Row, const FSTMonitorRow& Data, TCHAR Kind, bool bAdviceUnder)
+{
+	TArray<FString> Extra;
+	if (!Data.Advice.IsEmpty())
+	{
+		Extra.Add(TEXT("What to do: ") + Data.Advice);
+	}
+	SetRowFrame(Row, Data.Severity, USTRemoteCallObject::MonitorKey(Kind, Data.Title), Data.bHasDetails, Extra);
+	SetItemIcon(Row.Icon, Data.Item);
+	Row.Title->SetText(FText::FromString(Data.Title));
+	const bool bSub = bAdviceUnder && !Data.Advice.IsEmpty();
+	Row.Sub->SetText(FText::FromString(bSub ? Data.Advice : FString()));
+	Row.Sub->SetVisibility(bSub ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	Row.Cells[0]->SetText(FText::FromString(Data.Verdict));
+	Tint(Row.Cells[0], Data.Severity > 0 ? STStyle::SeverityColor(Data.Severity) : STStyle::Muted);
+	for (int32 Index = 1; Index < Row.Cells.Num(); ++Index)
+	{
+		Row.Cells[Index]->SetText(FText::FromString(Data.Columns.IsValidIndex(Index - 1) ? Data.Columns[Index - 1] : FString()));
+	}
+}
+
+USTMonitorWindow::FRow USTMonitorWindow::MakeConsumerRow(UVerticalBox* List)
+{
+	FRow Row = MakeRowFrame(List);
+	UVerticalBox* Name = MakeVBox(nullptr);
+	Row.Title = MakeTinted(Name, FText::GetEmpty(), 12, STStyle::Text, true, true);
+	Row.Sub = MakeTinted(Name, FText::GetEmpty(), 10, STStyle::Muted, false, true);
+	AddCell(Row.Line, Name, 0.f);
+	// The pattern: one icon per car.
+	Row.Pattern = MakeHBox(nullptr);
+	AddCell(Row.Line, Row.Pattern, 150.f);
+	// Trains against its share: a pip per train, filled for those on the service, hollow for the share it lacks.
+	UVerticalBox* Trains = MakeVBox(nullptr);
+	Row.Pips = MakeHBox(Trains);
+	Row.PipText = MakeTinted(Trains, FText::GetEmpty(), 9, STStyle::Muted, false, false, FMargin(0.f, 3.f, 0.f, 0.f));
+	AddCell(Row.Line, Trains, 150.f);
+	for (const float Width : ConsumerWidths)
+	{
+		Row.Cells.Add(MakeCell(11, STStyle::Text));
+		AddCell(Row.Line, Row.Cells.Last(), Width);
+	}
+	AddToggle(Row);
+	return Row;
+}
+
+void USTMonitorWindow::FillConsumerRow(FRow& Row, const FSTMonitorRow& Data)
+{
+	SetRowFrame(Row, Data.Severity, USTRemoteCallObject::MonitorKey(TEXT('c'), Data.Title), Data.bHasDetails, TArray<FString>());
+	Row.Title->SetText(FText::FromString(Data.Title));
+	Row.Sub->SetText(FText::FromString(Data.Verdict));
+	Tint(Row.Sub, Data.Severity > 0 ? STStyle::SeverityColor(Data.Severity) : STStyle::Muted);
+	while (Row.PatternIcons.Num() > Data.Pattern.Num())
+	{
+		Row.PatternIcons.Pop()->GetParent()->RemoveFromParent();
+	}
+	while (Row.PatternIcons.Num() < Data.Pattern.Num())
+	{
+		Row.PatternIcons.Add(MakeIcon(Row.Pattern, 24.f, FMargin(0.f, 0.f, 3.f, 0.f)));
+	}
+	for (int32 Index = 0; Index < Data.Pattern.Num(); ++Index)
+	{
+		SetItemIcon(Row.PatternIcons[Index], Data.Pattern[Index]);
+	}
+	const int32 Pips = FMath::Min(FMath::Max(Data.Trains, Data.Target), 10);
+	while (Row.PipBoxes.Num() > Pips)
+	{
+		Row.PipBoxes.Pop()->RemoveFromParent();
+	}
+	while (Row.PipBoxes.Num() < Pips)
+	{
+		UBorder* Pip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		USizeBox* PipSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		PipSize->SetWidthOverride(13.f);
+		PipSize->SetHeightOverride(8.f);
+		Pip->SetContent(PipSize);
+		Row.Pips->AddChildToHorizontalBox(Pip)->SetPadding(FMargin(0.f, 0.f, 3.f, 0.f));
+		Row.PipBoxes.Add(Pip);
+	}
+	for (int32 Index = 0; Index < Pips; ++Index)
+	{
+		const bool bHas = Index < Data.Trains;
+		const bool bDepot = bHas && Index >= Data.Trains - Data.AtDepot;
+		Row.PipBoxes[Index]->SetBrush(bHas ? STStyle::Rounded(bDepot ? STStyle::Muted : STStyle::Orange, 3.f) : STStyle::Outlined(FLinearColor::Transparent, STStyle::Muted, 1.f, 3.f));
+	}
+	Row.PipText->SetText(FText::FromString(Data.AtDepot > 0 ? FString::Printf(TEXT("%d of %d · %d at depot"), Data.Trains, Data.Target, Data.AtDepot)
+		: FString::Printf(TEXT("%d of %d"), Data.Trains, Data.Target)));
+	for (int32 Index = 0; Index < Row.Cells.Num(); ++Index)
+	{
+		const int32 Column = ConsumerColumns[Index];
+		Row.Cells[Index]->SetText(FText::FromString(Data.Columns.IsValidIndex(Column) ? Data.Columns[Column] : FString()));
+	}
+}
+
+USTMonitorWindow::FRow USTMonitorWindow::MakeTrainRow(UVerticalBox* List)
+{
+	FRow Row = MakeRowFrame(List);
+	Row.Title = MakeTinted(nullptr, FText::GetEmpty(), 12, STStyle::Text, true, true);
+	AddCell(Row.Line, Row.Title, 0.f);
+	Row.Cells.Add(MakeCell(11, STStyle::Good));
+	AddCell(Row.Line, Row.Cells.Last(), 150.f);
+	Row.Cells.Add(MakeCell(11, STStyle::Text, true));
+	AddCell(Row.Line, Row.Cells.Last(), 260.f);
+	AddToggle(Row);
+	return Row;
+}
+
+void USTMonitorWindow::FillTrainRow(FRow& Row, const FSTMonitorRow& Data)
+{
+	SetRowFrame(Row, Data.Severity, USTRemoteCallObject::MonitorKey(TEXT('t'), Data.Title), Data.bHasDetails, TArray<FString>());
+	Row.Title->SetText(FText::FromString(Data.Title));
+	Row.Cells[0]->SetText(FText::FromString(Data.Verdict));
+	Tint(Row.Cells[0], Data.Severity > 0 ? STStyle::SeverityColor(Data.Severity) : STStyle::Good);
+	Row.Cells[1]->SetText(FText::FromString(Data.Columns.Num() > 0 ? Data.Columns[0] : FString()));
+}
+
+USTMonitorWindow::FRow USTMonitorWindow::MakeLookRow(UVerticalBox* List)
+{
+	FRow Row = MakeRowFrame(List);
+	Row.Title = MakeTinted(nullptr, FText::GetEmpty(), 12, STStyle::Text, true, true);
+	AddCell(Row.Line, Row.Title, 300.f);
+	Row.Cells.Add(MakeCell(11, STStyle::Muted));
+	AddCell(Row.Line, Row.Cells.Last(), 120.f);
+	Row.Cells.Add(MakeCell(10, STStyle::Muted, true));
+	AddCell(Row.Line, Row.Cells.Last(), 0.f);
+	return Row;
+}
+
+void USTMonitorWindow::FillLookRow(FRow& Row, const FSTMonitorRow& Data)
+{
+	SetRowFrame(Row, Data.Severity, TEXT("look:") + Data.Title, false, TArray<FString>());
+	Row.Title->SetText(FText::FromString(Data.Title));
+	Row.Cells[0]->SetText(FText::FromString(Data.Verdict));
+	Tint(Row.Cells[0], STStyle::SeverityColor(Data.Severity));
+	Row.Cells[1]->SetText(FText::FromString(!Data.Advice.IsEmpty() ? Data.Advice : (Data.Details.Num() > 0 ? Data.Details[0] : FString())));
+}
+
+void USTMonitorWindow::FillItemRows(int32 List, const TArray<const FSTMonitorRow*>& Rows, bool bCells)
+{
+	UVerticalBox* Box = mParts.Lists[List];
+	SyncRows<FRow>(mParts.Rows[List], Rows.Num(), [this, Box, bCells]()
+	{
+		return MakeIconRow(Box, 110.f, bCells ? MakeArrayView(ItemWidths) : MakeArrayView(OverviewItemWidths));
+	});
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		FillIconRow(mParts.Rows[List][Index], *Rows[Index], TEXT('n'), !bCells);
+	}
 }
 
 //~ Tabs
 
 TArray<USTMonitorWindow::FSortChoice> USTMonitorWindow::SortChoices(ETab Tab) const
+
 {
 	switch (Tab)
 	{
@@ -523,16 +748,14 @@ TArray<USTMonitorWindow::FSortChoice> USTMonitorWindow::SortChoices(ETab Tab) co
 void USTMonitorWindow::AddSortBar(ETab Tab)
 {
 	const TArray<FSortChoice> Choices = SortChoices(Tab);
-	int32& Chosen = sSort[static_cast<int32>(Tab)];
-	Chosen = Choices.IsValidIndex(Chosen) ? Chosen : 0;
 	UHorizontalBox* Bar = MakeHBox(mContent, FMargin(0.f, 0.f, 0.f, 8.f));
+	mParts.SortBar = Bar;
 	SetVAlignCenter(MakeTinted(Bar, LOCTEXT("SortBy", "SORT"), 9, STStyle::Muted, true, false, FMargin(0.f, 0.f, 10.f, 0.f)));
 	for (int32 Index = 0; Index < Choices.Num(); ++Index)
 	{
 		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
 		Segment->SetText(Choices[Index].Label);
 		Segment->SetFont(GetFont(10, true));
-		Segment->SetSelected(Index == Chosen);
 		Segment->OnClick = [this, Tab, Index]()
 		{
 			sSort[static_cast<int32>(Tab)] = Index;
@@ -542,6 +765,17 @@ void USTMonitorWindow::AddSortBar(ETab Tab)
 		};
 		Bar->AddChildToHorizontalBox(Segment);
 		SetSlotPadding(Segment, FMargin(0.f, 0.f, 4.f, 0.f));
+		mParts.SortSegments.Add(Segment);
+	}
+}
+
+void USTMonitorWindow::SelectSort(ETab Tab)
+{
+	int32& Chosen = sSort[static_cast<int32>(Tab)];
+	Chosen = SortChoices(Tab).IsValidIndex(Chosen) ? Chosen : 0;
+	for (int32 Index = 0; Index < mParts.SortSegments.Num(); ++Index)
+	{
+		mParts.SortSegments[Index]->SetSelected(Index == Chosen);
 	}
 }
 
@@ -594,222 +828,120 @@ TArray<const FSTMonitorRow*> USTMonitorWindow::Sorted(ETab Tab, const TArray<FST
 	return Order;
 }
 
-void USTMonitorWindow::AddItemRow(const FSTMonitorRow& Row, bool bCells)
-{
-	TArray<FString> Extra;
-	if (!Row.Advice.IsEmpty())
-	{
-		Extra.Add(TEXT("What to do: ") + Row.Advice);
-	}
-	UHorizontalBox* Line = AddRowCard(Row.Severity, USTRemoteCallObject::MonitorKey(TEXT('n'), Row.Title), Row.bHasDetails, Extra);
-	AddCell(Line, MakeItemIcon(Row.Item, MonitorIconSize), MonitorIconSize);
-	UVerticalBox* Name = MakeVBox(nullptr);
-	MakeTinted(Name, FText::FromString(Row.Title), 12, STStyle::Text, true, true);
-	if (!bCells && !Row.Advice.IsEmpty())
-	{
-		MakeTinted(Name, FText::FromString(Row.Advice), 10, STStyle::Muted, false, true);
-	}
-	AddCell(Line, Name, 0.f);
-	AddCell(Line, MakeCell(Row.Verdict, 11, Row.Severity > 0 ? STStyle::SeverityColor(Row.Severity) : STStyle::Muted), 110.f);
-	const TArray<float> Widths = bCells ? TArray<float>({100.f, 100.f, 80.f, 100.f, 70.f}) : TArray<float>({100.f, 100.f});
-	for (int32 Index = 0; Index < Widths.Num(); ++Index)
-	{
-		AddCell(Line, MakeCell(Row.Columns.IsValidIndex(Index) ? Row.Columns[Index] : FString(), 11, STStyle::Text), Widths[Index]);
-	}
-	FinishRow(Line);
-}
-
-void USTMonitorWindow::ShowOverview(const FSTMonitorView& View)
+void USTMonitorWindow::FillOverview(const FSTMonitorView& View)
 {
 	// Health cards: the network in a few numbers.
-	if (View.Health.Num() > 0)
+	SyncRows<FTileCard>(mParts.HealthCards, View.Health.Num(), [this]() { return MakeTileCard(mParts.Health, 20, true); });
+	for (int32 Index = 0; Index < View.Health.Num(); ++Index)
 	{
-		UHorizontalBox* Cards = MakeHBox(mContent, FMargin(0.f, 0.f, 0.f, 4.f));
-		for (const FSTMonitorRow& Card : View.Health)
-		{
-			UBorder* Box = nullptr;
-			UVerticalBox* Inside = MakeCard(Cards, Card.Severity > 0 ? STStyle::Alert : STStyle::Header, FMargin(12.f, 8.f), FMargin(0.f), &Box);
-			if (Card.Severity > 0)
-			{
-				Box->SetBrush(STStyle::Outlined(STStyle::Alert, Card.Severity >= 2 ? STStyle::OrangeDeep : STStyle::Line, 1.f, 4.f));
-			}
-			SetFill(Box);
-			SetSlotPadding(Box, FMargin(Cards->GetChildrenCount() > 1 ? 6.f : 0.f, 0.f, 0.f, 0.f));
-			MakeTinted(Inside, FText::FromString(Card.Verdict), 20, Card.Severity > 0 ? STStyle::SeverityColor(Card.Severity) : STStyle::Text, true, false);
-			MakeTinted(Inside, FText::FromString(Card.Title), 10, STStyle::Text, false, true);
-			MakeTinted(Inside, FText::FromString(Card.Advice), 9, STStyle::Muted, false, true, FMargin(0.f, 2.f, 0.f, 0.f));
-		}
+		const FSTMonitorRow& Health = View.Health[Index];
+		const FTileCard& Card = mParts.HealthCards[Index];
+		Card.Box->SetBrush(Health.Severity > 0 ? STStyle::Outlined(STStyle::Alert, Health.Severity >= 2 ? STStyle::OrangeDeep : STStyle::Line, 1.f, 4.f)
+			: STStyle::Rounded(STStyle::Header));
+		Card.Verdict->SetText(FText::FromString(Health.Verdict));
+		Tint(Card.Verdict, Health.Severity > 0 ? STStyle::SeverityColor(Health.Severity) : STStyle::Text);
+		Card.Title->SetText(FText::FromString(Health.Title));
+		Card.Advice->SetText(FText::FromString(Health.Advice));
 	}
+	mParts.Health->SetVisibility(View.Health.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
 	// The biggest bottlenecks: the Network tab's first items that are short.
-	AddHeading(LOCTEXT("Bottlenecks", "Biggest bottlenecks"));
-	int32 Shown = 0;
+	TArray<const FSTMonitorRow*> Bottlenecks;
 	for (const FSTMonitorRow& Row : View.Items)
 	{
-		if (Row.Severity >= 1 && Shown < 5)
+		if (Row.Severity >= 1 && Bottlenecks.Num() < 5)
 		{
-			++Shown;
-			AddItemRow(Row, false);
+			Bottlenecks.Add(&Row);
 		}
 	}
-	if (Shown == 0)
-	{
-		AddNote(View.Items.Num() > 0 ? LOCTEXT("NoBottlenecks", "Every item consumers use is made enough on the rail network.")
-			: LOCTEXT("NoItemsYet", "No items on the rail network yet."), STStyle::Good);
-	}
+	FillItemRows(0, Bottlenecks, false);
+	SetEmpty(0, Bottlenecks.Num() == 0, View.Items.Num() > 0 ? LOCTEXT("NoBottlenecks", "Every item consumers use is made enough on the rail network.")
+		: LOCTEXT("NoItemsYet", "No items on the rail network yet."), STStyle::Good);
 
 	// What needs a look: unserved consumers and trains without a service.
-	AddHeading(LOCTEXT("NeedsALook", "What needs a look"));
-	Shown = 0;
+	TArray<const FSTMonitorRow*> Look;
 	for (const TArray<FSTMonitorRow>* Rows : {&View.Consumers, &View.Trains})
 	{
 		for (const FSTMonitorRow& Row : *Rows)
 		{
-			if (Row.Severity < 1 || Shown >= 12)
+			if (Row.Severity >= 1 && Look.Num() < 12)
 			{
-				continue;
+				Look.Add(&Row);
 			}
-			++Shown;
-			UHorizontalBox* Line = AddRowCard(Row.Severity, TEXT("look:") + Row.Title, false);
-			AddCell(Line, MakeTinted(nullptr, FText::FromString(Row.Title), 12, STStyle::Text, true, true), 300.f);
-			AddCell(Line, MakeCell(Row.Verdict, 11, STStyle::SeverityColor(Row.Severity)), 120.f);
-			AddCell(Line, MakeCell(!Row.Advice.IsEmpty() ? Row.Advice : (Row.Details.Num() > 0 ? Row.Details[0] : FString()), 10, STStyle::Muted, true), 0.f);
 		}
 	}
-	if (Shown == 0)
+	UVerticalBox* LookBox = mParts.Lists[1];
+	SyncRows<FRow>(mParts.Rows[1], Look.Num(), [this, LookBox]() { return MakeLookRow(LookBox); });
+	for (int32 Index = 0; Index < Look.Num(); ++Index)
 	{
-		AddNote(View.Consumers.Num() > 0 ? LOCTEXT("AllServed", "Every consumer has trains on its service.")
-			: LOCTEXT("NoConsumersYet", "No consumers yet. Give a station's unloading platforms the Demand role in their menus, or use /st migrate."), STStyle::Good);
+		FillLookRow(mParts.Rows[1][Index], *Look[Index]);
 	}
+	SetEmpty(1, Look.Num() == 0, View.Consumers.Num() > 0 ? LOCTEXT("AllServed", "Every consumer has trains on its service.")
+		: LOCTEXT("NoConsumersYet", "No consumers yet. Give a station's unloading platforms the Demand role in their menus, or use /st migrate."), STStyle::Good);
 
 	// Output nothing uses: room for a new factory.
-	Shown = 0;
+	TArray<const FSTMonitorRow*> Unused;
 	for (const FSTMonitorRow& Row : View.Items)
 	{
-		if (Row.Severity == 0 && (Row.Verdict == TEXT("Unused output") || Row.Verdict == TEXT("Surplus")) && Shown < 3)
+		if (Row.Severity == 0 && (Row.Verdict == TEXT("Unused output") || Row.Verdict == TEXT("Surplus")) && Unused.Num() < 3)
 		{
-			if (Shown == 0)
-			{
-				AddHeading(LOCTEXT("Unused", "Unused output"));
-			}
-			++Shown;
-			AddItemRow(Row, false);
+			Unused.Add(&Row);
 		}
 	}
-	AddNote(LOCTEXT("SeeNetwork", "The Network tab lists every item made and used on the rail network."), STStyle::Muted);
+	FillItemRows(2, Unused, false);
+	mParts.Headings[2]->SetVisibility(Unused.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	SetEmpty(2, false, FText::GetEmpty(), STStyle::Muted);
 }
 
-void USTMonitorWindow::ShowNetwork(const FSTMonitorView& View)
+void USTMonitorWindow::FillNetwork(const FSTMonitorView& View)
 {
-	if (View.Items.Num() == 0)
+	const bool bAny = View.Items.Num() > 0;
+	SetEmpty(0, !bAny, LOCTEXT("NoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
+	for (UWidget* Part : {static_cast<UWidget*>(mParts.Intro), mParts.SortBar, mParts.Header})
 	{
-		AddNote(LOCTEXT("NoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
-		return;
+		Part->SetVisibility(bAny ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	AddNote(LOCTEXT("NetworkHow", "Every item train stations supply or demand. Made: what Supply stations' factories make. Used: what Demand stations' machines use at their run level. Only what travels by train counts."), STStyle::Muted);
-	AddSortBar(ETab::Network);
-	AddHeader({{FText::GetEmpty(), MonitorIconSize}, {LOCTEXT("ColItem", "Item"), 0.f}, {LOCTEXT("ColStatus", "Status"), 110.f}, {LOCTEXT("ColMade", "Made"), 100.f},
-		{LOCTEXT("ColUsed", "Used"), 100.f}, {LOCTEXT("ColUsedPerMade", "Used / made"), 80.f}, {LOCTEXT("ColBalance", "Balance"), 100.f},
-		{LOCTEXT("ColShort", "Short"), 70.f}, {FText::GetEmpty(), 64.f}});
-	for (const FSTMonitorRow* Row : Sorted(ETab::Network, View.Items))
-	{
-		AddItemRow(*Row, true);
-	}
+	SelectSort(ETab::Network);
+	FillItemRows(0, Sorted(ETab::Network, View.Items), true);
 }
 
-void USTMonitorWindow::ShowConsumers(const FSTMonitorView& View)
+void USTMonitorWindow::FillConsumers(const FSTMonitorView& View)
 {
-	if (View.Consumers.Num() > 0)
+	mParts.SortBar->SetVisibility(View.Consumers.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	SelectSort(ETab::Consumers);
+	const TArray<const FSTMonitorRow*> Rows = Sorted(ETab::Consumers, View.Consumers);
+	UVerticalBox* Box = mParts.Lists[0];
+	SyncRows<FRow>(mParts.Rows[0], Rows.Num(), [this, Box]() { return MakeConsumerRow(Box); });
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
 	{
-		AddSortBar(ETab::Consumers);
+		FillConsumerRow(mParts.Rows[0][Index], *Rows[Index]);
 	}
-	// Columns shown after the trains: rate, round trip, share, and (index 4) what its suppliers can give.
-	const TArray<int32> Shown = {0, 1, 2, 4};
-	const TArray<float> Widths = {100.f, 80.f, 60.f, 70.f};
-	AddHeader({{LOCTEXT("ColConsumer", "Consumer"), 0.f}, {LOCTEXT("ColPattern", "Pattern"), 150.f}, {LOCTEXT("ColTrains", "Trains"), 150.f},
-		{LOCTEXT("ColRate", "Car loads/min"), Widths[0]}, {LOCTEXT("ColRoundTrip", "Round trip"), Widths[1]}, {LOCTEXT("ColShare", "Share"), Widths[2]},
-		{LOCTEXT("ColCanGet", "Can get"), Widths[3]}, {FText::GetEmpty(), 64.f}});
-	for (const FSTMonitorRow* Each : Sorted(ETab::Consumers, View.Consumers))
-	{
-		const FSTMonitorRow& Row = *Each;
-		UHorizontalBox* Line = AddRowCard(Row.Severity, USTRemoteCallObject::MonitorKey(TEXT('c'), Row.Title), Row.bHasDetails);
-		UVerticalBox* Name = MakeVBox(nullptr);
-		MakeTinted(Name, FText::FromString(Row.Title), 12, STStyle::Text, true, true);
-		MakeTinted(Name, FText::FromString(Row.Verdict), 10, Row.Severity > 0 ? STStyle::SeverityColor(Row.Severity) : STStyle::Muted, false, true);
-		AddCell(Line, Name, 0.f);
-		// The pattern: one icon per car.
-		UHorizontalBox* Pattern = MakeHBox(nullptr);
-		for (const TSubclassOf<UFGItemDescriptor>& Item : Row.Pattern)
-		{
-			Pattern->AddChildToHorizontalBox(MakeItemIcon(Item, 24.f))->SetPadding(FMargin(0.f, 0.f, 3.f, 0.f));
-		}
-		AddCell(Line, Pattern, 150.f);
-		// Trains against its share: a pip per train, filled for those on the service, hollow for the share it lacks.
-		UVerticalBox* Trains = MakeVBox(nullptr);
-		UHorizontalBox* Pips = MakeHBox(Trains);
-		const int32 Count = FMath::Min(FMath::Max(Row.Trains, Row.Target), 10);
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			const bool bHas = Index < Row.Trains;
-			const bool bDepot = bHas && Index >= Row.Trains - Row.AtDepot;
-			UBorder* Pip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-			Pip->SetBrush(bHas ? STStyle::Rounded(bDepot ? STStyle::Muted : STStyle::Orange, 3.f) : STStyle::Outlined(FLinearColor::Transparent, STStyle::Muted, 1.f, 3.f));
-			USizeBox* PipSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			PipSize->SetWidthOverride(13.f);
-			PipSize->SetHeightOverride(8.f);
-			Pip->SetContent(PipSize);
-			Pips->AddChildToHorizontalBox(Pip)->SetPadding(FMargin(0.f, 0.f, 3.f, 0.f));
-		}
-		MakeTinted(Trains, FText::FromString(Row.AtDepot > 0 ? FString::Printf(TEXT("%d of %d · %d at depot"), Row.Trains, Row.Target, Row.AtDepot)
-			: FString::Printf(TEXT("%d of %d"), Row.Trains, Row.Target)), 9, STStyle::Muted, false, false, FMargin(0.f, 3.f, 0.f, 0.f));
-		AddCell(Line, Trains, 150.f);
-		for (int32 Index = 0; Index < Widths.Num(); ++Index)
-		{
-			AddCell(Line, MakeCell(Row.Columns.IsValidIndex(Shown[Index]) ? Row.Columns[Shown[Index]] : FString(), 11, STStyle::Text), Widths[Index]);
-		}
-		FinishRow(Line);
-	}
-	if (View.Consumers.Num() == 0)
-	{
-		AddNote(LOCTEXT("NoConsumers", "No consumers yet: give a station's unloading platforms the Demand role."), STStyle::Muted);
-	}
+	SetEmpty(0, Rows.Num() == 0, LOCTEXT("NoConsumers", "No consumers yet: give a station's unloading platforms the Demand role."), STStyle::Muted);
 }
 
-void USTMonitorWindow::ShowSuppliers(const FSTMonitorView& View)
+void USTMonitorWindow::FillSuppliers(const FSTMonitorView& View)
 {
-	if (View.Suppliers.Num() > 0)
+	mParts.SortBar->SetVisibility(View.Suppliers.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	SelectSort(ETab::Suppliers);
+	const TArray<const FSTMonitorRow*> Rows = Sorted(ETab::Suppliers, View.Suppliers);
+	UVerticalBox* Box = mParts.Lists[0];
+	SyncRows<FRow>(mParts.Rows[0], Rows.Num(), [this, Box]() { return MakeIconRow(Box, 120.f, MakeArrayView(SupplierWidths)); });
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
 	{
-		AddSortBar(ETab::Suppliers);
+		FillIconRow(mParts.Rows[0][Index], *Rows[Index], TEXT('s'), false);
 	}
-	const TArray<float> Widths = {180.f, 100.f, 100.f, 90.f};
-	AddHeader({{FText::GetEmpty(), MonitorIconSize}, {LOCTEXT("ColSupplier", "Supplier"), 0.f}, {LOCTEXT("ColStatus", "Status"), 120.f},
-		{LOCTEXT("ColItem", "Item"), Widths[0]}, {LOCTEXT("ColMakes", "Makes"), Widths[1]}, {LOCTEXT("ColTaken", "Taken"), Widths[2]},
-		{LOCTEXT("ColTakenPerMade", "Taken / made"), Widths[3]}, {FText::GetEmpty(), 64.f}});
-	for (const FSTMonitorRow* Row : Sorted(ETab::Suppliers, View.Suppliers))
-	{
-		AddRow(*Row, true, Widths, 0.f, 120.f);
-	}
-	if (View.Suppliers.Num() == 0)
-	{
-		AddNote(LOCTEXT("NoSuppliers", "No suppliers yet: give a station's loading platforms the Supply role."), STStyle::Muted);
-	}
+	SetEmpty(0, Rows.Num() == 0, LOCTEXT("NoSuppliers", "No suppliers yet: give a station's loading platforms the Supply role."), STStyle::Muted);
 }
 
-void USTMonitorWindow::ShowTrains(const FSTMonitorView& View)
+void USTMonitorWindow::FillTrains(const FSTMonitorView& View)
 {
-	AddHeader({{LOCTEXT("ColTrain", "Train"), 0.f}, {LOCTEXT("ColState", "State"), 150.f}, {LOCTEXT("ColService", "Its service"), 260.f}, {FText::GetEmpty(), 64.f}});
-	for (const FSTMonitorRow& Row : View.Trains)
+	UVerticalBox* Box = mParts.Lists[0];
+	SyncRows<FRow>(mParts.Rows[0], View.Trains.Num(), [this, Box]() { return MakeTrainRow(Box); });
+	for (int32 Index = 0; Index < View.Trains.Num(); ++Index)
 	{
-		UHorizontalBox* Line = AddRowCard(Row.Severity, USTRemoteCallObject::MonitorKey(TEXT('t'), Row.Title), Row.bHasDetails);
-		AddCell(Line, MakeTinted(nullptr, FText::FromString(Row.Title), 12, STStyle::Text, true, true), 0.f);
-		AddCell(Line, MakeCell(Row.Verdict, 11, Row.Severity > 0 ? STStyle::SeverityColor(Row.Severity) : STStyle::Good), 150.f);
-		AddCell(Line, MakeCell(Row.Columns.Num() > 0 ? Row.Columns[0] : FString(), 11, STStyle::Text, true), 260.f);
-		FinishRow(Line);
+		FillTrainRow(mParts.Rows[0][Index], View.Trains[Index]);
 	}
-	if (View.Trains.Num() == 0)
-	{
-		AddNote(LOCTEXT("NoTrains", "No managed trains. Switch Managed on in a locomotive menu."), STStyle::Muted);
-	}
+	SetEmpty(0, View.Trains.Num() == 0, LOCTEXT("NoTrains", "No managed trains. Switch Managed on in a locomotive menu."), STStyle::Muted);
 }
 
 #undef LOCTEXT_NAMESPACE

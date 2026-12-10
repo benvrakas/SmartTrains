@@ -32,18 +32,26 @@ notes are in the git history of this file.
 
 ## Services
 
-`CheckServices` runs every 5 s (server):
+`CheckServices` runs every 5 s (server), once every station's factory has had its first scan:
 
-1. **One factory scan** (`StepRateScan`): the station with Supply or Demand platforms scanned longest ago (or whose
-   platform settings changed, `mRatesDirty`), at most once per `RateScanSeconds` (5 min) each, through
+1. **Factory scans** (`StepRateScan`, `ScanStation`): the stations with Supply or Demand platforms that are due, for
+   about `RateScanStepMs` (10 ms) and at least one. Due: never scanned or with changed platform settings
+   (`mRatesDirty`) first, then those scanned `RateScanSeconds` (5 min) ago, longest ago first. Each goes through
    `STSetup::ProposeStation` and `AnalyzeFactory`: `FFactory::InputRates` (what the factory uses at its most, this
    station's share) and `Product` / `Rate` (what it makes at its most). Fluids come in m³ and are kept in litres
    like inventories (`FStationRates`). A `FACTORY` line logs each scan.
+   - **First scan** (`StepFirstScan`): after a load a timer runs these steps every 50 ms (once a frame at most) until
+     every station has had its scan (`FACTORY first scan done`), and `CheckServices` plans nothing until then
+     (`bRatesReady`); trains keep their saved jobs meanwhile. Before 0.87.0 the first plan came 5 s after the load
+     with one station scanned and the scans went one per check: on the IB save (161 stations, 1.6 s of scans in all)
+     the last rate came 13 minutes in, and the first plan moved 55 trains, some off a service whose rates weren't
+     known yet (2026-12-10).
 2. **The model** (`BuildServiceModel`, at most every 30 s or when something changed), in steps:
    - **Supply and demand** (`BuildSupplyAndDemand`), platforms grouped by station:
      - A **supplier** (`FSTSupplier`) per station and Supply item: the scan's rate for its product, else what the
        machines behind its platforms make by their recipes (each machine once), in car loads per minute
-       (`GetCarCapacity`); unknown (-1) counts as enough.
+       (`GetCarCapacity`), as `Most`; unknown (-1) counts as enough. Flows take at most `Rate`, `Most` times the share
+       of its machines that can make the item now (`Running`, see Supply now).
      - A **demand** (`FSTDemand`) per station with Demand platforms: a slot (`FSTServiceSlot`) per Demand platform in
        platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
        recipes, shared over the station's slots taking it) and the slot's rate (their sum). The demand's rate is its
@@ -114,6 +122,30 @@ less. Two rules, both falling back to the plain rule (nearest first, full rate) 
 
 A factory where a ground-fed and a train-fed line share one Supply platform is one factory with a score in between:
 give train-fed lines their own Out station to have them come last.
+
+### Supply now
+
+A supplier's rate in the plan is what its factory makes at most (`FSTSupplier::Most`) times the share of its machines
+that can make the item now (`Running`), so the consumers of a factory that stands take from other suppliers
+(`UpdateSupplyNow`, at each service check):
+
+- **Its machines:** those behind its Supply platforms of the item (`FSTPlatformConfig::Machines`, from the scan),
+  each once. Without traced machines it counts as making its rate.
+- **Can make it now** (`StandOf`): it runs; or it stands only because the item is backed up in its output (it waits
+  for a train: the trains' doing, not the factory's); or, in a factory trains bring inputs to
+  (`FSTFactoryLinks::Inputs`), it stands for want of input (the plan works out what it gets, see Relays). Without
+  power, on standby, short of an input trains don't bring, or with another output backed up (a byproduct) it can't.
+- **Averaged** like a consumer's use, over `UseAverageMinutes` (5 min), from 100 % for a supplier first seen. The plan
+  counts it in steps of a quarter, moved once the average is `SupplyStepMargin` (0.15) past the step, so small swings
+  don't move trains; a stopped factory's share reaches half in about 3.5 minutes and none in about 12. A step change
+  logs `SUPPLY` and plans again. Menus show "makes at most 2.60 (25 % now)" (`STNames::Now`).
+- **A consumer's demand stays at its most:** what it uses is capped by what trains bring, so measuring it would keep a
+  starved consumer starved. Its use only parks spare trains (Depot signals).
+- A relay's run level (Relays) divides what services take by `Most`: a relay whose own machines stand gets that much
+  less input, not all of it.
+- On the IB save on 2026-12-10 No Man's Land Iron Ingot Out 1 stood while the plan still counted its 2,600/min. Grass
+  Fields Iron Plate In 1 kept its service there, its train stood at the empty supplier for 20 minutes, and the iron
+  plate line and the lines after it ran dry while Rocky Desert's ingot stations had 8,700/min to spare.
 
 ### Priority
 
@@ -552,6 +584,11 @@ the same priorities.
 0.85.0 calls loops services everywhere but in saved names, which keep "Loop" so saves load in either build:
 `FSTLoopKey`, `FSTTrainState::Loop`, `FSTJob::Loop`, `LoopConsumer`, `ESTJobKind::Loop` and `mLoopsVersion`.
 
+0.87.0 copies the station priorities of a save from before 0.81.0 once the world is up (`MigrateStationPriorities`,
+at the first factory scan step, or before a save that comes first). Until 0.86.0 it ran in `PostLoadGame`, where a
+platform doesn't lead to its station yet: on the IB save the 5 station priorities found no Demand platform and were
+lost (2026-12-10). A log warning says so when none is found.
+
 0.86.0 drops the push or pull setting (`FSTPlatformConfig::Distribution`): an older save's value is skipped on load, and
 an older build loading a 0.86.0 save reads every platform as Pull. A train key with `FSTLoopKey::Pushes` (a push
 service's) names no service any more, so such a train gets a new one at the next split. A merged service's key holds
@@ -815,6 +852,12 @@ The subsystem exists on the server only, so every menu (the host's too) talks to
   dropped, so a readout already on its way can't undo a click. The platform panel also keeps its own copy of the
   settings until a view includes its edit.
 - Refusals come back as `Client_Message` and show under the panel for 8 s.
+- **Lists keep their rows** (`USTPanel::SyncRows`): a list makes rows when it grows, removes them from its end when it
+  shrinks, and gives the rows it has their new values; a row's parts that come and go (a problem line, a detail) are
+  hidden, not removed. A wrapped text learns its width when it is first drawn, so a new one is laid out on one line
+  for a frame. Until 0.87.0 the lists were made again whenever a value changed, so the station menu jumped every
+  second (its due trains' "in 3 s") and the monitor whenever a train's state changed. The monitor makes a tab's frame
+  (notes, headings, sort bar, column headings, lists) when the tab is first shown (`BuildTab`) and fills it in place.
 - The engine refuses any network message over 64 KiB, which only matters with a remote server: a listen server's
   host calls its own `Client_*` functions directly.
   - Migration answers go in parts (`SendMigration`): `Client_MigrationStart` carries the view without its rows and
@@ -986,6 +1029,12 @@ its name in the tooltip). Panels fade and rise in over 0.22 s (`USTPanel::Native
 for them (`FSTCarView`, `FSTStopView`, `FSTPlatformChip`, `FSTSourceView`, and the pattern and train counts of
 `FSTMonitorRow`); the text lines are left for `/st status` and the log.
 
+The locomotive menu (and the ride HUD) shows a tile per vehicle in train order (`FSTCarView`, since 0.87.0): a
+locomotive, or a car numbered from the front as the log names it ("Car 2"), with the item it carries on its service
+(else what it holds), how full it is, and its stops by their numbers in the service list ("Loads at 1 · unloads at 3").
+A car its service doesn't use reads "Not used". Before, only cars with an item showed, so the tiles didn't line up
+with the train.
+
 ### Ride HUD
 
 `USTRideHud` (a `USTTrainDisplay`, like the locomotive panel): a core ticker every 0.5 s (`USTRideHud::Install`, from
@@ -1001,8 +1050,8 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
 - **Use** (`UpdateUse`, every service check): the share of a consumer's traced machines (its Demand platforms'
   `Machines`) that want input: not on standby, powered (manufacturers), output not backed up (no full output stack).
   Averaged with a 300 s time constant, kept across service models (`mUse`). Without traced machines it counts as 1.
-- **Wanted** = its trains times its use, rounded up, at least one. Use is averaged over **Spare trains: average a
-  factory's use over** (`UseAverageMinutes`, 5).
+- **Wanted** = its trains times its use, rounded up, at least one. Use is averaged over **Average a factory's use and
+  output over** (`UseAverageMinutes`, 5), as a supplier's share now is (Supply now).
 - **Spare trains park full** (`ParkIfSpare`, after its loads, before its first delivery): with more trains running
   than Wanted, a full train (`IsServiceFull`: every loaded car at 98 % or more) goes to the nearest free fitting spot
   (`SendToDepotSignal`): far end first, the way in clear. One not yet full goes round its loads again, skipping its

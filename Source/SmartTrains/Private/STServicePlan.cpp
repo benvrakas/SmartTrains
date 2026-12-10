@@ -32,9 +32,12 @@ namespace
 	// Passes of the plan that work out relays' run levels from what the pass before took of their output (Docs/
 	// Architecture.md, "Relays"); a chain of relays deeper than this settles over the next plans.
 	constexpr int32 RelayPasses = 4;
-	// A station's factory is scanned again for its most rates after this long (one station per service check), so a
-	// factory built or changed in steps catches up within minutes. [s]
+	// A station's factory is scanned again for its most rates after this long, so a factory built or changed in steps
+	// catches up within minutes. [s]
 	constexpr double RateScanSeconds = 300.0;
+	// A step of factory scans takes about this long, at least one station: at each service check, and after a load every
+	// few frames until every station has had its first scan. [ms]
+	constexpr double RateScanStepMs = 10.0;
 	// Auto Trains travel-time questions per service check. [calls]
 	constexpr int32 AtTravelCallsPerCheck = 4;
 
@@ -50,9 +53,14 @@ namespace
 
 void ASTSubsystem::CheckServices()
 {
+	// No plan until every station's factory has had its first scan (StepFirstScan).
+	if (!bRatesReady)
+	{
+		return;
+	}
 	ReadSettings();
 	mAtTravelCallsLeft = AtTravelCallsPerCheck;
-	StepRateScan();
+	StepRateScan(RateScanStepMs);
 	const double Time = Now();
 	if (bCheckSoon || Time - mModelAt >= ModelSeconds || mServices.Num() == 0)
 	{
@@ -123,7 +131,25 @@ void ASTSubsystem::CheckServices()
 	}
 }
 
-void ASTSubsystem::StepRateScan()
+void ASTSubsystem::StepFirstScan()
+{
+	if (mFirstScanStarted < 0.0)
+	{
+		mFirstScanStarted = FPlatformTime::Seconds();
+		MigrateStationPriorities();
+	}
+	if (!StepRateScan(RateScanStepMs))
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(mFirstScanTimer);
+	bRatesReady = true;
+	bCheckSoon = true;
+	UE_LOG(LogSmartTrains, Log, TEXT("FACTORY first scan done: %d stations in %.1f s; the services are planned from now on"), mStationRates.Num(),
+		FPlatformTime::Seconds() - mFirstScanStarted);
+}
+
+bool ASTSubsystem::StepRateScan(double BudgetMs)
 {
 	TSet<AFGTrainStationIdentifier*> Stations;
 	for (const FSTPlatformConfig& Config : mPlatforms)
@@ -135,24 +161,32 @@ void ASTSubsystem::StepRateScan()
 			Stations.Add(Station);
 		}
 	}
+	// Due: never scanned or changed (first), then scanned longest ago.
 	const double Time = Now();
-	AFGTrainStationIdentifier* Pick = nullptr;
-	double PickAt = TNumericLimits<double>::Max();
+	TArray<TPair<double, AFGTrainStationIdentifier*>> Due;
 	for (AFGTrainStationIdentifier* Station : Stations)
 	{
 		const FStationRates* Rates = mStationRates.Find(Station);
 		const double At = mRatesDirty.Contains(Station) || !Rates ? -1.0e12 : Rates->ScannedAt;
-		if (At < PickAt && (At < -1.0e11 || Time - At >= RateScanSeconds))
+		if (At < -1.0e11 || Time - At >= RateScanSeconds)
 		{
-			Pick = Station;
-			PickAt = At;
+			Due.Emplace(At, Station);
 		}
 	}
-	if (!Pick)
+	Due.Sort([](const TPair<double, AFGTrainStationIdentifier*>& A, const TPair<double, AFGTrainStationIdentifier*>& B) { return A.Key < B.Key; });
+	const double Until = FPlatformTime::Seconds() + BudgetMs / 1000.0;
+	int32 Scanned = 0;
+	while (Scanned < Due.Num() && (Scanned == 0 || FPlatformTime::Seconds() < Until))
 	{
-		return;
+		ScanStation(Due[Scanned++].Value);
 	}
+	return !Due.IsValidIndex(Scanned) || Due[Scanned].Key > -1.0e11;
+}
+
+void ASTSubsystem::ScanStation(AFGTrainStationIdentifier* Pick)
+{
 	mRatesDirty.Remove(Pick);
+	const double Time = Now();
 	const double Started = FPlatformTime::Seconds();
 	const STMigration::FStationProposal Proposal = STSetup::ProposeStation(*this, Pick, nullptr, true, false);
 	// Each platform keeps the machines its belts or pipes reach now, for its supply rate and its factory's use: a
@@ -311,7 +345,13 @@ void ASTSubsystem::BuildSupplyAndDemand()
 			FSTSupplier& Supplier = mSuppliers.AddDefaulted_GetRef();
 			Supplier.Station = Each.Key;
 			Supplier.Item = Item;
-			Supplier.Rate = PerMinute > 0.0 ? ToCarLoads(Item, PerMinute) : -1.0;
+			Supplier.Most = PerMinute > 0.0 ? ToCarLoads(Item, PerMinute) : -1.0;
+			if (const FSupplyNow* Measured = mSupplyNow.Find(MakeTuple(TWeakObjectPtr<AFGTrainStationIdentifier>(Each.Key), TWeakObjectPtr<UClass>(Item))))
+			{
+				Supplier.Running = Measured->Step;
+				Supplier.StopWhy = Measured->StopWhy;
+			}
+			Supplier.Rate = Supplier.Most >= 0.0 ? Supplier.Most * Supplier.Running : -1.0;
 		}
 	}
 	// Demands: each station with Demand platforms, its slots in platform order.
@@ -551,10 +591,10 @@ bool ASTSubsystem::UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>&
 					double Rate = 0.0;
 					for (const FSTSupplier& Supplier : mSuppliers)
 					{
-						if (Supplier.Station.Get() == At && Supplier.Item.Get() == Rule.Item.Get() && Supplier.Rate > 0.0)
+						if (Supplier.Station.Get() == At && Supplier.Item.Get() == Rule.Item.Get() && Supplier.Most > 0.0)
 						{
 							Taken += Supplier.Taken;
-							Rate += Supplier.Rate;
+							Rate += Supplier.Most;
 						}
 					}
 					const double Share = Rate > 0.0 ? Taken / Rate : 1.0;

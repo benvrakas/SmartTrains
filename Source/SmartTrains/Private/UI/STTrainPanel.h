@@ -56,15 +56,23 @@ protected:
 	TObjectPtr<UTextBlock> mDepotLine;
 
 private:
+	// A vehicle's tile: its place ("Car 2", "Locomotive"), its item, how full it is and where it loads and unloads.
 	struct FCarWidgets
 	{
+		UWidget* Root = nullptr;
+		class USizeBox* Width = nullptr;
+		UBorder* Face = nullptr;
+		UTextBlock* Label = nullptr;
+		UWidget* Top = nullptr;
 		UImage* Icon = nullptr;
 		UTextBlock* Name = nullptr;
-		UTextBlock* Amount = nullptr;
 		USTBar* Bar = nullptr;
+		UTextBlock* Amount = nullptr;
+		UTextBlock* Work = nullptr;
 	};
 	struct FStopWidgets
 	{
+		UWidget* Root = nullptr;
 		UBorder* Row = nullptr;
 		FBadge Number;
 		UTextBlock* Name = nullptr;
@@ -72,9 +80,6 @@ private:
 	};
 	TArray<FCarWidgets> mCarWidgets;
 	TArray<FStopWidgets> mStopWidgets;
-	// What the car tiles and stop rows were built for, to rebuild them only when it changes.
-	FString mCarsKey;
-	FString mStopsKey;
 };
 
 // SmartTrains section in the Timetable column of the vanilla locomotive menu (Widget_Locomotive_Menu), under the

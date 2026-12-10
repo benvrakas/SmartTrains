@@ -30,10 +30,51 @@ protected:
 
 	// Sends a priority for every Demand platform of the station.
 	void SetPriority(ESTPriority NewPriority);
-	// A service's cars (an icon each) and its stops in order, as a line of Parent.
-	void AddRouteLine(UPanelWidget* Parent, const struct FSTServiceView& Service);
-	// Fills mServices with a card per service loading here (Services without the station's own), when they changed.
+
+	// A service's cars (an icon each) and its stops in order, on one line.
+	struct FRouteLine
+	{
+		UHorizontalBox* Cars = nullptr;
+		TArray<UImage*> Icons;
+		UTextBlock* Stops = nullptr;
+	};
+	FRouteLine MakeRouteLine(UPanelWidget* Parent);
+	void SetRouteLine(FRouteLine& Line, const struct FSTServiceView& Service);
+
+	// A card per service loading here (Services without the station's own), in mServices.
+	struct FServiceCard
+	{
+		UWidget* Root = nullptr;
+		UTextBlock* Name = nullptr;
+		UTextBlock* Trains = nullptr;
+		UTextBlock* Detail = nullptr;
+		FRouteLine Route;
+		UTextBlock* Problem = nullptr;
+	};
 	void FillServiceCards(const TArray<struct FSTServiceView>& Services);
+	TArray<FServiceCard> mServiceCards;
+
+	// A platform's tile in the strip: its number and role, its items (an icon and name each), and its priority.
+	struct FTileLine
+	{
+		UWidget* Root = nullptr;
+		UImage* Icon = nullptr;
+		UTextBlock* Name = nullptr;
+	};
+	struct FTile
+	{
+		UWidget* Root = nullptr;
+		UBorder* Edge = nullptr;
+		UBorder* Face = nullptr;
+		UTextBlock* Label = nullptr;
+		UTextBlock* Empty = nullptr;
+		UVerticalBox* Lines = nullptr;
+		TArray<FTileLine> Items;
+		UTextBlock* Priority = nullptr;
+	};
+	FTile MakeTile();
+	void SetTile(FTile& Tile, const struct FSTPlatformChip& Chip);
+	TArray<FTile> mTiles;
 
 	// Station name from its factory: shows it (bApply false) or renames the station.
 	void SendRename(bool bApply);
@@ -79,11 +120,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNote;
 
-	// Its own service's cars and route (AddRouteLine), rebuilt when they change.
-	UPROPERTY()
-	TObjectPtr<UVerticalBox> mOwnRoute;
-
-	FString mOwnRouteKey;
+	// Its own service's cars and route.
+	FRouteLine mOwnRoute;
 
 	// Its Demand platforms' priority: Low, Medium and High (none selected while they differ), what the choice does, and
 	// why its service runs at a higher one (FSTStationView::PriorityNote).
@@ -108,6 +146,11 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mArrivals;
 
+	TArray<FCard> mArrivalCards;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mArrivalsMore;
+
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNoArrivals;
 
@@ -118,6 +161,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mSupplied;
 
+	TArray<FCard> mSuppliedCards;
+
 	// What a supplier offers, item by item.
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mSourcesLabel;
@@ -125,19 +170,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mSources;
 
+	TArray<FCard> mSourceCards;
+
 	// Every service it takes part in: its own (mConsumer), then a card per service loading here (FillServiceCards).
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mServicesLabel;
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mServices;
-
-	// What the strip and each list were built for.
-	FString mStripKey;
-	FString mSourcesKey;
-	FString mArrivalsKey;
-	FString mSuppliedKey;
-	FString mServicesKey;
 
 	UPROPERTY()
 	TObjectPtr<USTButton> mRename;

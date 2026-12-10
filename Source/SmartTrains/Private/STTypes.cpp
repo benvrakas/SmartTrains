@@ -84,6 +84,11 @@ TOptional<ESTPriority> STNames::ParsePriority(const FString& Text)
 	return {};
 }
 
+FString STNames::Now(double Running)
+{
+	return Running < 1.0 ? FString::Printf(TEXT(" (%.0f %% now)"), 100.0 * FMath::Max(0.0, Running)) : FString();
+}
+
 FString STNames::Item(TSubclassOf<UFGItemDescriptor> Item)
 {
 	return Item ? UFGItemDescriptor::GetItemName(Item).ToString() : FString(TEXT("any item"));

@@ -58,7 +58,13 @@ struct FSTSupplier
 {
 	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
 	TWeakObjectPtr<UClass> Item;
-	// Its most rate; below 0 when not known (it counts as having enough).
+	// What its factory makes at most; below 0 when not known (it counts as having enough).
+	double Most = -1.0;
+	// Share of its machines that can make the item now, in steps of a quarter (Docs/Architecture.md, "Supply now"), and
+	// why the others stand.
+	double Running = 1.0;
+	FString StopWhy;
+	// What the flows may take: Most times Running; below 0 when not known.
 	double Rate = -1.0;
 	double Taken = 0.0;
 	// Car loads trains bring its factory per car load it ships, 0 when its factory takes nothing by train or runs anyway

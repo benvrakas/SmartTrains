@@ -9,12 +9,21 @@ class AFGBuildableTrainPlatformCargo;
 class AFGTrain;
 class AFGTrainStationIdentifier;
 
-// One car of a train's pattern, as the UI draws it: its item, what it holds of it and how much fits.
+// One vehicle of a train in train order, as the UI draws it: a locomotive, or a freight car with the item it carries
+// on its service (else what it holds), what it holds of it, how much fits and where it loads and unloads.
 USTRUCT()
 struct SMARTTRAINS_API FSTCarView
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	bool bLocomotive = false;
+
+	// Freight cars from the front, as the log names them ("car 2"); 0 for a locomotive.
+	UPROPERTY()
+	int32 Number = 0;
+
+	// None: a car its service doesn't use that holds nothing.
 	UPROPERTY()
 	TSubclassOf<UFGItemDescriptor> Item;
 
@@ -30,6 +39,10 @@ struct SMARTTRAINS_API FSTCarView
 	// Its cargo moves now (docked where it loads or unloads).
 	UPROPERTY()
 	bool bActive = false;
+
+	// Its stops by number in the service list: "Loads at 1 · unloads at 3"; empty when its service doesn't use it.
+	UPROPERTY()
+	FString Work;
 };
 
 // One stop of a train's service.
@@ -100,6 +113,10 @@ struct SMARTTRAINS_API FSTSourceView
 	// A supplier's most rate, -1 if not known, and what services take of it. [car loads/min]
 	UPROPERTY()
 	float Rate = -1.f;
+
+	// A supplier's share of its most rate it can make now (FSTSupplier::Running).
+	UPROPERTY()
+	float Running = 1.f;
 
 	UPROPERTY()
 	float Taken = 0.f;

@@ -16,6 +16,9 @@ the console.
 | `PLATFORM ... -> ...` | A platform's role or items changed, and by whom. |
 | `MANAGE` / `UNMANAGE` | A train was taken over or given back (saved stop count, autopilot). |
 | `FACTORY <station>: uses ... /min, makes ... /min` | A factory scan for the service plan: the station's most rates, what limits them. |
+| `FACTORY first scan done: n stations in t s` | After a load, every station's factory has been scanned; the services are planned from then on (0.87.0). |
+| `SUPPLY <station>, <item>: the plan counts n % of its rate (was m %; ...)` | A supplier's machines that can make its item now crossed a step: its consumers take that much less, or more, from it. Says why the others stand (0.87.0). |
+| `Loaded a save from before 0.81.0: no Demand platform found for its n station priorities` (Warning) | The station priorities of an old save couldn't be copied to platforms. |
 | `SPLIT n trains over m services: ...` | A new split of the trains: each service's trains and need. Only when its inputs change. Before 0.86.0 it said `consumers`. |
 | `SERVICE <train>: serves <service> (was ...)` / `no service: <why>` | A train's service changed. |
 | `MERGE A + B: one service over n stations (stands at X), ...` / `no longer one service` | Consumers' services merged into one route because together they need fewer trains, or split up again (0.86.0). |

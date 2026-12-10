@@ -81,6 +81,9 @@ namespace STNames
 	SMARTTRAINS_API bool IsFluid(TSubclassOf<UFGItemDescriptor> Item);
 	// Formats an amount in the item's unit: items, or m³ for fluids (inventories count fluids in litres).
 	SMARTTRAINS_API FString Amount(TSubclassOf<UFGItemDescriptor> Item, double Amount);
+	// " (25 % now)" after a supplier's most rate while it can make only that share of it now (FSTSupplier::Running);
+	// empty at its full rate.
+	SMARTTRAINS_API FString Now(double Running);
 }
 
 // One item a platform supplies or demands. A Sink platform has one rule with no item (it takes anything).
