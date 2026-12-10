@@ -27,8 +27,8 @@
 
 namespace
 {
-	// A round is worth driving once it moves this share of a full load: its suppliers hold it for the train (pull), or its
-	// consumers take it (push).
+	// A round is worth driving once it moves this share of a full load: its suppliers hold it for the train, or its
+	// consumers take it.
 	constexpr double SupplyShare = 0.5;
 	// How often a train waiting at its anchor is looked at again. [s]
 	constexpr double ConsumerCheckSeconds = 2.0;
@@ -152,12 +152,16 @@ namespace
 	}
 }
 
-void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items) const
+void ASTSubsystem::GetRoundMoves(const FSTTrainState& State, int64& OutMoves, int64& OutFull, const TSet<UClass*>* Items) const
 {
-	OutHave = 0;
-	OutWant = 0;
-	OutPlanned = 0;
-	// What other trains heading for a supplier (or docked there) will take first, by platform and item. Trains waiting at
+	OutMoves = 0;
+	OutFull = 0;
+	const int32 Count = State.Job.Legs.Num();
+	if (Count < 2)
+	{
+		return;
+	}
+	// What other trains heading for a station (or docked there) will load first, by platform and item. Trains waiting at
 	// their anchors aren't heading anywhere yet.
 	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Claimed;
 	for (const FSTTrainState& Other : mTrains)
@@ -174,42 +178,65 @@ void ASTSubsystem::GetRoundSupply(const FSTTrainState& State, int64& OutHave, in
 			}
 		}
 	}
-	// When it would reach each stop of its round leaving now; not known counts as at once.
-	const int32 LegCount = State.Job.Legs.Num();
+	// The round's stops before the anchor in order, leaving now (a stop not known to be reachable counts as at once): what
+	// each car holds of its item as it goes, what each supply platform has left for it and each consumer platform has room
+	// for, and what each car loads (Key) and unloads (Value).
 	const TArray<double> Arrive = GetArrivals(State);
+	TMap<TPair<const AFGRailroadVehicle*, UClass*>, int64> Held;
 	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Left;
-	for (int32 LegIndex = 0; LegIndex < LegCount; ++LegIndex)
+	TMap<const AFGRailroadVehicle*, TPair<int64, int64>> Moved;
+	TMap<const AFGRailroadVehicle*, int64> Capacity;
+	for (int32 LegIndex = 0; LegIndex < Count - 1; ++LegIndex)
 	{
+		const double Seconds = FMath::Max(0.0, Arrive[LegIndex]);
 		for (const FSTCarWork& Work : State.Job.Legs[LegIndex].Work)
 		{
-			if (!Work.bLoad || (Items && !Items->Contains(Work.Item.Get())))
+			if (!Work.Item || (Items && !Items->Contains(Work.Item.Get())))
 			{
 				continue;
 			}
-			OutPlanned += Work.PlannedAmount;
-			const int64 Want = FMath::Max(Work.PlannedAmount - CountInCar(Work.Car, Work.Item), 0);
-			OutWant += Want;
-			// Which platform it loads from isn't known yet: counted as there, so it goes as before.
-			if (!Work.Platform)
+			const TPair<const AFGRailroadVehicle*, UClass*> CarKey(Work.Car.Get(), Work.Item.Get());
+			if (!Held.Contains(CarKey))
 			{
-				OutHave += Want;
+				Held.Add(CarKey, CountInCar(Work.Car, Work.Item));
+			}
+			const int64 Full = static_cast<int64>(STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Work.Car.Get()), Work.Item));
+			int64& Most = Capacity.FindOrAdd(Work.Car.Get(), 0);
+			Most = FMath::Max(Most, Full);
+			int64& InCar = Held[CarKey];
+			TPair<int64, int64>& Each = Moved.FindOrAdd(Work.Car.Get(), TPair<int64, int64>(0, 0));
+			const UFGInventoryComponent* Inventory = Work.Platform ? Work.Platform->GetInventory() : nullptr;
+			// Which platform it works at isn't known yet: counted as moving all, so it goes as before.
+			if (!Inventory)
+			{
+				const int64 Moves = Work.bLoad ? FMath::Max<int64>(Full - InCar, 0) : InCar;
+				(Work.bLoad ? Each.Key : Each.Value) += Moves;
+				InCar += Work.bLoad ? Moves : -Moves;
 				continue;
 			}
-			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform, Work.Item.Get());
+			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform.Get(), Work.Item.Get());
 			if (!Left.Contains(Key))
 			{
-				// What the platform holds when it gets there: what it holds now and what its machines make until then.
-				const UFGInventoryComponent* Inventory = Work.Platform->GetInventory();
-				const double Capacity = Inventory ? STLayout::GetCapacity(Inventory, Work.Item) : 0.0;
-				const double There = FMath::Min(static_cast<double>(CountOnPlatform(Work.Platform, Work.Item)) + GetSupplyRateNow(Work.Platform, Work.Item.Get()) * FMath::Max(0.0, Arrive[LegIndex]),
-					FMath::Max(Capacity, static_cast<double>(CountOnPlatform(Work.Platform, Work.Item))));
-				Left.Add(Key, FMath::Max(static_cast<int64>(There) - Claimed.FindRef(Key), static_cast<int64>(0)));
+				// Loading, what the platform holds then: what it holds now and what its machines make until then, less what
+				// trains heading there first take. Unloading, its room then: its room now and what its factory takes until
+				// then. Up to the whole platform.
+				const double Holds = STLayout::GetCapacity(Inventory, Work.Item);
+				const double OnPlatform = CountOnPlatform(Work.Platform, Work.Item);
+				const double There = Work.bLoad ? FMath::Min(OnPlatform + GetSupplyRateNow(Work.Platform, Work.Item.Get()) * Seconds, FMath::Max(Holds, OnPlatform))
+					: FMath::Min(Holds, FMath::Max(0.0, Holds - OnPlatform) + FMath::Max(0.0, GetConsumerRate(Work.Platform, Work.Item.Get())) * Seconds);
+				Left.Add(Key, FMath::Max<int64>(static_cast<int64>(There) - (Work.bLoad ? Claimed.FindRef(Key) : 0), 0));
 			}
 			int64& Free = Left[Key];
-			const int64 Taken = FMath::Min(Free, Want);
-			OutHave += Taken;
-			Free -= Taken;
+			const int64 Moves = FMath::Min(Free, Work.bLoad ? FMath::Max<int64>(Full - InCar, 0) : InCar);
+			Free -= Moves;
+			(Work.bLoad ? Each.Key : Each.Value) += Moves;
+			InCar += Work.bLoad ? Moves : -Moves;
 		}
+	}
+	for (const TPair<const AFGRailroadVehicle*, TPair<int64, int64>>& Each : Moved)
+	{
+		OutMoves += FMath::Max(Each.Value.Key, Each.Value.Value);
+		OutFull += Capacity.FindRef(Each.Key);
 	}
 }
 
@@ -301,61 +328,6 @@ TArray<double> ASTSubsystem::GetArrivals(const FSTTrainState& State) const
 		At = To;
 	}
 	return Arrive;
-}
-
-void ASTSubsystem::GetRoundDemand(const FSTTrainState& State, int64& OutHeld, int64& OutTaken, int64& OutFull, const TSet<UClass*>* Items) const
-{
-	OutHeld = 0;
-	OutTaken = 0;
-	OutFull = 0;
-	const int32 Count = State.Job.Legs.Num();
-	if (Count == 0)
-	{
-		return;
-	}
-	for (const FSTCarWork& Work : State.Job.Legs.Last().Work)
-	{
-		if (Work.bLoad && (!Items || Items->Contains(Work.Item.Get())))
-		{
-			OutFull += Work.PlannedAmount;
-			OutHeld += CountInCar(Work.Car, Work.Item);
-		}
-	}
-	const TArray<double> Arrive = GetArrivals(State);
-	// What each car still holds of its item on the way, and each platform's room when it gets there: its room now and
-	// what its factory takes until then, up to the whole platform.
-	TMap<TPair<const AFGRailroadVehicle*, UClass*>, int64> Carried;
-	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Room;
-	for (int32 LegIndex = 0; LegIndex < Count - 1; ++LegIndex)
-	{
-		for (const FSTCarWork& Work : State.Job.Legs[LegIndex].Work)
-		{
-			const UFGInventoryComponent* Inventory = Work.Platform ? Work.Platform->GetInventory() : nullptr;
-			if (Work.bLoad || !Inventory || !Work.Item || (Items && !Items->Contains(Work.Item.Get())))
-			{
-				continue;
-			}
-			const TPair<const AFGRailroadVehicle*, UClass*> CarKey(Work.Car.Get(), Work.Item.Get());
-			if (!Carried.Contains(CarKey))
-			{
-				Carried.Add(CarKey, CountInCar(Work.Car, Work.Item));
-			}
-			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform.Get(), Work.Item.Get());
-			if (!Room.Contains(Key))
-			{
-				const double Capacity = STLayout::GetCapacity(Inventory, Work.Item);
-				const double PerSecond = FMath::Max(0.0, GetConsumerRate(Work.Platform, Work.Item.Get()));
-				const double Free = FMath::Max(0.0, Capacity - static_cast<double>(CountOnPlatform(Work.Platform, Work.Item)));
-				Room.Add(Key, static_cast<int64>(FMath::Min(Capacity, Free + PerSecond * FMath::Max(0.0, Arrive[LegIndex]))));
-			}
-			int64& Free = Room[Key];
-			int64& Left = Carried[CarKey];
-			const int64 Taken = FMath::Min(Free, Left);
-			OutTaken += Taken;
-			Free -= Taken;
-			Left -= Taken;
-		}
-	}
 }
 
 double ASTSubsystem::GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
@@ -654,66 +626,48 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		EndAnchorWait(State, TEXT("its dock is over"), false);
 		return;
 	}
-	const bool bPush = State.Job.Loop.Pushes.Num() > 0;
 	const AFGTrain* Needing = FindTrainNeeding(Station, Train);
 	FString Work;
 	const bool bWork = !Needing && HasAnchorWork(State, Work);
 	FString Short;
 	const TSet<UClass*> ShortItems = Needing ? TSet<UClass*>() : FindShortItems(State, Short);
-	STServiceMath::EAnchorExit Exit = STServiceMath::EAnchorExit::Stay;
-	// What its round would do now (RoundWhy), the shortage, why it stands and why it waits (for readouts).
-	FString RoundWhy;
-	FString ShortWhy;
-	FString StandWhy;
-	FString WaitWhy;
-	if (bPush)
+	// The cars loading here: how full they are.
+	int64 Loaded = 0;
+	int64 Loads = 0;
+	for (const FSTCarWork& Each : State.Job.Legs.Last().Work)
 	{
-		int64 Held = 0;
-		int64 Taken = 0;
-		int64 Full = 0;
-		GetRoundDemand(State, Held, Taken, Full);
-		int64 ShortHeld = 0;
-		int64 ShortTaken = 0;
-		int64 ShortFull = 0;
-		if (ShortItems.Num() > 0)
+		if (Each.bLoad)
 		{
-			GetRoundDemand(State, ShortHeld, ShortTaken, ShortFull, &ShortItems);
+			Loaded += FMath::Min(CountInCar(Each.Car, Each.Item), Each.PlannedAmount);
+			Loads += Each.PlannedAmount;
 		}
-		const bool bFull = IsServiceFull(State);
-		Exit = STServiceMath::DecideSupplierExit(Needing != nullptr, ShortItems.Num() > 0, ShortHeld, ShortFull, bWork, bFull, Taken, Full, SupplyShare);
-		RoundWhy = FString::Printf(TEXT("it holds %lld of a full load of %lld, its consumers will take %lld of it by the time it gets there"), Held, Full, Taken);
-		ShortWhy = FString::Printf(TEXT("a consumer on its round runs short of %s; it holds %lld of a full load of %lld of it"), *Short, ShortHeld, ShortFull);
-		StandWhy = bWork ? Work : bFull ? FString(TEXT("full")) : FString(TEXT("its supplier has nothing more for it now"));
-		WaitWhy = bWork ? FString(TEXT("its supplier has more for it, so it docks again to load"))
-			: !bFull ? FString::Printf(TEXT("%.0f %% full; it goes when full, when a consumer on its round runs short of what it carries, or when another train needs the station"),
-				Full > 0 ? 100.0 * Held / Full : 0.0)
-			: FString::Printf(TEXT("full; it goes when its consumers will take %.0f %% of a load by the time it gets there (now %.0f %%), or when another train needs the station"),
-				SupplyShare * 100.0, Full > 0 ? 100.0 * Taken / Full : 0.0);
 	}
-	else
+	const bool bLoadsFull = Loads == 0 || IsServiceFull(State, State.Job.Legs.Num() - 1);
+	// What its round would move leaving now, of everything and of the items a consumer runs short of.
+	int64 Moves = 0;
+	int64 Full = 0;
+	if (!Needing)
 	{
-		int64 Have = 0;
-		int64 Want = 0;
-		int64 Planned = 0;
-		if (!Needing && !bWork)
-		{
-			GetRoundSupply(State, Have, Want, Planned);
-		}
-		int64 ShortHave = 0;
-		int64 ShortWant = 0;
-		int64 ShortPlanned = 0;
-		if (ShortItems.Num() > 0)
-		{
-			GetRoundSupply(State, ShortHave, ShortWant, ShortPlanned, &ShortItems);
-		}
-		Exit = STServiceMath::DecideConsumerExit(Needing != nullptr, bWork, Have, Planned, ShortItems.Num() > 0, ShortHave, ShortPlanned, SupplyShare);
-		RoundWhy = FString::Printf(TEXT("its suppliers will hold %lld for it by the time it gets there, it has room for %lld, a full load is %lld"), Have, Want, Planned);
-		ShortWhy = FString::Printf(TEXT("the consumer runs short of %s; its suppliers hold %lld of a full load of %lld of it"), *Short, ShortHave, ShortPlanned);
-		StandWhy = bWork ? Work : Want < Planned ? FString(TEXT("the consumer has no room for what it holds")) : FString(TEXT("unloaded"));
-		WaitWhy = bWork ? FString(TEXT("its factory has room again, so it docks again to unload"))
-			: FString::Printf(TEXT("%s; it goes when its suppliers will have %.0f %% of a load for it by the time it gets there (now %.0f %%), or when another train needs the station"),
-				Want < Planned ? TEXT("its factory has no room for what it holds") : TEXT("empty"), SupplyShare * 100.0, Planned > 0 ? 100.0 * Have / Planned : 0.0);
+		GetRoundMoves(State, Moves, Full);
 	}
+	int64 ShortMoves = 0;
+	int64 ShortFull = 0;
+	if (ShortItems.Num() > 0)
+	{
+		GetRoundMoves(State, ShortMoves, ShortFull, &ShortItems);
+	}
+	const STServiceMath::EAnchorExit Exit = STServiceMath::DecideAnchorExit(Needing != nullptr, ShortItems.Num() > 0, ShortMoves, ShortFull, bWork, bLoadsFull, Moves, Full,
+		SupplyShare);
+	// What its round would do now, the shortage, why it stands and why it waits (for readouts).
+	const FString RoundWhy = FString::Printf(TEXT("its round would move %lld of a full load of %lld by the time it gets to each stop"), Moves, Full);
+	const FString ShortWhy = FString::Printf(TEXT("a consumer on its round runs short of %s; its round would move %lld of a full load of %lld of it"), *Short, ShortMoves, ShortFull);
+	const FString StandWhy = bWork ? Work : !bLoadsFull ? FString(TEXT("its cars loading here aren't full and the platforms have nothing more for them now"))
+		: FString(TEXT("nothing more moves here now"));
+	const FString WaitWhy = bWork ? FString(TEXT("cargo can move here again, so it docks again"))
+		: !bLoadsFull ? FString::Printf(TEXT("%.0f %% full; it goes when full, when a consumer on its round runs short, or when another train needs the station"),
+			100.0 * Loaded / Loads)
+		: FString::Printf(TEXT("it goes when its round would move %.0f %% of a load (now %.0f %%), when a consumer on its round runs short, or when another train needs the station"),
+			SupplyShare * 100.0, Full > 0 ? 100.0 * Moves / Full : 0.0);
 	switch (Exit)
 	{
 	case STServiceMath::EAnchorExit::Needed:
@@ -737,11 +691,10 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		State.ConsumerNextStop = TimeTable ? TimeTable->GetCurrentStop() : INDEX_NONE;
 		Train->SetSelfDrivingEnabled(false);
 	}
-	const TCHAR* Prefix = bPush ? TEXT("SUPPLIER") : TEXT("CONSUMER");
 	if (!State.bConsumerWaitLogged)
 	{
 		State.bConsumerWaitLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("%s %s waits at %s, standing with its autopilot off: %s, %s%s; %s"), Prefix, *STLayout::Name(Train), *STLayout::Name(Station),
+		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s waits at %s, standing with its autopilot off: %s, %s%s; %s"), *STLayout::Name(Train), *STLayout::Name(Station),
 			*StandWhy, *RoundWhy, ShortItems.Num() > 0 ? *(TEXT("; ") + ShortWhy) : TEXT(""), *WaitWhy);
 	}
 	// Cargo can move again (room for what it holds, or stock for its room): it docks again where it stands and moves it;
@@ -752,7 +705,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		if (DockAgain(State, Station, Why))
 		{
 			State.ConsumerRedockAt = Time;
-			UE_LOG(LogSmartTrains, Log, TEXT("%s %s docks again at %s: %s"), Prefix, *STLayout::Name(Train), *STLayout::Name(Station), *Work);
+			UE_LOG(LogSmartTrains, Log, TEXT("STAND %s docks again at %s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), *Work);
 		}
 		else
 		{
@@ -816,12 +769,10 @@ bool ASTSubsystem::DockAgain(FSTTrainState& State, AFGTrainStationIdentifier* St
 
 //~ Skipping a stop (Docs/Architecture.md, "Skipping a stop")
 
-bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, double Seconds, FString& OutWhy) const
+bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, const FSTCarWork& Unload, double Seconds, FString& OutWhy) const
 {
 	OutWhy.Reset();
-	const FSTJobLeg& Consumer = State.Job.Legs.Last();
-	const FSTCarWork* Unload = Consumer.Work.FindByPredicate([&Load](const FSTCarWork& Work) { return !Work.bLoad && Work.Car == Load.Car && Work.Item == Load.Item; });
-	const AFGBuildableTrainPlatformCargo* Platform = Unload ? Unload->Platform.Get() : nullptr;
+	const AFGBuildableTrainPlatformCargo* Platform = Unload.Platform.Get();
 	const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
 	if (!Inventory || !Load.Item)
 	{
@@ -871,23 +822,6 @@ void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIden
 		{
 			break;
 		}
-		// A load counts as done when its car already holds enough for its consumer platform on arrival there (a pull
-		// service's, its anchor): the legs after this one, with their stays.
-		const bool bLoads = Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
-		double Seconds = 0.0;
-		const AFGTrainStationIdentifier* At = From;
-		bool bKnown = true;
-		for (int32 Next = State.Job.Leg + 1; bLoads && Next <= Last && bKnown; ++Next)
-		{
-			const float Travel = EstimateTravelSeconds(At, State.Job.Legs[Next].Station, IsPushPull(Train));
-			bKnown = Travel >= 0.f;
-			Seconds += Travel + (Next < Last ? EstimateStaySeconds(State.Job.Legs[Next].Station) : 0.f);
-			At = State.Job.Legs[Next].Station;
-		}
-		if (!bKnown)
-		{
-			break;
-		}
 		TArray<FString> Idle;
 		bool bAll = true;
 		for (const FSTCarWork& Work : Leg.Work)
@@ -895,7 +829,20 @@ void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIden
 			FString Why;
 			if (Work.bLoad)
 			{
-				bAll = bAll && IsPickupCovered(State, Work, Seconds, Why);
+				// A load counts as done when its car already holds enough for the consumer platform it unloads at next, as
+				// that platform will be when it gets there: the legs after this one, with their stays.
+				const FSTCarWork* Unload = nullptr;
+				double Seconds = 0.0;
+				const AFGTrainStationIdentifier* At = From;
+				for (int32 Step = 1; Step <= Last + 1 && !Unload && Seconds >= 0.0; ++Step)
+				{
+					const FSTJobLeg& Next = State.Job.Legs[(State.Job.Leg + Step) % (Last + 1)];
+					const float Travel = EstimateTravelSeconds(At, Next.Station, IsPushPull(Train));
+					Unload = Next.Work.FindByPredicate([&Work](const FSTCarWork& Each) { return !Each.bLoad && Each.Car == Work.Car && Each.Item == Work.Item; });
+					Seconds = Travel < 0.f ? -1.0 : Seconds + Travel + (Unload ? 0.0 : EstimateStaySeconds(Next.Station));
+					At = Next.Station;
+				}
+				bAll = bAll && Unload && Seconds >= 0.0 && IsPickupCovered(State, Work, *Unload, Seconds, Why);
 			}
 			else
 			{
@@ -910,8 +857,8 @@ void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIden
 		{
 			break;
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SKIP %s passes %s, stop %d of %d: %s%s"), *STLayout::Name(Train), *STLayout::Name(Leg.Station), State.Job.Leg + 1, State.Job.Legs.Num(),
-			bLoads ? *FString::Printf(TEXT("at its consumer in %.0f s, "), Seconds) : TEXT(""), *FString::Join(Idle, TEXT("; ")));
+		UE_LOG(LogSmartTrains, Log, TEXT("SKIP %s passes %s, stop %d of %d: %s"), *STLayout::Name(Train), *STLayout::Name(Leg.Station), State.Job.Leg + 1, State.Job.Legs.Num(),
+			*FString::Join(Idle, TEXT("; ")));
 		From = Leg.Station;
 		TimeTable->SetCurrentStop((Current + 1) % TimeTable->GetNumStops());
 		++State.Job.Leg;
@@ -937,15 +884,14 @@ void ASTSubsystem::EndAnchorWait(FSTTrainState& State, const FString& Why, bool 
 	State.ConsumerNextStop = INDEX_NONE;
 	State.ConsumerRedockAt = 0.0;
 	const double Waited = Now() - State.ConsumerWaitSince;
-	const TCHAR* Prefix = State.Job.Loop.Pushes.Num() > 0 ? TEXT("SUPPLIER") : TEXT("CONSUMER");
 	// A train that only moved its cargo goes unremarked; a wait is logged with how it ended.
 	if (State.bConsumerWaitLogged)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("%s %s goes on from %s after %.0f s: %s"), Prefix, *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
+		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
 	}
 	else
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("%s %s goes on from %s after %.0f s: %s"), Prefix, *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
+		UE_LOG(LogSmartTrains, Verbose, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
 	}
 	if (!bStood || !IsValid(Train))
 	{
@@ -1080,9 +1026,7 @@ bool ASTSubsystem::MakeSameWork(const AFGTrain* Train, const FSTJobLeg& Leg, AFG
 		const int32 Position = Maps[0].IndexOfByKey(Work.Car.Get());
 		AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
 		const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-		// A Push platform's cargo is its own push service's.
-		if (!Config || Config->Role != (Work.bLoad ? ESTRole::Supply : ESTRole::Demand) || !Config->FindRule(Work.Item.Get())
-			|| (Work.bLoad && Config->Distribution != ESTDistribution::Pull))
+		if (!Config || Config->Role != (Work.bLoad ? ESTRole::Supply : ESTRole::Demand) || !Config->FindRule(Work.Item.Get()))
 		{
 			return false;
 		}
@@ -1106,10 +1050,9 @@ TArray<AFGTrainStationIdentifier*> ASTSubsystem::GetLineStops(const FSTTrainStat
 		return Stops;
 	}
 	Stops.Add(Own);
-	// Others doing the same work: pickups among the suppliers, a delivery among the consumers. A push service loads only
-	// at its own supplier.
+	// Others doing the same work: pickups among the suppliers, a delivery among the consumers.
 	TArray<AFGTrainStationIdentifier*> Others;
-	const bool bLoads = State.Job.Loop.Pushes.Num() == 0 && Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
+	const bool bLoads = Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; });
 	const bool bUnloads = Planned.Work.ContainsByPredicate([](const FSTCarWork& Work) { return !Work.bLoad; });
 	if (bLoads)
 	{

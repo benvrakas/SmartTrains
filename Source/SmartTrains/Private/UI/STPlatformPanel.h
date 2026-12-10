@@ -48,8 +48,7 @@ private:
 	void SendEdit(const TCHAR* What);
 
 	void SetRole(ESTRole NewRole);
-	// Supply platforms: push or pull; Demand platforms: priority. Each sent to the server on its own.
-	void SetDistribution(ESTDistribution NewDistribution);
+	// Demand platforms: priority, sent to the server on its own.
 	void SetPriority(ESTPriority NewPriority);
 	void AddItem(TSubclassOf<UFGItemDescriptor> Item);
 	void RemoveItem(int32 Index);
@@ -67,7 +66,6 @@ private:
 	// Settings as the player last set them (or as the server last reported them).
 	ESTRole mRole = ESTRole::Off;
 	TArray<FSTItemRule> mItems;
-	ESTDistribution mDistribution = ESTDistribution::Pull;
 	ESTPriority mPriority = ESTPriority::Medium;
 	bool bHasSettings = false;
 	bool bFluid = false;
@@ -77,19 +75,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mMain;
-
-	// Push or pull, shown for Supply platforms: its label, Pull and Push segments, and what the choice does.
-	UPROPERTY()
-	TObjectPtr<UWidget> mDistributionLabel;
-
-	UPROPERTY()
-	TObjectPtr<UWidget> mDistributionRow;
-
-	UPROPERTY()
-	TArray<TObjectPtr<class USTSegment>> mDistributionSegments;
-
-	UPROPERTY()
-	TObjectPtr<UTextBlock> mDistributionHint;
 
 	// Priority, shown for Demand platforms: its label, Low, Medium and High segments, what the choice does, and why it
 	// runs at a higher one (FSTPlatformView::PriorityNote).

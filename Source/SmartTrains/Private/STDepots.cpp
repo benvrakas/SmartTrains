@@ -108,8 +108,9 @@ void ASTSubsystem::UpdateUse()
 			}
 		}
 		Service.Use = bAny ? Service.Use : 1.0;
+		// A merged service keeps all its trains running: a train parked for one consumer's low use would starve the others.
 		const int32 Count = Service.Trains.Num();
-		Service.Wanted = Count == 0 ? 0 : FMath::Clamp(FMath::CeilToInt(Count * Service.Use - 0.05), 1, Count);
+		Service.Wanted = Count == 0 ? 0 : Service.Pulls.Num() > 1 ? Count : FMath::Clamp(FMath::CeilToInt(Count * Service.Use - 0.05), 1, Count);
 		Service.AtDepot = 0;
 		for (const TWeakObjectPtr<AFGTrain>& Train : Service.Trains)
 		{
@@ -146,11 +147,15 @@ void ASTSubsystem::UpdateUse()
 	}
 }
 
-bool ASTSubsystem::IsServiceFull(const FSTTrainState& State) const
+bool ASTSubsystem::IsServiceFull(const FSTTrainState& State, int32 OnlyLeg) const
 {
 	bool bAny = false;
 	for (int32 Leg = 0; Leg < State.Job.Legs.Num(); ++Leg)
 	{
+		if (OnlyLeg != INDEX_NONE && Leg != OnlyLeg)
+		{
+			continue;
+		}
 		for (const FSTCarWork& Work : State.Job.Legs[Leg].Work)
 		{
 			if (!Work.bLoad)
@@ -202,7 +207,7 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: full but no free depot signal; it delivers as usual"), *STLayout::Name(State.Train));
 		return false;
 	}
-	// Not full: it goes round its loads again, unless it just left them (a push train its supplier sent on: it delivers).
+	// Not full: it goes round its loads again, unless it just left them (sent on from where it loads: it delivers).
 	const int32 Fill = State.Job.GetFirstLeg(true);
 	if (!State.Job.Legs.IsValidIndex(Fill) || State.Job.Legs[Fill].Station == State.LastStation || !SendToDepotSignal(State, *Why, true))
 	{
@@ -211,8 +216,8 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 	}
 	if (!bPicked)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: spare (%s); fills up at %s, then parks"), *STLayout::Name(State.Train), *Why,
-			State.Job.Loop.Pushes.Num() > 0 ? TEXT("its supplier") : TEXT("its suppliers"));
+		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: spare (%s); fills up from %s on, then parks"), *STLayout::Name(State.Train), *Why,
+			*STLayout::Name(State.Job.Legs[Fill].Station.Get()));
 	}
 	Pick(true);
 	State.Job.Leg = Fill;

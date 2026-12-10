@@ -17,53 +17,39 @@ FSTLoopKey FSTService::GetKey() const
 	{
 		Key.Pulls.Add(Pull.Get());
 	}
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
-	{
-		Key.Pushes.Add(Push.Get());
-	}
 	return Key;
 }
 
 bool FSTService::Matches(const FSTLoopKey& Key) const
 {
-	auto Same = [](const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Mine, const TArray<TObjectPtr<AFGTrainStationIdentifier>>& Theirs)
+	if (Pulls.Num() == 0 || Pulls.Num() != Key.Pulls.Num() || Key.Pushes.Num() > 0)
 	{
-		if (Mine.Num() != Theirs.Num())
+		return false;
+	}
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
+	{
+		if (!Pull.IsValid() || !Key.Contains(Pull.Get()))
 		{
 			return false;
 		}
-		for (int32 Index = 0; Index < Mine.Num(); ++Index)
-		{
-			const AFGTrainStationIdentifier* Station = Mine[Index].Get();
-			if (!Station || Station != Theirs[Index].Get())
-			{
-				return false;
-			}
-		}
-		return true;
-	};
-	return Pulls.Num() + Pushes.Num() > 0 && Same(Pulls, Key.Pulls) && Same(Pushes, Key.Pushes);
+	}
+	return true;
 }
 
 AFGTrainStationIdentifier* FSTService::GetAnchor() const
 {
-	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Pulls, &Pushes})
+	if (AFGTrainStationIdentifier* Station = Anchor.Get())
 	{
-		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : *List)
-		{
-			if (AFGTrainStationIdentifier* Station = Each.Get())
-			{
-				return Station;
-			}
-		}
+		return Station;
 	}
-	return nullptr;
+	const TArray<AFGTrainStationIdentifier*> Consumers = GetConsumers();
+	return Consumers.Num() > 0 ? Consumers[0] : nullptr;
 }
 
 TArray<AFGTrainStationIdentifier*> FSTService::GetConsumers() const
 {
 	TArray<AFGTrainStationIdentifier*> Consumers;
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : IsPush() ? Round : Pulls)
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : Pulls)
 	{
 		if (AFGTrainStationIdentifier* Station = Each.Get())
 		{
@@ -73,6 +59,11 @@ TArray<AFGTrainStationIdentifier*> FSTService::GetConsumers() const
 	return Consumers;
 }
 
+bool FSTService::HasConsumer(const AFGTrainStationIdentifier* Station) const
+{
+	return Station && Pulls.ContainsByPredicate([Station](const TWeakObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; });
+}
+
 FString FSTService::GetName() const
 {
 	return GetKey().GetName();
@@ -80,16 +71,13 @@ FString FSTService::GetName() const
 
 FString FSTService::GetId() const
 {
-	FString Id;
+	TArray<FString> Ids;
 	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
 	{
-		Id += FString::Printf(TEXT("P%p"), Pull.Get());
+		Ids.Add(FString::Printf(TEXT("P%p"), Pull.Get()));
 	}
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
-	{
-		Id += FString::Printf(TEXT("S%p"), Push.Get());
-	}
-	return Id;
+	Ids.Sort();
+	return FString::Join(Ids, TEXT(""));
 }
 
 FString FSTService::DescribePattern() const
@@ -102,7 +90,9 @@ FString FSTService::DescribePattern() const
 		{
 			Names.Add(STNames::Item(Item.Get()));
 		}
-		Parts.Add(FString::Printf(TEXT("P%d %s"), Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
+		// A merged service's slots are named with their consumer.
+		const FString At = Pulls.Num() > 1 ? STLayout::Name(Slot.Station.Get()) + TEXT(" ") : FString();
+		Parts.Add(FString::Printf(TEXT("%sP%d %s"), *At, Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
 	}
 	return FString::Join(Parts, TEXT(" | "));
 }

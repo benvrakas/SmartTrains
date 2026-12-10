@@ -135,208 +135,158 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 	// service's trains share them by rate.
 	const int32 Count = FMath::Max(1, Service.Trains.Num());
 	const int32 Rank = FMath::Max(0, Service.Trains.IndexOfByKey(Train));
-	TArray<UClass*> Carried;
-	for (const FSTServiceSlot& Each : Service.Slots)
+	const TArray<AFGFreightWagon*> All = STLayout::GetCars(Train);
+	// Its cars in slot order, each with the slots it unloads for (a shared car has several, which take the same items).
+	TArray<AFGFreightWagon*> Used;
+	TMap<AFGFreightWagon*, TArray<int32>> SlotsOf;
+	for (int32 Slot = 0; Slot < Service.Slots.Num() && Slot < Cars.Num(); ++Slot)
 	{
-		const int32 ItemIndex = Each.Items.Num() == 1 ? 0 : PickByRank(Each.ItemRates, Count, Rank);
-		Carried.Add(Each.Items.IsValidIndex(ItemIndex) ? Each.Items[ItemIndex].Get() : nullptr);
+		Used.AddUnique(Cars[Slot]);
+		SlotsOf.FindOrAdd(Cars[Slot]).Add(Slot);
 	}
-	TArray<FSTJobLeg> Legs;
+	// Its stops: a leg per station, with every car's load and unloads there.
+	TMap<AFGTrainStationIdentifier*, FSTJobLeg> LegAt;
+	TArray<AFGTrainStationIdentifier*> Stations;
+	auto Leg = [&LegAt, &Stations](AFGTrainStationIdentifier* Station) -> FSTJobLeg&
+	{
+		if (FSTJobLeg* Known = LegAt.Find(Station))
+		{
+			return *Known;
+		}
+		Stations.Add(Station);
+		FSTJobLeg& Added = LegAt.Add(Station);
+		Added.Station = Station;
+		return Added;
+	};
 	TArray<FString> Unused;
-	if (Service.IsPush())
+	for (AFGFreightWagon* Car : Used)
 	{
-		// Push: every car loads its item at the supplier, the anchor and last stop; each consumer on the round unloads,
-		// from every car, what the platform beside it takes. A consumer this round's items don't serve is left out.
-		FSTJobLeg Load;
-		Load.Station = Service.GetAnchor();
-		for (int32 Slot = 0; Slot < Service.Slots.Num(); ++Slot)
-		{
-			if (Carried[Slot])
-			{
-				Load.Work.Add(MakeWork(Cars[Slot], Carried[Slot], true, static_cast<int32>(STLayout::GetCarCapacity(Cars[Slot], Carried[Slot])), Service.Slots[Slot].Platform.Get()));
-			}
-		}
-		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Consumer : Service.Round)
-		{
-			FSTJobLeg Unload;
-			Unload.Station = Consumer.Get();
-			FString Conflict;
-			for (const FSTCarWork& Work : GetPushUnloads(Train, Service, Cars, Consumer.Get(), Conflict))
-			{
-				const int32 Slot = Cars.IndexOfByKey(Work.Car.Get());
-				if (Carried.IsValidIndex(Slot) && Carried[Slot] == Work.Item.Get())
-				{
-					Unload.Work.Add(Work);
-				}
-			}
-			if (Unload.HasWork())
-			{
-				Legs.Add(MoveTemp(Unload));
-			}
-		}
-		if (Legs.Num() == 0)
-		{
-			OutWhy = TEXT("no consumer on its round takes the items its cars carry");
-			return false;
-		}
-		Legs.Add(MoveTemp(Load));
-	}
-	else
-	{
-		// Pull: every car loads its item at a supplier and unloads at the consumer, the anchor and last stop.
-		TMap<AFGTrainStationIdentifier*, FSTJobLeg> Pickups;
-		TArray<AFGTrainStationIdentifier*> PickupOrder;
-		FSTJobLeg Delivery;
-		Delivery.Station = Service.GetAnchor();
-		for (int32 Slot = 0; Slot < Service.Slots.Num(); ++Slot)
+		const TArray<int32>& Mine = SlotsOf[Car];
+		const FSTServiceSlot& First = Service.Slots[Mine[0]];
+		// Its item: one of its slots' items, by this train's rank and the items' rates over its slots.
+		TArray<double> Rates;
+		Rates.Init(0.0, First.Items.Num());
+		for (const int32 Slot : Mine)
 		{
 			const FSTServiceSlot& Each = Service.Slots[Slot];
-			AFGFreightWagon* Car = Cars[Slot];
-			UClass* Item = Carried[Slot];
-			if (!Item)
+			for (int32 Item = 0; Item < First.Items.Num(); ++Item)
+			{
+				const int32 Index = Each.Items.IndexOfByKey(First.Items[Item]);
+				Rates[Item] += Each.ItemRates.IsValidIndex(Index) ? Each.ItemRates[Index] : 0.0;
+			}
+		}
+		const int32 ItemIndex = First.Items.Num() == 1 ? 0 : PickByRank(Rates, Count, Rank);
+		UClass* Item = First.Items.IsValidIndex(ItemIndex) ? First.Items[ItemIndex].Get() : nullptr;
+		if (!Item)
+		{
+			continue;
+		}
+		// Its suppliers by rate taken for its slots; this train takes one, or failing that any supplier of the item where
+		// the car stands beside a Supply platform of it.
+		TArray<int32> Suppliers;
+		TArray<double> Taken;
+		for (const FSTServiceSource& Source : Service.Sources)
+		{
+			if (Source.Item.Get() != Item || !Mine.Contains(Source.Slot))
 			{
 				continue;
 			}
-			// Its suppliers by rate taken; this train takes one, or failing that any supplier of the item it fits at.
-			TArray<int32> Suppliers;
-			TArray<double> Taken;
-			for (const FSTServiceSource& Source : Service.Sources)
+			const int32 Known = Suppliers.IndexOfByKey(Source.Supplier);
+			if (Known == INDEX_NONE)
 			{
-				if (Source.Item.Get() == Item)
-				{
-					Suppliers.Add(Source.Supplier);
-					Taken.Add(Source.Taken);
-				}
+				Suppliers.Add(Source.Supplier);
+				Taken.Add(Source.Taken);
 			}
-			TArray<int32> Order;
-			const int32 First = PickByRank(Taken, Count, Rank);
-			if (Suppliers.IsValidIndex(First))
+			else
 			{
-				Order.Add(Suppliers[First]);
+				Taken[Known] += Source.Taken;
 			}
-			for (const int32 Supplier : Suppliers)
-			{
-				Order.AddUnique(Supplier);
-			}
-			AFGTrainStationIdentifier* From = nullptr;
-			AFGBuildableTrainPlatformCargo* FromPlatform = nullptr;
-			for (const int32 Supplier : Order)
-			{
-				AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Supplier) ? mSuppliers[Supplier].Station.Get() : nullptr;
-				const TArray<TArray<AFGRailroadVehicle*>> Maps = Station ? GetDockMaps(Train, Station) : TArray<TArray<AFGRailroadVehicle*>>();
-				const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Car) : INDEX_NONE;
-				const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr);
-				AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
-				const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-				// A Push platform's cargo is its own push service's.
-				if (Config && Config->Role == ESTRole::Supply && Config->Distribution == ESTDistribution::Pull && Config->FindRule(Item))
-				{
-					From = Station;
-					FromPlatform = Cargo;
-					break;
-				}
-			}
-			if (!From)
-			{
-				Unused.Add(FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), STLayout::GetCars(Train).IndexOfByKey(Car) + 1, *STNames::Item(Item)));
-				continue;
-			}
-			if (!Pickups.Contains(From))
-			{
-				Pickups.Add(From).Station = From;
-				PickupOrder.Add(From);
-			}
-			const int32 Amount = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
-			Pickups[From].Work.Add(MakeWork(Car, Item, true, Amount, FromPlatform));
-			const TArray<AFGBuildableTrainPlatform*> Here = STLayout::GetPlatforms(Delivery.Station ? Delivery.Station->GetStation() : nullptr);
-			Delivery.Work.Add(MakeWork(Car, Item, false, Amount, Here.IsValidIndex(Each.Index) ? Cast<AFGBuildableTrainPlatformCargo>(Here[Each.Index]) : nullptr));
 		}
-		if (PickupOrder.Num() == 0)
+		TArray<int32> Order;
+		const int32 Picked = PickByRank(Taken, Count, Rank);
+		if (Suppliers.IsValidIndex(Picked))
 		{
-			OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("no car can load: %s"), *FString::Join(Unused, TEXT("; "))) : FString(TEXT("no supplier for its pattern"));
-			return false;
+			Order.Add(Suppliers[Picked]);
 		}
-		// The pickups in the order of the shortest round from the consumer and back.
-		for (AFGTrainStationIdentifier* Station : OrderStops(Delivery.Station.Get(), PickupOrder, IsPushPull(Train)))
+		for (const int32 Supplier : Suppliers)
 		{
-			Legs.Add(Pickups[Station]);
+			Order.AddUnique(Supplier);
 		}
-		Legs.Add(MoveTemp(Delivery));
+		AFGTrainStationIdentifier* From = nullptr;
+		AFGBuildableTrainPlatformCargo* FromPlatform = nullptr;
+		for (const int32 Supplier : Order)
+		{
+			AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Supplier) ? mSuppliers[Supplier].Station.Get() : nullptr;
+			const TArray<TArray<AFGRailroadVehicle*>> Maps = Station ? GetDockMaps(Train, Station) : TArray<TArray<AFGRailroadVehicle*>>();
+			const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Car) : INDEX_NONE;
+			const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr);
+			AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
+			const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
+			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Item))
+			{
+				From = Station;
+				FromPlatform = Cargo;
+				break;
+			}
+		}
+		if (!From)
+		{
+			Unused.Add(FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), All.IndexOfByKey(Car) + 1, *STNames::Item(Item)));
+			continue;
+		}
+		// A full car loaded, and a full car planned at each of its consumers: each takes what it has room for.
+		const int32 Amount = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
+		Leg(From).Work.Add(MakeWork(Car, Item, true, Amount, FromPlatform));
+		for (const int32 Slot : Mine)
+		{
+			if (AFGTrainStationIdentifier* Consumer = Service.Slots[Slot].Station.Get())
+			{
+				Leg(Consumer).Work.Add(MakeWork(Car, Item, false, Amount, Service.Slots[Slot].Platform.Get()));
+			}
+		}
 	}
+	if (!Stations.ContainsByPredicate([&LegAt](AFGTrainStationIdentifier* Station) { return LegAt[Station].GetItems(true).Num() > 0; }))
+	{
+		OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("no car can load: %s"), *FString::Join(Unused, TEXT("; "))) : FString(TEXT("no supplier for its pattern"));
+		return false;
+	}
+	// Its last stop, where it stands between rounds: its service's anchor, else (a car that can't load leaves it out) its
+	// first consumer that it stops at. The others in the order of the shortest round from there.
+	AFGTrainStationIdentifier* Anchor = Service.GetAnchor();
+	if (!LegAt.Contains(Anchor))
+	{
+		const TWeakObjectPtr<AFGTrainStationIdentifier>* Consumer = Service.Pulls.FindByPredicate([&LegAt](const TWeakObjectPtr<AFGTrainStationIdentifier>& Each)
+		{
+			return LegAt.Contains(Each.Get());
+		});
+		Anchor = Consumer ? Consumer->Get() : Stations[0];
+	}
+	TArray<AFGTrainStationIdentifier*> Others = Stations;
+	Others.Remove(Anchor);
+	TArray<FSTJobLeg> Legs;
+	for (AFGTrainStationIdentifier* Station : OrderStops(Anchor, Others, IsPushPull(Train)))
+	{
+		Legs.Add(LegAt[Station]);
+	}
+	Legs.Add(LegAt[Anchor]);
 	// Every car that doesn't work at a stop skips it.
-	const TArray<AFGFreightWagon*> All = STLayout::GetCars(Train);
-	for (FSTJobLeg& Leg : Legs)
+	for (FSTJobLeg& Each : Legs)
 	{
 		for (AFGFreightWagon* Car : All)
 		{
-			if (!Leg.Work.ContainsByPredicate([Car](const FSTCarWork& Work) { return Work.Car == Car; }))
+			if (!Each.Work.ContainsByPredicate([Car](const FSTCarWork& Work) { return Work.Car == Car; }))
 			{
-				Leg.SkipCars.Add(Car);
+				Each.SkipCars.Add(Car);
 			}
 		}
 	}
 	OutJob.Legs = MoveTemp(Legs);
 	OutJob.Kind = ESTJobKind::Loop;
-	OutJob.AnchorStation = Service.GetAnchor();
+	OutJob.AnchorStation = Anchor;
 	OutJob.Loop = Service.GetKey();
 	OutJob.Summary = SummarizeLegs(OutJob.Legs);
 	OutWhy = Unused.Num() > 0 ? FString::Printf(TEXT("unused: %s"), *FString::Join(Unused, TEXT("; "))) : FString();
 	return true;
-}
-
-TArray<FSTCarWork> ASTSubsystem::GetPushUnloads(const AFGTrain* Train, const FSTService& Service, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
-	FString& OutConflict) const
-{
-	OutConflict.Reset();
-	TArray<FSTCarWork> Unloads;
-	const TArray<TArray<AFGRailroadVehicle*>> Maps = Consumer ? GetDockMaps(Train, Consumer) : TArray<TArray<AFGRailroadVehicle*>>();
-	if (Maps.Num() == 0)
-	{
-		return Unloads;
-	}
-	const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Consumer->GetStation());
-	// The slots whose cars stand beside a Demand platform there, and where.
-	TArray<TPair<int32, int32>> Beside;
-	for (int32 Slot = 0; Slot < Service.Slots.Num() && Slot < Cars.Num(); ++Slot)
-	{
-		const int32 Position = Maps[0].IndexOfByKey(Cars[Slot]);
-		AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
-		const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-		if (!Config || Config->Role != ESTRole::Demand)
-		{
-			continue;
-		}
-		Beside.Emplace(Slot, Position);
-		for (const TWeakObjectPtr<UClass>& Item : Service.Slots[Slot].Items)
-		{
-			if (Item.Get() && Config->FindRule(Item.Get()) && STLayout::ItemFitsCargoType(Item.Get(), STLayout::GetPlatformCargoType(Cargo)))
-			{
-				Unloads.Add(MakeWork(Cars[Slot], Item.Get(), false, static_cast<int32>(STLayout::GetCarCapacity(Cars[Slot], Item.Get())), Cargo));
-			}
-		}
-	}
-	// Without Freight Car Control no car skips the stop: the game unloads an item unloaded there from every car beside a
-	// Demand platform, also into one that doesn't take it.
-	if (IsFccAvailable())
-	{
-		return Unloads;
-	}
-	for (const TPair<int32, int32>& Each : Beside)
-	{
-		AFGFreightWagon* Car = Cars[Each.Key];
-		for (const TWeakObjectPtr<UClass>& Item : Service.Slots[Each.Key].Items)
-		{
-			const bool bUnloadedHere = Unloads.ContainsByPredicate([&Item](const FSTCarWork& Work) { return Work.Item.Get() == Item.Get(); });
-			const bool bHere = Unloads.ContainsByPredicate([&Item, Car](const FSTCarWork& Work) { return Work.Car == Car && Work.Item.Get() == Item.Get(); });
-			if (bUnloadedHere && !bHere)
-			{
-				OutConflict = FString::Printf(TEXT("without Freight Car Control car %d would unload %s at %s into platform %d, which doesn't take it"),
-					STLayout::GetCars(Train).IndexOfByKey(Car) + 1, *STNames::Item(Item.Get()), *STLayout::Name(Consumer), Each.Value + 1);
-				return Unloads;
-			}
-		}
-	}
-	return Unloads;
 }
 
 bool ASTSubsystem::HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Service) const
@@ -524,7 +474,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			CheckDepotDrive(State);
 			return;
 		}
-		WakeFromDepot(State, Assigned ? TEXT("it serves another consumer now") : TEXT("its consumer has no service any more"));
+		WakeFromDepot(State, Assigned ? TEXT("it is on another service now") : TEXT("its service is gone"));
 	}
 	FSTJob Service;
 	FString Why;
@@ -579,7 +529,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			State.ClearingSince = Now();
 			State.ClearTried.Reset();
 		}
-		AFGTrainStationIdentifier* Old = State.bHasJob && State.Job.Kind == ESTJobKind::Loop ? State.Job.AnchorStation.Get() : nullptr;
+		AFGTrainStationIdentifier* Old = State.bHasJob && State.Job.Kind == ESTJobKind::Loop ? State.Job.Loop.GetFirst() : nullptr;
 		if (After == ESTJobKind::Deliver && State.Job.AnchorStation)
 		{
 			State.ClearTried.Add(State.Job.AnchorStation.Get());
@@ -651,16 +601,19 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		});
 		Service.Leg = FMath::Max(0, Unload != INDEX_NONE ? Unload : Service.GetFirstLeg(true));
 	}
-	// The pattern its cars carry on the service: what they load or unload at its anchor, the last stop.
+	// The pattern its cars carry on the service: what each loads and unloads on it.
 	State.CarSets.Reset();
 	for (AFGFreightWagon* Car : STLayout::GetCars(Train))
 	{
 		FSTCarItems& Items = State.CarSets.AddDefaulted_GetRef();
-		for (const FSTCarWork& Work : Service.Legs.Last().Work)
+		for (const FSTJobLeg& Leg : Service.Legs)
 		{
-			if (Work.Car == Car)
+			for (const FSTCarWork& Work : Leg.Work)
 			{
-				Items.Items.AddUnique(Work.Item);
+				if (Work.Car == Car)
+				{
+					Items.Items.AddUnique(Work.Item);
+				}
 			}
 		}
 	}
@@ -793,9 +746,16 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		const FSTJobLeg& Leg = State.Job.Legs[Index];
 		FTimeTableStop& Stop = Stops.AddDefaulted_GetRef();
 		Stop.Station = Leg.Station;
-		// Wait for full cars: a service's stops that load wait for full cars, and its anchor for full or empty ones; a push
-		// service's consumers don't, as a car may serve several.
-		const bool bWaitFull = mSettings.bWaitForFullCars && State.Job.Kind == ESTJobKind::Loop
+		// Wait for full cars: a service's stops that load wait for full cars, and its anchor for full or empty ones; not a
+		// stop where a shared car unloads, which keeps the rest for its other consumers.
+		const bool bShared = Leg.Work.ContainsByPredicate([&State, &Leg](const FSTCarWork& Work)
+		{
+			return !Work.bLoad && State.Job.Legs.ContainsByPredicate([&Work, &Leg](const FSTJobLeg& Other)
+			{
+				return &Other != &Leg && Other.Work.ContainsByPredicate([&Work](const FSTCarWork& Each) { return !Each.bLoad && Each.Car == Work.Car; });
+			});
+		});
+		const bool bWaitFull = mSettings.bWaitForFullCars && State.Job.Kind == ESTJobKind::Loop && !bShared
 			&& (Index == Count - 1 || Leg.Work.ContainsByPredicate([](const FSTCarWork& Work) { return Work.bLoad; }));
 		Stop.DockingRuleSet = MakeRules(Leg, bWaitFull);
 		for (AFGRailroadVehicle* Car : Leg.SkipCars)

@@ -412,9 +412,8 @@ namespace
 		TEXT("/st status | jobs | fit"),
 		TEXT("/st monitor [text]   (consumers, suppliers and trains of the service plan; text prints it in chat)"),
 		TEXT("/st depots   (each depot signal's spot, or why it can't be used, and the train parked there)"),
-		TEXT("/st platform [supply|demand|sink|off] [item, item...] | /st platform push|pull | /st platform priority low|medium|high | /st platform copy"),
+		TEXT("/st platform [supply|demand|sink|off] [item, item...] | /st platform priority low|medium|high | /st platform copy"),
 		TEXT("/st station | /st station priority low|medium|high   (every Demand platform of the station)"),
-		TEXT("/st distribution push|pull   (every Supply platform: its station's trains take its items to consumers, or consumers' services fetch them)"),
 		TEXT("/st setup [apply] [keepname]   (platform roles, items and a name for the station you look at, from its factory)"),
 		TEXT("/st setup all [apply] [keepname]   (every station; report in Saved/SmartTrains; apply is admin only)"),
 		TEXT("/st setup format <text> | words <loads> <unloads several> <unloads one> [both] | default   (how stations are named)"),
@@ -615,12 +614,6 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 			Sender->SendChatMessage(Result, Copied < 0 ? FLinearColor::Red : FLinearColor::White);
 			return Copied < 0 ? EExecutionStatus::UNCOMPLETED : EExecutionStatus::COMPLETED;
 		}
-		if (Arguments.Num() >= 2 && (Arguments[1].Equals(TEXT("push"), ESearchCase::IgnoreCase) || Arguments[1].Equals(TEXT("pull"), ESearchCase::IgnoreCase)))
-		{
-			Subsystem->SetPlatformDistribution(Platform, Arguments[1].Equals(TEXT("push"), ESearchCase::IgnoreCase) ? ESTDistribution::Push : ESTDistribution::Pull, Who);
-			Send(Sender, Subsystem->DescribePlatform(Platform));
-			return EExecutionStatus::COMPLETED;
-		}
 		if (Arguments.Num() >= 2 && Arguments[1].Equals(TEXT("priority"), ESearchCase::IgnoreCase))
 		{
 			const TOptional<ESTPriority> Priority = Arguments.Num() >= 3 ? STNames::ParsePriority(Arguments[2]) : TOptional<ESTPriority>();
@@ -716,24 +709,6 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 			Sender->SendChatMessage(FString::Printf(TEXT("%d Demand platforms of %s set to %s priority."), Changed, *STLayout::Name(Station), STNames::Priority(Priority.GetValue())));
 		}
 		Send(Sender, Subsystem->DescribeStation(Station));
-		return EExecutionStatus::COMPLETED;
-	}
-
-	if (Verb == TEXT("distribution"))
-	{
-		const FString Mode = Arguments.Num() > 1 ? Arguments[1].ToLower() : FString();
-		if (Mode != TEXT("push") && Mode != TEXT("pull"))
-		{
-			Sender->SendChatMessage(TEXT("Usage: /st distribution push|pull   (sets every Supply platform)"), FLinearColor::Red);
-			return EExecutionStatus::BAD_ARGUMENTS;
-		}
-		if (!Allowed(Sender, *Subsystem, STAccess::EChange::Network, TEXT("switch every Supply platform between push and pull")))
-		{
-			return EExecutionStatus::UNCOMPLETED;
-		}
-		const ESTDistribution Distribution = Mode == TEXT("push") ? ESTDistribution::Push : ESTDistribution::Pull;
-		const int32 Changed = Subsystem->SetAllDistribution(Distribution, Who);
-		Sender->SendChatMessage(FString::Printf(TEXT("%d Supply platforms set to %s."), Changed, STNames::Distribution(Distribution)));
 		return EExecutionStatus::COMPLETED;
 	}
 

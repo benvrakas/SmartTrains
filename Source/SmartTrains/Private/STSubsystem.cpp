@@ -427,38 +427,6 @@ int32 ASTSubsystem::SetStationPriority(AFGTrainStationIdentifier* Station, ESTPr
 	return Changed;
 }
 
-bool ASTSubsystem::SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause)
-{
-	FSTPlatformConfig* Config = FindPlatformConfig(Platform);
-	if (!Config || Config->Distribution == Distribution)
-	{
-		return false;
-	}
-	int32 Index = INDEX_NONE;
-	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform, &Index);
-	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORM %s #%d (%s): %s -> %s by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
-		STNames::Distribution(Config->Distribution), STNames::Distribution(Distribution), *Cause);
-	Config->Distribution = Distribution;
-	Config->EditedBy = Cause;
-	return true;
-}
-
-int32 ASTSubsystem::SetAllDistribution(ESTDistribution Distribution, const FString& Cause)
-{
-	int32 Changed = 0;
-	for (FSTPlatformConfig& Config : mPlatforms)
-	{
-		if (IsValid(Config.Platform) && Config.Role == ESTRole::Supply && Config.Distribution != Distribution)
-		{
-			Config.Distribution = Distribution;
-			Config.EditedBy = Cause;
-			++Changed;
-		}
-	}
-	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORMS: %d Supply platforms set to %s by %s"), Changed, STNames::Distribution(Distribution), *Cause);
-	return Changed;
-}
-
 bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest)
 {
 	if (!Train)
@@ -1656,9 +1624,7 @@ TArray<FString> ASTSubsystem::DescribePlatform(const AFGBuildableTrainPlatformCa
 {
 	TArray<FString> Lines;
 	const FSTPlatformView View = MakePlatformView(Platform, 0);
-	const FString Setting = View.Role == ESTRole::Supply ? FString::Printf(TEXT(" (%s)"), STNames::Distribution(View.Distribution))
-		: View.Role == ESTRole::Demand ? FString::Printf(TEXT(" (%s priority)"), STNames::Priority(View.Priority))
-		: FString();
+	const FString Setting = View.Role == ESTRole::Demand ? FString::Printf(TEXT(" (%s priority)"), STNames::Priority(View.Priority)) : FString();
 	Lines.Add(FString::Printf(TEXT("%s: %s%s, %s mode"), *View.Title, STNames::Role(View.Role), *Setting,
 		Platform && Platform->GetIsInLoadMode() ? TEXT("load") : TEXT("unload")));
 	if (View.Role == ESTRole::Off)
@@ -1698,24 +1664,15 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 	Lines.Add(FString::Printf(TEXT("Station %s"), *STLayout::Name(Station)));
 	if (const FSTService* Service = FindPullService(Station))
 	{
-		Lines.Add(FString::Printf(TEXT("  Consumer (%s priority): %.2f car loads/min, round trip %.1f min, %d trains on its service (target %d)%s"), STNames::Priority(Service->Priority),
-			Service->Rate, Service->RoundTrip / 60.0, Service->Trains.Num(), Service->Target, Service->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Service->Problem)));
+		Lines.Add(FString::Printf(TEXT("  Consumer (%s priority)%s: %.2f car loads/min, round trip %.1f min, trains stand at %s between rounds, %d trains on its service (target %d)%s"),
+			STNames::Priority(Service->Priority), Service->Pulls.Num() > 1 ? *FString::Printf(TEXT(" on the merged service %s"), *Service->GetName()) : TEXT(""), Service->Rate,
+			Service->RoundTrip / 60.0, *STLayout::Name(Service->GetAnchor()), Service->Trains.Num(), Service->Target,
+			Service->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Service->Problem)));
 		const FString Raise = Service->DescribeRaise();
 		if (!Raise.IsEmpty())
 		{
 			Lines.Add(TEXT("  ") + Raise);
 		}
-	}
-	if (const FSTService* Push = FindPushService(Station))
-	{
-		TArray<FString> Consumers;
-		for (const AFGTrainStationIdentifier* Consumer : Push->GetConsumers())
-		{
-			Consumers.Add(STLayout::Name(Consumer));
-		}
-		Lines.Add(FString::Printf(TEXT("  Push service (%s priority) to %s: %.2f car loads/min, round trip %.1f min, %d trains on it (target %d)%s"), STNames::Priority(Push->Priority),
-			*FString::Join(Consumers, TEXT(", ")), Push->Rate, Push->RoundTrip / 60.0, Push->Trains.Num(), Push->Target,
-			Push->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Push->Problem)));
 	}
 	for (const FSTSourceView& Each : FindServicesTaking(Station, nullptr))
 	{

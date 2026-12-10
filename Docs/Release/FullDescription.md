@@ -14,10 +14,7 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Platforms:** open a freight or fluid platform: the SmartTrains panel beside it shows its role, items, rate, the
   train docked there and the next one due, with when it arrives; **Settings** opens the editor, which also lists the
   services taking from a supply platform and where a demand platform's items come from.
-  - **Supply:** managed trains pick items up here. **Push or pull** (Pull by default): with Pull, consumers' services
-    come and load what their factories need. With Push, the station gets its own service: its trains load
-    there until full and take the items round the consumers that need them. `/st distribution push` or `pull` sets
-    every Supply platform at once.
+  - **Supply:** managed trains pick items up here.
   - **Demand:** managed trains deliver here. Several items on one platform make an item group: the car beside it
     carries one of them.
   - **Sink:** cargo a train no longer needs after switching services (any item or fluid) that no station took within
@@ -52,13 +49,20 @@ gets follows how much it needs compared with the rest of your network. You don't
   at the front and back included.
 - **Services:** each train serving a consumer runs one service, over and over: it loads what each supplier of its
   pattern has, then unloads what fits at the consumer, and goes round again. It never waits at a platform for more cargo
-  or room, so it doesn't hold up the trains behind it; partly filled cars just mean another round. An emptied train
-  waits at its consumer until its suppliers hold at least half a load for it, instead of driving there for nothing; a
-  full train whose consumer has no room waits there too and docks again as the factory makes room. It waits standing in
-  the station with its autopilot off, not docked, so you can open the train and the platforms; it leaves at once if
-  another train needs that station. Its timetable repeats by
-  itself. The Mods menu setting **Wait for full cars** (off by default) makes it wait at suppliers until its cars are
-  full and at the consumer until they are empty.
+  or room, so it doesn't hold up the trains behind it; partly filled cars just mean another round. Its timetable repeats
+  by itself.
+- **Merged services:** consumers whose services together need fewer trains share one route. Two stations that
+  supply each other get one train that runs full both ways; consumers fed from one supplier get trains that load there
+  and drop each consumer its share; a car carrying the same item for two consumers unloads at each. No setting: it
+  happens where it saves at least a quarter of a train, and the station menu shows the route.
+- **Where a train waits:** between rounds a train waits at a station only its own service uses, so it blocks no one:
+  usually its consumer, or the supplier it alone loads at. At a consumer an emptied train waits until its round will
+  bring at least half a load; a full one whose consumer has no room docks again as the factory makes room. At a
+  supplier it waits to be full, then until its consumers will take half a load. It leaves sooner when a consumer is
+  running short, and at once if another train needs the station. It waits standing in the station with its autopilot
+  off, not docked, so you can open the train and the platforms. The Mods menu setting **Wait for full cars** (off by
+  default) makes it wait at loading stops until its cars are full and at its waiting station until they are full or
+  empty.
 - **How many trains each consumer gets:** what its factory uses at most, its theoretical rate from the belts and
   machines behind it (the same scan that names stations), in car loads per minute, times how long its service takes. A
   station unloading into storage or a sink counts what its own belts or pipes carry; one whose machines have no
@@ -69,9 +73,9 @@ gets follows how much it needs compared with the rest of your network. You don't
 - **Suppliers:** each item comes from the nearest supplier with rate to spare, then the next nearest for the rest;
   a supplier's most rate is shared out over the consumers that use it. A consumer whose suppliers can't keep up gets
   trains only for what they can give, so no train runs near empty.
-- **Shortest round:** a service visits its suppliers in the order that makes the whole round shortest, the way back to
-  its consumer included. A train passes a supplier when the cars that load there already hold enough to fill their
-  platforms at the consumer, counting what the factory can use at most before the train arrives.
+- **Shortest round:** a service visits its stations in the order that makes the whole round shortest, the way back
+  included. A train passes a supplier when the cars that load there already hold enough to fill their platforms at the
+  consumer, counting what the factory can use at most before the train arrives.
 - **Fewer trains than consumers:** the consumers with the smallest needs get none, Low priority ones first; the
   monitor lists them as unserved and says why.
 - **Changes are slow and clean:** trains are only shared out again when a factory's rate, a station's pattern or the

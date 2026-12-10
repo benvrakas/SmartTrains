@@ -25,11 +25,6 @@ const TCHAR* STNames::Priority(ESTPriority Priority)
 	}
 }
 
-const TCHAR* STNames::Distribution(ESTDistribution Distribution)
-{
-	return Distribution == ESTDistribution::Push ? TEXT("Push") : TEXT("Pull");
-}
-
 bool STNames::Unloads(ESTRole Role)
 {
 	return Role == ESTRole::Demand || Role == ESTRole::Sink;
@@ -199,8 +194,7 @@ AFGTrainStationIdentifier* FSTLoopKey::GetFirst() const
 
 bool FSTLoopKey::Contains(const AFGTrainStationIdentifier* Station) const
 {
-	auto Is = [Station](const TObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; };
-	return Station && (Pulls.ContainsByPredicate(Is) || Pushes.ContainsByPredicate(Is));
+	return Station && Pulls.ContainsByPredicate([Station](const TObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; });
 }
 
 FString FSTLoopKey::GetName() const
@@ -209,10 +203,6 @@ FString FSTLoopKey::GetName() const
 	for (const TObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
 	{
 		Names.Add(STLayout::Name(Pull.Get()));
-	}
-	for (const TObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
-	{
-		Names.Add(STLayout::Name(Push.Get()) + TEXT(" (push)"));
 	}
 	return FString::Join(Names, TEXT(" + "));
 }
@@ -225,9 +215,9 @@ bool FSTLoopKey::operator==(const FSTLoopKey& Other) const
 		{
 			return false;
 		}
-		for (int32 Index = 0; Index < A.Num(); ++Index)
+		for (const TObjectPtr<AFGTrainStationIdentifier>& Each : A)
 		{
-			if (A[Index].Get() != B[Index].Get())
+			if (!B.Contains(Each))
 			{
 				return false;
 			}

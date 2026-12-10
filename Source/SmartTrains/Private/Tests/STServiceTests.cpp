@@ -147,43 +147,106 @@ bool FSTServiceSupplierTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Leaving the anchor, a consumer: a train needed elsewhere goes at once; otherwise it unloads what fits, then waits for half a load.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopConsumerExitTest, "SmartTrains.Services.ConsumerExit", ServiceTestFlags)
-bool FSTLoopConsumerExitTest::RunTest(const FString& Parameters)
+// Leaving the anchor: a train another needs goes at once, then a consumer running short sends it with half a load of
+// the short items; otherwise it stays while cargo moves at the anchor and until the cars loading there are full, then
+// goes once its round moves half a load.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceAnchorExitTest, "SmartTrains.Services.AnchorExit", ServiceTestFlags)
+bool FSTServiceAnchorExitTest::RunTest(const FString& Parameters)
 {
 	using STServiceMath::EAnchorExit;
-	auto Decide = [](bool bNeeded, bool bTakesMore, int64 Have, int64 Planned) { return STServiceMath::DecideConsumerExit(bNeeded, bTakesMore, Have, Planned, false, 0, 0, 0.5); };
-	auto DecideShort = [](bool bTakesMore, int64 ShortHave, int64 ShortPlanned) { return STServiceMath::DecideConsumerExit(false, bTakesMore, 0, 100, true, ShortHave, ShortPlanned, 0.5); };
-	TestTrue(TEXT("a full train at a full consumer stays"), Decide(false, false, 0, 100) == EAnchorExit::Stay);
-	TestTrue(TEXT("an emptied train stays while its suppliers hold under half a load"), Decide(false, false, 49, 100) == EAnchorExit::Stay);
-	TestTrue(TEXT("an emptied train goes at half a load"), Decide(false, false, 50, 100) == EAnchorExit::Round);
-	TestTrue(TEXT("a train the consumer still takes from stays, however much supply waits"), Decide(false, true, 100, 100) == EAnchorExit::Stay);
-	TestTrue(TEXT("a train another needs goes, even mid-unload"), Decide(true, true, 0, 100) == EAnchorExit::Needed);
-	TestTrue(TEXT("a train another needs goes, even full"), Decide(true, false, 0, 100) == EAnchorExit::Needed);
-	TestTrue(TEXT("a service that loads nothing doesn't wait"), Decide(false, false, 0, 0) == EAnchorExit::Round);
-	TestTrue(TEXT("a consumer running short sends it mid-unload once half a load of that item waits"), DecideShort(true, 50, 100) == EAnchorExit::Short);
-	TestTrue(TEXT("a consumer running short keeps it while under half a load of that item waits"), DecideShort(true, 49, 100) == EAnchorExit::Stay);
-	TestTrue(TEXT("a train another needs goes first, even when the consumer runs short"),
-		STServiceMath::DecideConsumerExit(true, true, 0, 100, true, 100, 100, 0.5) == EAnchorExit::Needed);
-	return true;
-}
-
-// Leaving the supplier: a push train loads until full, then goes once its consumers take half a load; a consumer running
-// short of what it carries or a train needing the station sends it sooner.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceSupplierExitTest, "SmartTrains.Services.SupplierExit", ServiceTestFlags)
-bool FSTServiceSupplierExitTest::RunTest(const FString& Parameters)
-{
-	using STServiceMath::EAnchorExit;
-	auto Decide = [](bool bGivesMore, bool bFull, int64 Taken) { return STServiceMath::DecideSupplierExit(false, false, 0, 0, bGivesMore, bFull, Taken, 100, 0.5); };
-	auto DecideShort = [](int64 ShortHeld) { return STServiceMath::DecideSupplierExit(false, true, ShortHeld, 100, true, false, 0, 100, 0.5); };
-	TestTrue(TEXT("a train the supplier still gives to stays"), Decide(true, false, 100) == EAnchorExit::Stay);
+	auto Decide = [](bool bWork, bool bLoadsFull, int64 Moves) { return STServiceMath::DecideAnchorExit(false, false, 0, 0, bWork, bLoadsFull, Moves, 100, 0.5); };
+	auto DecideShort = [](bool bWork, int64 ShortMoves) { return STServiceMath::DecideAnchorExit(false, true, ShortMoves, 100, bWork, false, 0, 100, 0.5); };
+	// Gathering, standing at its consumer (nothing loads there, so its loads count as full).
+	TestTrue(TEXT("an emptied train stays while its round would load under half a load"), Decide(false, true, 49) == EAnchorExit::Stay);
+	TestTrue(TEXT("an emptied train goes once its round loads half a load"), Decide(false, true, 50) == EAnchorExit::Round);
+	TestTrue(TEXT("a train the consumer still takes from stays, however much its round would move"), Decide(true, true, 100) == EAnchorExit::Stay);
+	// Distributing, standing at its supplier.
 	TestTrue(TEXT("a train not yet full stays while the supplier has nothing for it"), Decide(false, false, 100) == EAnchorExit::Stay);
 	TestTrue(TEXT("a full train stays while its consumers take under half a load"), Decide(false, true, 49) == EAnchorExit::Stay);
 	TestTrue(TEXT("a full train goes once its consumers take half a load"), Decide(false, true, 50) == EAnchorExit::Round);
-	TestTrue(TEXT("a consumer running short sends it with half a load of that item"), DecideShort(50) == EAnchorExit::Short);
-	TestTrue(TEXT("a consumer running short keeps it while it holds under half a load of that item"), DecideShort(49) == EAnchorExit::Stay);
-	TestTrue(TEXT("a train another needs goes, even loading"), STServiceMath::DecideSupplierExit(true, false, 0, 0, true, false, 0, 100, 0.5) == EAnchorExit::Needed);
-	TestTrue(TEXT("a service that loads nothing doesn't wait"), STServiceMath::DecideSupplierExit(false, false, 0, 0, false, true, 0, 0, 0.5) == EAnchorExit::Round);
+	// Either way.
+	TestTrue(TEXT("a consumer running short sends it once its round moves half a load of that item"), DecideShort(true, 50) == EAnchorExit::Short);
+	TestTrue(TEXT("a consumer running short keeps it while its round moves under half a load of that item"), DecideShort(true, 49) == EAnchorExit::Stay);
+	TestTrue(TEXT("a train another needs goes first, even mid-transfer and with a consumer short"),
+		STServiceMath::DecideAnchorExit(true, true, 100, 100, true, false, 0, 100, 0.5) == EAnchorExit::Needed);
+	TestTrue(TEXT("a service whose round moves nothing doesn't wait"), STServiceMath::DecideAnchorExit(false, false, 0, 0, false, true, 0, 0, 0.5) == EAnchorExit::Round);
+	return true;
+}
+
+namespace
+{
+	// A part with Stations, one car per (position, items, rate) and a round trip of Seconds.
+	STServiceMath::FMergePart MakePart(const TArray<int32>& Stations, const TArray<STServiceMath::FMergeCar>& Cars, double Seconds)
+	{
+		STServiceMath::FMergePart Part;
+		Part.Stations = Stations;
+		Part.Cars = Cars;
+		Part.Seconds = Seconds;
+		return Part;
+	}
+
+	// Merges with nothing kept from a last plan, every merge fitting a train and a merged round of Round seconds (300 s
+	// per station when below 0), unless given.
+	TArray<TArray<int32>> Merge(const TArray<STServiceMath::FMergePart>& Parts, TFunction<bool(const TArray<int32>&)> Kept = nullptr,
+		TFunction<bool(const TArray<int32>&)> Fits = nullptr, double Round = -1.0)
+	{
+		return STServiceMath::MergeParts(Parts, [Round](const STServiceMath::FMergePart& Part) { return Round >= 0.0 ? Round : 300.0 * Part.Stations.Num(); },
+			[&Kept](const TArray<int32>& Group) { return Kept ? Kept(Group) : false; }, [&Fits](const TArray<int32>& Group) { return Fits ? Fits(Group) : true; });
+	}
+
+	// Whether Groups has a group of exactly Members (in any order).
+	bool HasGroup(const TArray<TArray<int32>>& Groups, TArray<int32> Members)
+	{
+		Members.Sort();
+		return Groups.ContainsByPredicate([&Members](TArray<int32> Group)
+		{
+			Group.Sort();
+			return Group == Members;
+		});
+	}
+}
+
+// Merging services: two that run between the same stations with cars at other positions become one route that carries
+// both ways; cars at one position with other items keep them apart; one car can carry the same item for two consumers.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceMergeTest, "SmartTrains.Services.Merge", ServiceTestFlags)
+bool FSTServiceMergeTest::RunTest(const FString& Parameters)
+{
+	using STServiceMath::FMergeCar;
+	// S1 (station 0) unloads X from cars 1 and 3 and loads Y into cars 2 and 4; S2 (station 1) the reverse. Each service
+	// needs 1.5 trains; merged, one route needs 1.5 for both.
+	const TArray<STServiceMath::FMergePart> TwoWay = {MakePart({0, 1}, {{0, 0, 0.15}, {2, 0, 0.15}}, 600.0), MakePart({1, 0}, {{1, 1, 0.15}, {3, 1, 0.15}}, 600.0)};
+	TestTrue(TEXT("S1 and S2 become one route"), HasGroup(Merge(TwoWay), {0, 1}));
+	TestEqual(TEXT("it needs the trains of one"), STServiceMath::NeedOf({{0, 0, 0.15}, {1, 1, 0.15}, {2, 0, 0.15}, {3, 1, 0.15}}, 600.0), 1.5);
+	// The same, but S2's cars stand at S1's positions with other items: no train carries both.
+	const TArray<STServiceMath::FMergePart> Clash = {MakePart({0, 1}, {{0, 0, 0.15}}, 600.0), MakePart({1, 0}, {{0, 1, 0.15}}, 600.0)};
+	TestEqual(TEXT("cars at one position with other items stay apart"), Merge(Clash).Num(), 2);
+	// Two consumers (stations 0 and 1) of one supplier (station 2), each a car of X at position 0 needing a fifth of a
+	// train: one shared car serves both, one train instead of two.
+	const TArray<STServiceMath::FMergePart> Shared = {MakePart({0, 2}, {{0, 0, 0.03}}, 600.0), MakePart({1, 2}, {{0, 0, 0.03}}, 600.0)};
+	TestTrue(TEXT("one shared car for two small consumers"), HasGroup(Merge(Shared), {0, 1}));
+	TArray<FMergeCar> Cars;
+	TestTrue(TEXT("the shared car carries both rates"), STServiceMath::CombineCars({{0, 0, 0.03}}, {{0, 0, 0.03}}, Cars) && Cars.Num() == 1 && FMath::IsNearlyEqual(Cars[0].Rate, 0.06));
+	// Busy consumers gain nothing: the shared car carries both rates over a longer round.
+	const TArray<STServiceMath::FMergePart> Busy = {MakePart({0, 2}, {{0, 0, 0.3}}, 600.0), MakePart({1, 2}, {{0, 0, 0.3}}, 600.0)};
+	TestEqual(TEXT("busy consumers stay apart"), Merge(Busy).Num(), 2);
+	// A chain A -> B -> C -> A: each consumer fetches from the one before it, so one route runs all three.
+	const TArray<STServiceMath::FMergePart> Chain = {MakePart({0, 2}, {{0, 0, 0.1}}, 600.0), MakePart({1, 0}, {{1, 1, 0.1}}, 600.0), MakePart({2, 1}, {{2, 2, 0.1}}, 600.0)};
+	TestTrue(TEXT("a chain becomes one route"), HasGroup(Merge(Chain), {0, 1, 2}));
+	// Too many stations, a round too long, other networks, no train that fits: no merge.
+	const TArray<STServiceMath::FMergePart> Many = {MakePart({0, 1, 2}, {{0, 0, 0.05}}, 900.0), MakePart({3, 4, 5}, {{1, 1, 0.05}}, 900.0)};
+	TestEqual(TEXT("at most five stations"), Merge(Many).Num(), 2);
+	const TArray<STServiceMath::FMergePart> Long = {MakePart({0, 1}, {{0, 0, 0.05}}, 600.0), MakePart({2, 3}, {{1, 1, 0.05}}, 600.0)};
+	TestEqual(TEXT("no round longer than 30 min or the longer part's"), Merge(Long, nullptr, nullptr, 1900.0).Num(), 2);
+	TArray<STServiceMath::FMergePart> Apart = TwoWay;
+	Apart[1].Network = 1;
+	TestEqual(TEXT("other rail networks stay apart"), Merge(Apart).Num(), 2);
+	TestEqual(TEXT("no train fits: no merge"), Merge(TwoWay, nullptr, [](const TArray<int32>&) { return false; }).Num(), 2);
+	// A small saving (2.4 trains apart, 2.28 together) merges only what the last plan had merged.
+	const TArray<STServiceMath::FMergePart> Small = {MakePart({0, 1}, {{0, 0, 0.12}}, 600.0), MakePart({1, 0}, {{1, 1, 0.12}}, 600.0)};
+	TestEqual(TEXT("a tenth of a train saved isn't enough for a new merge"), Merge(Small, nullptr, nullptr, 1140.0).Num(), 2);
+	TestTrue(TEXT("but keeps a merge the last plan had"), HasGroup(Merge(Small, [](const TArray<int32>&) { return true; }, nullptr, 1140.0), {0, 1}));
+	TestEqual(TEXT("no need, no trains"), STServiceMath::TrainsFor(0.0), 0.0);
+	TestEqual(TEXT("a small need takes a whole train"), STServiceMath::TrainsFor(0.2), 1.0);
 	return true;
 }
 

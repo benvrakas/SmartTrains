@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.86.0 (beta)
+
+- **Services merge.** Consumers whose services together need clearly fewer trains (at least a quarter of a train) now
+  share one route. Two stations that supply each other get one train that runs full both ways instead of two trains
+  each half empty; chains of three or more stations work the same way. Consumers fed from one supplier get trains that
+  load there and drop each consumer its share, and a car carrying the same item for two consumers unloads at each and
+  carries the rest on. A route has at most 5 stations and a round of at most 30 minutes (or as long as its longest part
+  was), and only forms when one of your managed trains fits all its stops. A merge stays until it saves nothing, so it
+  doesn't come and go with small changes. The log says `MERGE` when one forms or ends.
+- **One waiting rule.** Between rounds a train waits at a station only its own service uses, so it blocks no one: its
+  consumer when its suppliers are shared, as before, or the supplier only it loads at (also when both ends are its
+  own). Anywhere it stays while cargo still moves there and until its cars loading there are full, then goes when its
+  round will move half a load, sooner when a consumer is running short or another train needs the station. Log lines
+  read `STAND ...` instead of `CONSUMER ...` and `SUPPLIER ...`; the monitor says "Waiting between rounds".
+- **Push and pull are gone.** A distributing route now forms by itself where it saves trains, so the Pull / Push
+  switch, `/st platform push|pull` and `/st distribution push|pull` are removed. A saved Push setting is ignored.
+- A service's need now counts each car's own supply share: a car whose supplier can't keep up no longer lowers the need
+  of the cars whose suppliers can.
+- A merged service keeps all its trains running instead of parking spares at depot signals: one consumer's low use would
+  starve the others. Spare trains go to other services.
+- Trains on a service that merged or split up keep their place on the service their first consumer is in now.
+
 ## 0.85.0 (beta)
 
 - **Loops are called services again.** The menus, the monitor, chat replies, the log and the docs say service where

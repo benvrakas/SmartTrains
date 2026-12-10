@@ -41,18 +41,51 @@ namespace STServiceMath
 		Short,
 		Round,
 	};
-	// A pull service's consumer. Another train needing the station sends it at once. The consumer running short of an item
-	// the train has none left of (bShort) sends it once its suppliers hold Share of a full load of those items
-	// (ShortPlanned) for it (ShortHave). Otherwise it stays while the consumer has room for what it brought, then goes
-	// once its suppliers hold Share of a full load (Planned) for it (Have).
-	EAnchorExit DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave, int64 ShortPlanned,
+	// Another train needing the station sends it at once. A consumer on its round running short (bShort) sends it once
+	// the round moves Share of a full load of the short items (ShortMoves of ShortFull). Otherwise it stays while cargo
+	// can still move at the anchor (bAnchorWork) and until the cars loading there are full (bLoadsFull), then goes once
+	// the round moves Share of a full load (Moves of Full).
+	EAnchorExit DecideAnchorExit(bool bNeeded, bool bShort, int64 ShortMoves, int64 ShortFull, bool bAnchorWork, bool bLoadsFull, int64 Moves, int64 Full,
 		double Share);
-	// A push service's supplier. Another train needing the station sends it at once. A consumer on its round running short
-	// of items it carries (bShort) sends it once it holds Share of a full load of those items (ShortHeld of ShortFull).
-	// Otherwise it stays while the supplier has stock for its room and until it is full (bFull), then goes once its
-	// consumers will take Share of a full load (Full) of what it holds (Taken).
-	EAnchorExit DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull, int64 Taken, int64 Full,
-		double Share);
+
+	// Merging services (Docs/Architecture.md, "Merging services"). A service's car: the platform position it stands at
+	// (from its consumer station), its items (an id: cars at one position with the same id are one shared car) and what
+	// it carries. [car loads/min]
+	struct FMergeCar
+	{
+		int32 Position = INDEX_NONE;
+		int32 Items = INDEX_NONE;
+		double Rate = 0.0;
+	};
+	// A service as merging sees it: its stations (ids), its cars, its rail network, whether only push-pull trains serve
+	// it, and its round trip. [s]
+	struct FMergePart
+	{
+		TArray<int32> Stations;
+		TArray<FMergeCar> Cars;
+		int32 Network = 0;
+		bool bBothEnds = false;
+		double Seconds = 0.0;
+	};
+	// At most this many stations, and a round of at most this long or the longer part's. [s]
+	constexpr int32 MergeStations = 5;
+	constexpr double MergeSeconds = 1800.0;
+	// Merging must save at least this many trains, or more than none for a merge the last plan had.
+	constexpr double MergeSaving = 0.25;
+	// The trains a need takes: none for no need, else at least one.
+	double TrainsFor(double Need);
+	// The need of cars on a round of Seconds: the busiest car's rate times the round trip.
+	double NeedOf(const TArray<FMergeCar>& Cars, double Seconds);
+	// A and B's cars on one train: a car each, and one shared car where both have a car at one position with the same
+	// items. False when they have cars at one position with other items.
+	bool CombineCars(const TArray<FMergeCar>& A, const TArray<FMergeCar>& B, TArray<FMergeCar>& OutCars);
+	// Merges Parts greedily, the biggest saving first, until no two save enough. Two merge when they are on one network,
+	// CombineCars takes their cars, they have at most MergeStations stations together and a round (RoundSeconds) no
+	// longer than MergeSeconds or the longer part's, and the trains they take apart less together (TrainsFor) is at least
+	// MergeSaving (above 0 when Kept, the last plan's merge) and Fits says a train fits them. Kept and Fits get the
+	// parts' indexes. Returns the groups of Parts' indexes, each part in one.
+	TArray<TArray<int32>> MergeParts(const TArray<FMergePart>& Parts, TFunctionRef<double(const FMergePart& Part)> RoundSeconds,
+		TFunctionRef<bool(const TArray<int32>& Group)> Kept, TFunctionRef<bool(const TArray<int32>& Group)> Fits);
 
 	// Whether a consumer platform holding OnPlatform runs dry before a train leaving now is back in Seconds; its factory
 	// takes at most PerSecond from it (below 0: not known). An empty platform always runs short.

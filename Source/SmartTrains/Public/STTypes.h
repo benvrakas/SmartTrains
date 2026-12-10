@@ -40,17 +40,6 @@ enum class ESTPriority : uint8
 	High,
 };
 
-// How a Supply platform's items reach consumers (Docs/Architecture.md, "Push and pull"). The setting is saved and shown;
-// services still pull from every platform until supplier services are built.
-UENUM()
-enum class ESTDistribution : uint8
-{
-	// The default: consumers' services come and load what they need.
-	Pull,
-	// Its station's own trains load here and take the items round the consumers that need them.
-	Push,
-};
-
 // What a managed train is doing.
 UENUM()
 enum class ESTTrainPhase : uint8
@@ -79,7 +68,6 @@ namespace STNames
 {
 	SMARTTRAINS_API const TCHAR* Role(ESTRole Role);
 	SMARTTRAINS_API const TCHAR* Priority(ESTPriority Priority);
-	SMARTTRAINS_API const TCHAR* Distribution(ESTDistribution Distribution);
 	// True for roles whose platforms managed trains unload at (Demand, Sink).
 	SMARTTRAINS_API bool Unloads(ESTRole Role);
 	SMARTTRAINS_API const TCHAR* Phase(ESTTrainPhase Phase);
@@ -126,10 +114,6 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	// Several items on a Demand platform make its car's slot an item group: the car carries any one of them.
 	UPROPERTY(SaveGame)
 	TArray<FSTItemRule> Items;
-
-	// Supply platforms: push or pull (ESTDistribution).
-	UPROPERTY(SaveGame)
-	ESTDistribution Distribution = ESTDistribution::Pull;
 
 	// Demand platforms: how the service unloading here gets trains (ESTPriority).
 	UPROPERTY(SaveGame)
@@ -276,19 +260,22 @@ struct SMARTTRAINS_API FSTLoopKey
 {
 	GENERATED_BODY()
 
-	// A pull service's consumer stations, or a push service's supplier station (Docs/Architecture.md, "Push and pull").
+	// Its consumer stations, in no set order (a merged service has several).
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pulls;
 
+	// The supplier station of a push service, which 0.83.0 to 0.85.0 had; a key with one names no service now.
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pushes;
 
 	bool IsEmpty() const { return Pulls.Num() == 0 && Pushes.Num() == 0; }
-	// Its first consumer station, or null (a push service).
+	// Its first consumer station, or null.
 	AFGTrainStationIdentifier* GetFirst() const;
+	// Whether Station is one of its consumers.
 	bool Contains(const AFGTrainStationIdentifier* Station) const;
-	// Its stations' names, "A + B", or "S (push)".
+	// Its consumers' names, "A + B".
 	FString GetName() const;
+	// The same stations, in any order.
 	bool operator==(const FSTLoopKey& Other) const;
 	bool operator!=(const FSTLoopKey& Other) const { return !(*this == Other); }
 };

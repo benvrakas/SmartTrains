@@ -73,9 +73,6 @@ struct SMARTTRAINS_API FSTPlatformChip
 	UPROPERTY()
 	bool bFluid = false;
 
-	UPROPERTY()
-	ESTDistribution Distribution = ESTDistribution::Pull;
-
 	// Demand platforms: its priority, and the one it runs at (FSTServiceSlot::Effective).
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
@@ -162,10 +159,6 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	TArray<FSTItemRule> Items;
 
-	// Supply platforms: push or pull.
-	UPROPERTY()
-	ESTDistribution Distribution = ESTDistribution::Pull;
-
 	// Demand platforms: its priority, and when it runs at a higher one, why ("Runs as High: ...").
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
@@ -195,9 +188,9 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	int32 Services = 0;
 
-	// Supply: each service taking one of its items from its station with its push or pull (Station is the service's name,
-	// Taken that service's take from this station, Rate what the service carries of the item). Demand: each supplier of
-	// its items (ASTSubsystem::FindSuppliersOf).
+	// Supply: each service taking one of its items from its station (Station is the service's name, Taken that service's
+	// take from this station, Rate what the service carries of the item). Demand: each supplier of its items
+	// (ASTSubsystem::FindSuppliersOf).
 	UPROPERTY()
 	TArray<FSTSourceView> Links;
 
@@ -225,9 +218,6 @@ struct SMARTTRAINS_API FSTPlatformSettings
 
 	UPROPERTY()
 	TArray<FSTItemRule> Items;
-
-	UPROPERTY()
-	ESTDistribution Distribution = ESTDistribution::Pull;
 
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
@@ -316,17 +306,13 @@ struct SMARTTRAINS_API FSTServiceView
 {
 	GENERATED_BODY()
 
-	// Its consumer's name, or "S (push)".
+	// Its consumers' names, "A + B".
 	UPROPERTY()
 	FString Name;
 
-	// The station is its consumer; else the station loads Items on it, or unloads them (bUnloads: a push service's
-	// consumer), Taken in all. [car loads/min]
+	// The station is one of its consumers; else the station loads Items on it, Taken in all. [car loads/min]
 	UPROPERTY()
 	bool bOwn = false;
-
-	UPROPERTY()
-	bool bUnloads = false;
 
 	UPROPERTY()
 	TArray<TSubclassOf<UFGItemDescriptor>> Items;
@@ -334,12 +320,11 @@ struct SMARTTRAINS_API FSTServiceView
 	UPROPERTY()
 	float Taken = 0.f;
 
-	// Its stations in the order its trains run them, where it loads first: its pickups then its consumer (pull), or its
-	// supplier then its consumers (push).
+	// Its stations in the order its trains run them, from where they stand between rounds.
 	UPROPERTY()
 	TArray<FString> Route;
 
-	// A car per slot, by its first item.
+	// A car per platform position (a shared car once), by its first item.
 	UPROPERTY()
 	TArray<TSubclassOf<UFGItemDescriptor>> Cars;
 
@@ -425,8 +410,7 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	bool bPriorityMixed = false;
 
-	// Every service it takes part in: its own first (a consumer), then those loading or unloading here, its own push
-	// service first, then most taken first.
+	// Every service it takes part in: its own first (a consumer), then those loading here, most taken first.
 	UPROPERTY()
 	TArray<FSTServiceView> Services;
 

@@ -319,8 +319,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	FString StripKey;
 	for (const FSTPlatformChip& Chip : View->Platforms)
 	{
-		StripKey += FString::Printf(TEXT("%d:%d:%d:%d:%d:"), Chip.Index, static_cast<int32>(Chip.Role), static_cast<int32>(Chip.Distribution), static_cast<int32>(Chip.Priority),
-			static_cast<int32>(Chip.Effective));
+		StripKey += FString::Printf(TEXT("%d:%d:%d:%d:"), Chip.Index, static_cast<int32>(Chip.Role), static_cast<int32>(Chip.Priority), static_cast<int32>(Chip.Effective));
 		for (const TSubclassOf<UFGItemDescriptor>& Item : Chip.Items)
 		{
 			StripKey += GetNameSafe(Item.Get()) + TEXT(",");
@@ -342,8 +341,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 			UVerticalBox* Outer = MakeCard(nullptr, RoleColor, FMargin(0.f, 3.f, 0.f, 0.f), FMargin(0.f), &Edge);
 			Width->AddChild(Edge);
 			UVerticalBox* Tile = MakeCard(Outer, Chip.Role == ESTRole::Off ? STStyle::Inset : STStyle::Card, FMargin(7.f, 5.f), FMargin(0.f));
-			MakeTinted(Tile, FText::FromString(Chip.Role == ESTRole::Supply ? FString::Printf(TEXT("P%d · %s · %s"), Chip.Index + 1, STNames::Role(Chip.Role), STNames::Distribution(Chip.Distribution))
-				: FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))), 9, STStyle::Muted, true, false);
+			MakeTinted(Tile, FText::FromString(FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))), 9, STStyle::Muted, true, false);
 			if (Chip.Items.Num() == 0)
 			{
 				MakeTinted(Tile, Chip.Role == ESTRole::Sink ? LOCTEXT("SinkAny", "Any cargo") : LOCTEXT("NotUsed", "Not used"), 10, STStyle::Muted, false, true,
@@ -480,7 +478,7 @@ void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 		if (!Service.bOwn)
 		{
 			Key += Service.Name + FString::Join(Service.Route, TEXT("|")) + Service.Problem + Service.PriorityNote
-				+ FString::Printf(TEXT("#%d:%d:%d:%d:%d:%.2f:%.0f;"), Service.Cars.Num(), Service.bUnloads ? 1 : 0, Service.Trains, Service.Target, Service.AtDepot, Service.Taken, Service.RoundTrip);
+				+ FString::Printf(TEXT("#%d:%d:%d:%d:%.2f:%.0f;"), Service.Cars.Num(), Service.Trains, Service.Target, Service.AtDepot, Service.Taken, Service.RoundTrip);
 		}
 	}
 	mServices->SetVisibility(Key.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -509,7 +507,7 @@ void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 		{
 			Items.Add(STNames::Item(Item));
 		}
-		FString Detail = FString::Printf(TEXT("%s %s here: %.2f car loads/min"), Service.bUnloads ? TEXT("Unloads") : TEXT("Loads"), *FString::Join(Items, TEXT(", ")), Service.Taken);
+		FString Detail = FString::Printf(TEXT("Loads %s here: %.2f car loads/min"), *FString::Join(Items, TEXT(", ")), Service.Taken);
 		if (Service.RoundTrip > 0.f)
 		{
 			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Service.RoundTrip));

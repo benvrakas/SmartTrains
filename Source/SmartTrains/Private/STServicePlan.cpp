@@ -285,49 +285,33 @@ void ASTSubsystem::BuildSupplyAndDemand()
 		Machines.Remove(nullptr);
 		return Machines;
 	};
-	// Suppliers, per station, item and distribution: an item on Pull and on Push platforms gives one of each, the item's
-	// rate split by their platform counts. The Push one comes first, so flows take from it before the Pull one.
+	// Suppliers, per station and item.
 	for (TPair<AFGTrainStationIdentifier*, TArray<TPair<int32, const FSTPlatformConfig*>>>& Each : ByStation)
 	{
 		const FStationRates* Rates = mStationRates.Find(Each.Key);
-		// Per item: its Pull platforms (Key) and Push platforms (Value).
-		TMap<UClass*, TPair<int32, int32>> Counts;
+		TArray<UClass*> Items;
 		for (const TPair<int32, const FSTPlatformConfig*>& Platform : Each.Value)
 		{
 			if (Platform.Value->Role != ESTRole::Supply)
 			{
 				continue;
 			}
-			TSet<UClass*> Items;
 			for (const FSTItemRule& Rule : Platform.Value->Items)
 			{
-				Items.Add(Rule.Item.Get());
-			}
-			Items.Remove(nullptr);
-			for (UClass* Item : Items)
-			{
-				TPair<int32, int32>& Count = Counts.FindOrAdd(Item, TPair<int32, int32>(0, 0));
-				++(Platform.Value->Distribution == ESTDistribution::Push ? Count.Value : Count.Key);
+				if (Rule.Item)
+				{
+					Items.AddUnique(Rule.Item.Get());
+				}
 			}
 		}
-		for (const TPair<UClass*, TPair<int32, int32>>& Item : Counts)
+		for (UClass* Item : Items)
 		{
-			const double* Scanned = Rates ? Rates->Out.Find(Item.Key) : nullptr;
-			const double PerMinute = Scanned && *Scanned > 0.0 ? *Scanned : STSetup::GetRecipeRate(MachinesOf(Each.Value, ESTRole::Supply, Item.Key), Item.Key, true);
-			const int32 All = Item.Value.Key + Item.Value.Value;
-			for (const ESTDistribution Distribution : {ESTDistribution::Push, ESTDistribution::Pull})
-			{
-				const int32 Platforms = Distribution == ESTDistribution::Push ? Item.Value.Value : Item.Value.Key;
-				if (Platforms == 0)
-				{
-					continue;
-				}
-				FSTSupplier& Supplier = mSuppliers.AddDefaulted_GetRef();
-				Supplier.Station = Each.Key;
-				Supplier.Item = Item.Key;
-				Supplier.Distribution = Distribution;
-				Supplier.Rate = PerMinute > 0.0 ? ToCarLoads(Item.Key, PerMinute) * Platforms / All : -1.0;
-			}
+			const double* Scanned = Rates ? Rates->Out.Find(Item) : nullptr;
+			const double PerMinute = Scanned && *Scanned > 0.0 ? *Scanned : STSetup::GetRecipeRate(MachinesOf(Each.Value, ESTRole::Supply, Item), Item, true);
+			FSTSupplier& Supplier = mSuppliers.AddDefaulted_GetRef();
+			Supplier.Station = Each.Key;
+			Supplier.Item = Item;
+			Supplier.Rate = PerMinute > 0.0 ? ToCarLoads(Item, PerMinute) : -1.0;
 		}
 	}
 	// Demands: each station with Demand platforms, its slots in platform order.
@@ -563,7 +547,6 @@ bool ASTSubsystem::UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>&
 				}
 				for (const FSTItemRule& Rule : Config->Items)
 				{
-					// Its Pull and Push suppliers of the item together.
 					double Taken = 0.0;
 					double Rate = 0.0;
 					for (const FSTSupplier& Supplier : mSuppliers)
@@ -645,222 +628,396 @@ void ASTSubsystem::RaisePriorities()
 
 void ASTSubsystem::FormServices()
 {
-	mServices.Reset();
-	auto IsPushFlow = [this](const FSTFlow& Flow) { return mSuppliers[Flow.Supplier].Distribution == ESTDistribution::Push; };
-	// Pull: each demand's flows from Pull suppliers make its service, its suppliers then it. A slot item Push suppliers
-	// bring too counts at its Pull share; one only they bring is left out, and so is a slot left with no item.
+	// A supplier taken beyond its rate shares that rate out in proportion: the share each of its flows gets.
+	auto ShareOf = [this](int32 Supplier)
+	{
+		const FSTSupplier* Each = mSuppliers.IsValidIndex(Supplier) ? &mSuppliers[Supplier] : nullptr;
+		return Each && Each->Rate >= 0.0 && Each->Taken > Each->Rate ? Each->Rate / Each->Taken : 1.0;
+	};
+	// A service's stations: its consumers, then its suppliers.
+	auto StationsOf = [this](const FSTService& Service)
+	{
+		TArray<AFGTrainStationIdentifier*> Stations = Service.GetConsumers();
+		for (const FSTServiceSource& Source : Service.Sources)
+		{
+			if (AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Source.Supplier) ? mSuppliers[Source.Supplier].Station.Get() : nullptr)
+			{
+				Stations.AddUnique(Station);
+			}
+		}
+		return Stations;
+	};
+	// A service's rate, flow, priority, round, need and supply share, and what is wrong with it.
+	auto WorkOut = [this, &StationsOf, &ShareOf](FSTService& Service)
+	{
+		// Its busiest car's rate and flow, a shared car's slots together; its slots' highest priority.
+		TMap<int32, TPair<double, double>> Cars;
+		Service.Priority = ESTPriority::Low;
+		for (const FSTServiceSlot& Slot : Service.Slots)
+		{
+			TPair<double, double>& Car = Cars.FindOrAdd(Slot.Index, TPair<double, double>(0.0, 0.0));
+			Car.Key += Slot.Rate;
+			Car.Value += Slot.Flow;
+			Service.Priority = FMath::Max(Service.Priority, Slot.Effective);
+		}
+		Service.Rate = 0.0;
+		Service.Flow = 0.0;
+		for (const TPair<int32, TPair<double, double>>& Car : Cars)
+		{
+			Service.Rate = FMath::Max(Service.Rate, Car.Value.Key);
+			Service.Flow = FMath::Max(Service.Flow, Car.Value.Value);
+		}
+		// Round trip: the shortest round from its anchor through its other stations and back, with the stays.
+		AFGTrainStationIdentifier* Anchor = Service.GetAnchor();
+		TArray<AFGTrainStationIdentifier*> Others = StationsOf(Service);
+		Others.Remove(Anchor);
+		double Travel = 0.0;
+		Service.Round.Reset();
+		Service.RoundTrip = EstimateStaySeconds(Anchor);
+		for (AFGTrainStationIdentifier* Each : OrderStops(Anchor, Others, Service.bPushPullOnly, &Travel))
+		{
+			Service.RoundTrip += EstimateStaySeconds(Each);
+			Service.Round.Add(Each);
+		}
+		Service.RoundTrip += Travel;
+		Service.Need = Service.Flow * Service.RoundTrip / 60.0;
+		double Wanted = 0.0;
+		double Given = 0.0;
+		for (const FSTServiceSource& Source : Service.Sources)
+		{
+			Wanted += Source.Taken;
+			Given += Source.Taken * ShareOf(Source.Supplier);
+		}
+		Service.Supply = Wanted > 0.0 ? FMath::Clamp(Given / Wanted, 0.0, 1.0) : 1.0;
+		const FString Missing = FString::Join(Service.Missing, TEXT(", "));
+		Service.ModelProblem = !Service.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
+			: Service.Sources.Num() == 0 ? FString::Printf(TEXT("no supplier of %s on its rail network"), *Missing)
+			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no supplier of %s on its rail network; its service brings the rest"), *Missing)
+			: Service.RunLevel <= 0.0 ? FString::Printf(TEXT("idle: %s"), *Service.RunWhy)
+			: Service.Supply < SupplyShortShare
+				? FString::Printf(TEXT("its suppliers can give %.0f %% of what it uses at most (they make less, or serve other services too), so it gets trains for that"), 100.0 * Service.Supply)
+			: FString();
+		Service.ModelCause = !Service.bRateKnown ? FString(TEXT("rate not known"))
+			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *Missing)
+			: Service.Sources.Num() > 0 && Service.RunLevel <= 0.0 ? FString(TEXT("output not needed now"))
+			: Service.Sources.Num() > 0 && Service.Supply < SupplyShortShare ? FString::Printf(TEXT("supply %.0f %%"), 100.0 * Service.Supply)
+			: FString();
+		Service.Problem = Service.ModelProblem;
+		Service.Cause = Service.ModelCause;
+	};
+	// Each demand's flows make its service, its suppliers then it. A slot's flow is what its items' suppliers can give of
+	// its use at its consumer's run level, so a service needs only the trains that carry what it can get.
+	TArray<FSTService> Seeds;
 	for (int32 DemandIndex = 0; DemandIndex < mDemands.Num(); ++DemandIndex)
 	{
 		const FSTDemand& Demand = mDemands[DemandIndex];
-		FSTService Service;
+		FSTService& Service = Seeds.AddDefaulted_GetRef();
 		Service.Pulls.Add(Demand.Station);
 		Service.Slots = Demand.Slots;
-		// What its Pull (Key) and Push (Value) flows take, per slot and item.
-		TMap<TPair<int32, UClass*>, TPair<double, double>> Taken;
 		for (int32 FlowIndex = 0; FlowIndex < mFlows.Num(); ++FlowIndex)
 		{
 			const FSTFlow& Flow = mFlows[FlowIndex];
-			if (Flow.Demand != DemandIndex)
-			{
-				continue;
-			}
-			TPair<double, double>& Each = Taken.FindOrAdd(TPair<int32, UClass*>(Flow.Slot, Flow.Item.Get()), TPair<double, double>(0.0, 0.0));
-			(IsPushFlow(Flow) ? Each.Value : Each.Key) += Flow.Taken;
-			if (!IsPushFlow(Flow))
+			if (Flow.Demand == DemandIndex)
 			{
 				Service.Sources.Add({Flow.Item, Flow.Supplier, Flow.Taken, Flow.Slot, FlowIndex});
 				Service.bPushPullOnly |= Flow.bPushPull;
 			}
 		}
-		TArray<int32> SlotNow;
-		for (int32 SlotIndex = 0, Kept = 0; SlotIndex < Demand.Slots.Num(); ++SlotIndex)
+		for (int32 SlotIndex = 0; SlotIndex < Service.Slots.Num(); ++SlotIndex)
 		{
-			FSTServiceSlot& Slot = Service.Slots[Kept];
-			for (int32 Item = Slot.Items.Num() - 1; Item >= 0; --Item)
+			FSTServiceSlot& Slot = Service.Slots[SlotIndex];
+			Slot.Flow = 0.0;
+			for (int32 Item = 0; Item < Slot.Items.Num() && Item < Slot.ItemRates.Num(); ++Item)
 			{
-				const TPair<double, double>* Each = Taken.Find(TPair<int32, UClass*>(SlotIndex, Slot.Items[Item].Get()));
-				if (!Each || Each->Value <= 0.0)
+				double Wanted = 0.0;
+				double Given = 0.0;
+				for (const FSTServiceSource& Source : Service.Sources)
 				{
-					continue;
+					if (Source.Slot == SlotIndex && Source.Item == Slot.Items[Item])
+					{
+						Wanted += Source.Taken;
+						Given += Source.Taken * ShareOf(Source.Supplier);
+					}
 				}
-				Slot.Rate -= Slot.ItemRates[Item];
-				if (Each->Key <= 0.0)
-				{
-					Slot.Items.RemoveAt(Item);
-					Slot.ItemRates.RemoveAt(Item);
-					continue;
-				}
-				Slot.ItemRates[Item] *= Each->Key / (Each->Key + Each->Value);
-				Slot.Rate += Slot.ItemRates[Item];
+				Slot.Flow += Wanted > 0.0 ? Slot.ItemRates[Item] * Demand.RunLevel * Given / Wanted : 0.0;
 			}
-			SlotNow.Add(Slot.Items.Num() > 0 ? Kept++ : INDEX_NONE);
-			if (Slot.Items.Num() == 0)
-			{
-				Service.Slots.RemoveAt(Kept);
-			}
-		}
-		if (Service.Slots.Num() == 0)
-		{
-			continue;
-		}
-		for (FSTServiceSource& Source : Service.Sources)
-		{
-			Source.Slot = SlotNow[Source.Slot];
 		}
 		Service.bRateKnown = Demand.bRateKnown;
 		Service.RunLevel = Demand.RunLevel;
 		Service.RunWhy = Demand.RunWhy;
 		Service.Missing = Demand.Missing;
-		mServices.Add(MoveTemp(Service));
+		WorkOut(Service);
 	}
-	// Push: each station's flows from its Push suppliers make its push service, it then the consumers. A car per Push
-	// platform shipping an item the flows take; an item's rate is what they take of it, shared over its Push platforms.
-	TMap<AFGTrainStationIdentifier*, TArray<int32>> PushFlows;
-	for (int32 FlowIndex = 0; FlowIndex < mFlows.Num(); ++FlowIndex)
+	// Seeds merged into one service: their slots and sources, their consumers by name.
+	auto MergeSeeds = [&Seeds](const TArray<int32>& Members)
 	{
-		if (IsPushFlow(mFlows[FlowIndex]))
+		FSTService Merged;
+		Merged.bRateKnown = true;
+		for (const int32 Member : Members)
 		{
-			PushFlows.FindOrAdd(mSuppliers[mFlows[FlowIndex].Supplier].Station.Get()).Add(FlowIndex);
+			const FSTService& Seed = Seeds[Member];
+			const int32 Offset = Merged.Slots.Num();
+			Merged.Pulls.Append(Seed.Pulls);
+			Merged.Slots.Append(Seed.Slots);
+			for (FSTServiceSource Source : Seed.Sources)
+			{
+				Source.Slot += Offset;
+				Merged.Sources.Add(Source);
+			}
+			Merged.bRateKnown &= Seed.bRateKnown;
+			Merged.bPushPullOnly |= Seed.bPushPullOnly;
+			for (const FString& Item : Seed.Missing)
+			{
+				Merged.Missing.AddUnique(Item);
+			}
+			if (Seed.RunLevel < Merged.RunLevel)
+			{
+				Merged.RunLevel = Seed.RunLevel;
+				Merged.RunWhy = Seed.RunWhy.IsEmpty() ? FString() : FString::Printf(TEXT("%s: %s"), *Seed.GetName(), *Seed.RunWhy);
+			}
 		}
-	}
-	for (const TPair<AFGTrainStationIdentifier*, TArray<int32>>& Each : PushFlows)
+		Merged.Pulls.StableSort([](const TWeakObjectPtr<AFGTrainStationIdentifier>& A, const TWeakObjectPtr<AFGTrainStationIdentifier>& B)
+		{
+			return STLayout::Name(A.Get()) < STLayout::Name(B.Get());
+		});
+		return Merged;
+	};
+	// Merging (Docs/Architecture.md, "Merging services"): seeds with a need are the parts, each slot a car at its
+	// platform's position with its items' set and flow.
+	TArray<int32> SeedOf;
+	TArray<STServiceMath::FMergePart> Parts;
+	TMap<const AFGTrainStationIdentifier*, int32> StationIds;
+	TArray<AFGTrainStationIdentifier*> Stations;
+	TMap<FString, int32> ItemSets;
+	for (int32 Index = 0; Index < Seeds.Num(); ++Index)
 	{
-		AFGTrainStationIdentifier* Station = Each.Key;
-		FSTService Service;
-		Service.Pushes.Add(Station);
-		TMap<UClass*, double> ItemTaken;
-		TMap<UClass*, ESTPriority> ItemPriority;
-		for (const int32 FlowIndex : Each.Value)
-		{
-			const FSTFlow& Flow = mFlows[FlowIndex];
-			const FSTDemand& Demand = mDemands[Flow.Demand];
-			ItemTaken.FindOrAdd(Flow.Item.Get(), 0.0) += Flow.Taken;
-			ESTPriority& Priority = ItemPriority.FindOrAdd(Flow.Item.Get(), ESTPriority::Low);
-			Priority = FMath::Max(Priority, Demand.Slots[Flow.Slot].Effective);
-			Service.Sources.Add({Flow.Item, Flow.Supplier, Flow.Taken, INDEX_NONE, FlowIndex});
-			Service.bPushPullOnly |= Flow.bPushPull;
-			Service.bRateKnown |= Demand.bRateKnown;
-		}
-		const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr);
-		TArray<TPair<int32, const FSTPlatformConfig*>> Pushing;
-		TMap<UClass*, int32> PlatformsOf;
-		for (int32 Index = 0; Index < Platforms.Num(); ++Index)
-		{
-			const FSTPlatformConfig* Config = FindPlatformConfig(Cast<AFGBuildableTrainPlatformCargo>(Platforms[Index]));
-			if (!Config || Config->Role != ESTRole::Supply || Config->Distribution != ESTDistribution::Push)
-			{
-				continue;
-			}
-			Pushing.Emplace(Index, Config);
-			TSet<UClass*> Items;
-			for (const FSTItemRule& Rule : Config->Items)
-			{
-				Items.Add(Rule.Item.Get());
-			}
-			for (UClass* Item : Items)
-			{
-				++PlatformsOf.FindOrAdd(Item, 0);
-			}
-		}
-		for (const TPair<int32, const FSTPlatformConfig*>& Platform : Pushing)
-		{
-			FSTServiceSlot Slot;
-			Slot.Station = Station;
-			Slot.Index = Platform.Key;
-			Slot.Platform = Platform.Value->Platform.Get();
-			Slot.bFluid = STLayout::GetPlatformCargoType(Platform.Value->Platform) == EFreightCargoType::FCT_Liquid;
-			Slot.Priority = ESTPriority::Low;
-			for (const FSTItemRule& Rule : Platform.Value->Items)
-			{
-				UClass* Item = Rule.Item.Get();
-				if (Item && ItemTaken.Contains(Item) && !Slot.Items.Contains(Item))
-				{
-					Slot.Items.Add(Item);
-					Slot.ItemRates.Add(ItemTaken[Item] / FMath::Max(1, PlatformsOf.FindRef(Item)));
-					Slot.Rate += Slot.ItemRates.Last();
-					Slot.Priority = FMath::Max(Slot.Priority, ItemPriority[Item]);
-				}
-			}
-			Slot.Effective = Slot.Priority;
-			if (Slot.Items.Num() > 0)
-			{
-				Service.Slots.Add(MoveTemp(Slot));
-			}
-		}
-		if (Service.Slots.Num() == 0)
+		const FSTService& Seed = Seeds[Index];
+		const AFGTrainStationIdentifier* Consumer = Seed.GetAnchor();
+		const AFGBuildableRailroadStation* Building = Consumer ? Consumer->GetStation() : nullptr;
+		if (Seed.Need <= 0.0 || !Building)
 		{
 			continue;
 		}
-		for (FSTServiceSource& Source : Service.Sources)
+		SeedOf.Add(Index);
+		STServiceMath::FMergePart& Part = Parts.AddDefaulted_GetRef();
+		for (AFGTrainStationIdentifier* Station : StationsOf(Seed))
 		{
-			Source.Slot = Service.Slots.IndexOfByPredicate([&Source](const FSTServiceSlot& Slot) { return Slot.Items.Contains(Source.Item); });
+			const int32* Known = StationIds.Find(Station);
+			Part.Stations.Add(Known ? *Known : StationIds.Add(Station, Stations.Add(Station)));
 		}
-		mServices.Add(MoveTemp(Service));
+		for (const FSTServiceSlot& Slot : Seed.Slots)
+		{
+			TArray<FString> Items;
+			for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
+			{
+				Items.Add(FString::Printf(TEXT("%p"), Item.Get()));
+			}
+			Items.Sort();
+			const FString Key = FString::Join(Items, TEXT(","));
+			const int32* Known = ItemSets.Find(Key);
+			Part.Cars.Add({Slot.Index, Known ? *Known : ItemSets.Add(Key, ItemSets.Num()), Slot.Flow});
+		}
+		Part.Network = Building->GetTrackGraphID();
+		Part.bBothEnds = Seed.bPushPullOnly;
+		Part.Seconds = Seed.RoundTrip;
 	}
-	// Each service's rate, priority, round trip, need and supply share, and what is wrong with it.
+	// A merged part's round: the shortest round over its stations with the stays; a leg with no known way rules it out.
+	TMap<TPair<int32, int32>, double> Travel[2];
+	auto RoundSeconds = [this, &Stations, &Travel](const STServiceMath::FMergePart& Part)
+	{
+		TArray<TArray<double>> Seconds;
+		Seconds.SetNum(Part.Stations.Num());
+		double Stays = 0.0;
+		for (int32 From = 0; From < Part.Stations.Num(); ++From)
+		{
+			Stays += EstimateStaySeconds(Stations[Part.Stations[From]]);
+			for (int32 To = 0; To < Part.Stations.Num(); ++To)
+			{
+				TMap<TPair<int32, int32>, double>& Known = Travel[Part.bBothEnds ? 1 : 0];
+				const TPair<int32, int32> Key(Part.Stations[From], Part.Stations[To]);
+				const double* Each = Known.Find(Key);
+				Seconds[From].Add(Each ? *Each : Known.Add(Key, From == To ? 0.0 : EstimateTravelSeconds(Stations[Key.Key], Stations[Key.Value], Part.bBothEnds)));
+			}
+		}
+		const double Round = STServiceMath::RoundSeconds(Seconds, STServiceMath::OrderRound(Seconds));
+		return Round >= STServiceMath::NoWaySeconds ? TNumericLimits<double>::Max() : Round + Stays;
+	};
+	// The last plan's merge of these parts' consumers (or more).
+	auto Kept = [this, &Seeds, &SeedOf](const TArray<int32>& Group)
+	{
+		return mMerged.ContainsByPredicate([&](const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Before)
+		{
+			for (const int32 Part : Group)
+			{
+				const AFGTrainStationIdentifier* Consumer = Seeds[SeedOf[Part]].GetAnchor();
+				if (!Before.ContainsByPredicate([Consumer](const TWeakObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Consumer; }))
+				{
+					return false;
+				}
+			}
+			return true;
+		});
+	};
+	// Some managed train fits the merge.
+	TArray<const AFGTrain*> Trains;
+	for (const FSTTrainState& State : mTrains)
+	{
+		if (State.bManaged && IsValid(State.Train) && !State.bHeld)
+		{
+			Trains.Add(State.Train);
+		}
+	}
+	auto Fits = [this, &Trains, &SeedOf, &MergeSeeds](const TArray<int32>& Group)
+	{
+		TArray<int32> Members;
+		for (const int32 Part : Group)
+		{
+			Members.Add(SeedOf[Part]);
+		}
+		const FSTService Merged = MergeSeeds(Members);
+		return Trains.ContainsByPredicate([this, &Merged](const AFGTrain* Train)
+		{
+			TArray<AFGFreightWagon*> Cars;
+			FString Why;
+			return FitsService(Train, Merged, Cars, Why);
+		});
+	};
+	const TArray<TArray<int32>> Groups = STServiceMath::MergeParts(Parts, RoundSeconds, Kept, Fits);
+	// The services, each merge where its first seed was.
+	TArray<int32> GroupOf;
+	GroupOf.Init(INDEX_NONE, Seeds.Num());
+	for (int32 Group = 0; Group < Groups.Num(); ++Group)
+	{
+		if (Groups[Group].Num() < 2)
+		{
+			continue;
+		}
+		for (const int32 Part : Groups[Group])
+		{
+			GroupOf[SeedOf[Part]] = Group;
+		}
+	}
+	mServices.Reset();
+	// The trains a merged service's seeds take apart (STServiceMath::TrainsFor), for the log.
+	TMap<int32, double> Apart;
+	TSet<int32> Placed;
+	for (int32 Index = 0; Index < Seeds.Num(); ++Index)
+	{
+		const int32 Group = GroupOf[Index];
+		if (Group == INDEX_NONE)
+		{
+			mServices.Add(Seeds[Index]);
+			continue;
+		}
+		bool bPlaced = false;
+		Placed.Add(Group, &bPlaced);
+		if (bPlaced)
+		{
+			continue;
+		}
+		TArray<int32> Members;
+		double Each = 0.0;
+		for (const int32 Part : Groups[Group])
+		{
+			Members.Add(SeedOf[Part]);
+			Each += STServiceMath::TrainsFor(Seeds[SeedOf[Part]].Need);
+		}
+		Apart.Add(mServices.Add(MergeSeeds(Members)), Each);
+	}
+	// Where each service's trains stand between rounds (Docs/Architecture.md, "Leaving the anchor"): a station no other
+	// service with a need uses, so the standing train blocks no one, where it loads before where it unloads; else a
+	// consumer. Of those, the one most of its cars work at. Only stations all its trains stop at count: its consumers,
+	// and a supplier that is a car's only one.
+	TMap<const AFGTrainStationIdentifier*, int32> Uses;
+	for (const FSTService& Service : mServices)
+	{
+		for (const AFGTrainStationIdentifier* Station : Service.Need > 0.0 ? StationsOf(Service) : TArray<AFGTrainStationIdentifier*>())
+		{
+			++Uses.FindOrAdd(Station, 0);
+		}
+	}
 	for (FSTService& Service : mServices)
 	{
-		// Its busiest slot's rate; its slots' highest priority.
-		Service.Rate = 0.0;
-		Service.Priority = ESTPriority::Low;
-		for (const FSTServiceSlot& Slot : Service.Slots)
+		struct FCandidate
 		{
-			Service.Rate = FMath::Max(Service.Rate, Slot.Rate);
-			Service.Priority = FMath::Max(Service.Priority, Slot.Effective);
+			AFGTrainStationIdentifier* Station = nullptr;
+			bool bConsumer = false;
+			bool bLoads = false;
+			int32 Work = 0;
+		};
+		TArray<FCandidate> Candidates;
+		for (AFGTrainStationIdentifier* Consumer : Service.GetConsumers())
+		{
+			Candidates.Add({Consumer, true, false, Service.Slots.FilterByPredicate([Consumer](const FSTServiceSlot& Slot) { return Slot.Station.Get() == Consumer; }).Num()});
 		}
-		// Round trip: the shortest round from its anchor through its other stations and back, with the stays.
-		AFGTrainStationIdentifier* Station = Service.GetAnchor();
-		TSet<AFGTrainStationIdentifier*> Visit;
+		TMap<int32, TArray<AFGTrainStationIdentifier*>> SuppliersOf;
 		for (const FSTServiceSource& Source : Service.Sources)
 		{
-			Visit.Add(Service.IsPush() ? mDemands[mFlows[Source.Flow].Demand].Station.Get() : mSuppliers[Source.Supplier].Station.Get());
+			AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Source.Supplier) ? mSuppliers[Source.Supplier].Station.Get() : nullptr;
+			if (Station && Service.Slots.IsValidIndex(Source.Slot))
+			{
+				SuppliersOf.FindOrAdd(Service.Slots[Source.Slot].Index).AddUnique(Station);
+			}
 		}
-		double RoundTrip = EstimateStaySeconds(Station);
-		double Travel = 0.0;
-		const TArray<AFGTrainStationIdentifier*> Round = OrderStops(Station, Visit.Array(), Service.bPushPullOnly, &Travel);
-		RoundTrip += Travel;
-		for (AFGTrainStationIdentifier* Each : Round)
+		for (const TPair<int32, TArray<AFGTrainStationIdentifier*>>& Car : SuppliersOf)
 		{
-			RoundTrip += EstimateStaySeconds(Each);
-			Service.Round.Add(Each);
+			if (Car.Value.Num() != 1)
+			{
+				continue;
+			}
+			FCandidate* Known = Candidates.FindByPredicate([&Car](const FCandidate& Each) { return Each.Station == Car.Value[0]; });
+			Known = Known ? Known : &Candidates.Add_GetRef({Car.Value[0], false, false, 0});
+			Known->bLoads = true;
+			++Known->Work;
 		}
-		Service.RoundTrip = RoundTrip;
-		Service.Need = Service.Sources.Num() > 0 ? Service.Rate * Service.RunLevel * RoundTrip / 60.0 : 0.0;
-		const FString Missing = FString::Join(Service.Missing, TEXT(", "));
-		Service.ModelProblem = !Service.bRateKnown && Service.IsPush() ? FString(TEXT("no rate known for its consumers: set them up from their factories (station menu) so their machines are traced"))
-			: !Service.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
-			: Service.Sources.Num() == 0 ? FString::Printf(TEXT("no supplier of %s on its rail network"), *Missing)
-			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no supplier of %s on its rail network; its service brings the rest"), *Missing)
-			: Service.RunLevel <= 0.0 ? FString::Printf(TEXT("idle: %s"), *Service.RunWhy)
-			: FString();
-		Service.ModelCause = !Service.bRateKnown ? FString(TEXT("rate not known"))
-			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *Missing)
-			: Service.Sources.Num() > 0 && Service.RunLevel <= 0.0 ? FString(TEXT("output not needed now"))
-			: FString();
-		// What the suppliers can give: a supplier taken beyond its rate shares that rate out in proportion, and a service
-		// needs only the trains that carry what it can get, so no train runs near empty for want of supply.
-		double Wanted = 0.0;
-		double Given = 0.0;
-		for (const FSTServiceSource& Source : Service.Sources)
+		auto Rank = [&Uses](const FCandidate& Each) { return Uses.FindRef(Each.Station) <= 1 ? (Each.bLoads ? 3 : 2) : Each.bConsumer ? 1 : 0; };
+		const FCandidate* Best = nullptr;
+		for (const FCandidate& Each : Candidates)
 		{
-			const FSTSupplier* Supplier = mSuppliers.IsValidIndex(Source.Supplier) ? &mSuppliers[Source.Supplier] : nullptr;
-			const double Share = Supplier && Supplier->Rate >= 0.0 && Supplier->Taken > Supplier->Rate ? Supplier->Rate / Supplier->Taken : 1.0;
-			Wanted += Source.Taken;
-			Given += Source.Taken * Share;
+			Best = !Best || Rank(Each) > Rank(*Best) || (Rank(Each) == Rank(*Best) && Each.Work > Best->Work) ? &Each : Best;
 		}
-		Service.Supply = Wanted > 0.0 ? FMath::Clamp(Given / Wanted, 0.0, 1.0) : 1.0;
-		Service.Need *= Service.Supply;
-		if (Service.Supply < SupplyShortShare && Service.ModelProblem.IsEmpty())
-		{
-			Service.ModelProblem = Service.IsPush()
-				? FString::Printf(TEXT("its Push platforms ship %.0f %% of what its consumers take from them at most, so it gets trains for that"), 100.0 * Service.Supply)
-				: FString::Printf(TEXT("its suppliers can give %.0f %% of what it uses at most (they make less, or serve other services too), so it gets trains for that"),
-					100.0 * Service.Supply);
-			Service.ModelCause = FString::Printf(TEXT("supply %.0f %%"), 100.0 * Service.Supply);
-		}
-		Service.Problem = Service.ModelProblem;
-		Service.Cause = Service.ModelCause;
+		Service.Anchor = Best ? Best->Station : nullptr;
+		WorkOut(Service);
 	}
+	// Merges that are new, and the last plan's that are gone.
+	TArray<TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>> Merged;
+	for (int32 Index = 0; Index < mServices.Num(); ++Index)
+	{
+		const FSTService& Service = mServices[Index];
+		if (Service.Pulls.Num() < 2)
+		{
+			continue;
+		}
+		Merged.Add(Service.Pulls);
+		const FSTLoopKey Key = Service.GetKey();
+		const bool bKnown = mMerged.ContainsByPredicate([&Key](const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Before)
+		{
+			FSTLoopKey Was;
+			for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : Before)
+			{
+				Was.Pulls.Add(Each.Get());
+			}
+			return Was == Key;
+		});
+		if (!bKnown)
+		{
+			UE_LOG(LogSmartTrains, Log, TEXT("MERGE %s: one service over %d stations (stands at %s), round trip %.1f min, takes %.2f trains for %.2f apart"), *Service.GetName(),
+				Service.Round.Num() + 1, *STLayout::Name(Service.GetAnchor()), Service.RoundTrip / 60.0, STServiceMath::TrainsFor(Service.Need), Apart.FindRef(Index));
+		}
+	}
+	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Before : mMerged)
+	{
+		FSTLoopKey Was;
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : Before)
+		{
+			Was.Pulls.Add(Each.Get());
+		}
+		if (!mServices.ContainsByPredicate([&Was](const FSTService& Each) { return Each.Matches(Was); }))
+		{
+			UE_LOG(LogSmartTrains, Log, TEXT("MERGE %s: no longer one service (together they save too few trains now, or no managed train fits them)"), *Was.GetName());
+		}
+	}
+	mMerged = MoveTemp(Merged);
 }
 
 TArray<AFGTrainStationIdentifier*> ASTSubsystem::OrderStops(AFGTrainStationIdentifier* Anchor, const TArray<AFGTrainStationIdentifier*>& Stops, bool bPushPull,
@@ -912,18 +1069,7 @@ FSTService* ASTSubsystem::FindService(const FSTLoopKey& Key)
 
 const FSTService* ASTSubsystem::FindPullService(const AFGTrainStationIdentifier* Station) const
 {
-	return Station ? mServices.FindByPredicate([Station](const FSTService& Each)
-	{
-		return Each.Pulls.ContainsByPredicate([Station](const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull) { return Pull.Get() == Station; });
-	}) : nullptr;
-}
-
-const FSTService* ASTSubsystem::FindPushService(const AFGTrainStationIdentifier* Station) const
-{
-	return Station ? mServices.FindByPredicate([Station](const FSTService& Each)
-	{
-		return Each.Pushes.ContainsByPredicate([Station](const TWeakObjectPtr<AFGTrainStationIdentifier>& Push) { return Push.Get() == Station; });
-	}) : nullptr;
+	return Station ? mServices.FindByPredicate([Station](const FSTService& Each) { return Each.HasConsumer(Station); }) : nullptr;
 }
 
 const FSTDemand* ASTSubsystem::FindDemand(const AFGTrainStationIdentifier* Station) const
@@ -943,16 +1089,12 @@ double ASTSubsystem::GetTotalNeed() const
 
 int32 ASTSubsystem::GetMismatch(const AFGTrain* Train, const FSTService& Service) const
 {
-	// The station itself holds one vehicle, each platform one more: the longest of its anchor stations (its consumers, or
-	// its supplier).
+	// The station itself holds one vehicle, each platform one more: the longest of its consumer stations.
 	int32 Places = 0;
-	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Service.Pulls, &Service.Pushes})
+	for (const AFGTrainStationIdentifier* Consumer : Service.GetConsumers())
 	{
-		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : *List)
-		{
-			const AFGBuildableRailroadStation* Station = Each.IsValid() ? Each->GetStation() : nullptr;
-			Places = Station ? FMath::Max(Places, 1 + STLayout::GetPlatforms(Station).Num()) : Places;
-		}
+		const AFGBuildableRailroadStation* Station = Consumer->GetStation();
+		Places = Station ? FMath::Max(Places, 1 + STLayout::GetPlatforms(Station).Num()) : Places;
 	}
 	if (!Train || Places == 0)
 	{
@@ -970,15 +1112,12 @@ bool ASTSubsystem::FitsService(const AFGTrain* Train, const FSTService& Service,
 	{
 		*bOutCarsFit = false;
 	}
-	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Service.Pulls, &Service.Pushes})
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Consumer : Service.Pulls)
 	{
-		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Anchor : *List)
+		if (!CanServe(Train, Consumer.Get()))
 		{
-			if (!CanServe(Train, Anchor.Get()))
-			{
-				OutWhy = TEXT("not on its rail network");
-				return false;
-			}
+			OutWhy = TEXT("not on its rail network");
+			return false;
 		}
 	}
 	if (Service.bPushPullOnly && !IsPushPull(Train))
@@ -1019,16 +1158,73 @@ bool ASTSubsystem::FitsService(const AFGTrain* Train, const FSTService& Service,
 	{
 		*bOutCarsFit = true;
 	}
-	// A push service: every consumer on its round gets something from its cars.
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Consumer : Service.IsPush() ? Service.Round : TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>())
+	const TArray<AFGFreightWagon*> All = STLayout::GetCars(Train);
+	auto ItemsOf = [](const FSTServiceSlot& Slot)
 	{
-		FString Conflict;
-		const bool bServed = GetPushUnloads(Train, Service, OutCars, Consumer.Get(), Conflict).Num() > 0;
-		if (!bServed || !Conflict.IsEmpty())
+		TArray<FString> Names;
+		for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
 		{
-			OutWhy = bServed ? Conflict : FString::Printf(TEXT("none of its cars stands beside a Demand platform of %s that takes what the car carries"), *STLayout::Name(Consumer.Get()));
-			OutCars.Reset();
-			return false;
+			Names.Add(STNames::Item(Item.Get()));
+		}
+		return FString::Join(Names, TEXT(" + "));
+	};
+	// Slots whose platforms one car stands beside share it (a shared car), so they must take the same items.
+	for (int32 Slot = 0; Slot < OutCars.Num(); ++Slot)
+	{
+		for (int32 Other = 0; Other < Slot; ++Other)
+		{
+			const TArray<TWeakObjectPtr<UClass>>& Mine = Service.Slots[Slot].Items;
+			const TArray<TWeakObjectPtr<UClass>>& Theirs = Service.Slots[Other].Items;
+			const bool bSame = Mine.Num() == Theirs.Num() && !Mine.ContainsByPredicate([&Theirs](const TWeakObjectPtr<UClass>& Item) { return !Theirs.Contains(Item); });
+			if (OutCars[Other] == OutCars[Slot] && !bSame)
+			{
+				OutWhy = FString::Printf(TEXT("car %d stands beside platform %d of %s (%s) and platform %d of %s (%s)"), All.IndexOfByKey(OutCars[Slot]) + 1,
+					Service.Slots[Other].Index + 1, *STLayout::Name(Service.Slots[Other].Station.Get()), *ItemsOf(Service.Slots[Other]), Service.Slots[Slot].Index + 1,
+					*STLayout::Name(Service.Slots[Slot].Station.Get()), *ItemsOf(Service.Slots[Slot]));
+				OutCars.Reset();
+				return false;
+			}
+		}
+	}
+	// Without Freight Car Control no car skips a stop: at a consumer, a car standing beside a Demand platform there would
+	// unload any item unloaded there, so it may carry none of those unless it unloads there too.
+	if (IsFccAvailable())
+	{
+		return true;
+	}
+	for (const AFGTrainStationIdentifier* Consumer : Service.GetConsumers())
+	{
+		const TArray<AFGRailroadVehicle*> Map = MapAt.FindRef(Consumer);
+		const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Consumer->GetStation());
+		// The items unloaded here, and the cars that unload here.
+		TSet<UClass*> Unloaded;
+		TSet<const AFGFreightWagon*> Unloading;
+		for (int32 Slot = 0; Slot < OutCars.Num(); ++Slot)
+		{
+			if (Service.Slots[Slot].Station.Get() != Consumer)
+			{
+				continue;
+			}
+			Unloading.Add(OutCars[Slot]);
+			for (const TWeakObjectPtr<UClass>& Item : Service.Slots[Slot].Items)
+			{
+				Unloaded.Add(Item.Get());
+			}
+		}
+		for (int32 Slot = 0; Slot < OutCars.Num(); ++Slot)
+		{
+			const bool bUnloadsHere = Unloading.Contains(OutCars[Slot]);
+			const int32 Position = Map.IndexOfByKey(OutCars[Slot]);
+			const FSTPlatformConfig* Config = Platforms.IsValidIndex(Position) ? FindPlatformConfig(Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position])) : nullptr;
+			const TWeakObjectPtr<UClass>* Clash = bUnloadsHere || !Config || Config->Role != ESTRole::Demand ? nullptr
+				: Service.Slots[Slot].Items.FindByPredicate([&Unloaded](const TWeakObjectPtr<UClass>& Item) { return Unloaded.Contains(Item.Get()); });
+			if (Clash)
+			{
+				OutWhy = FString::Printf(TEXT("without Freight Car Control car %d would unload %s at %s into platform %d, which isn't its stop"), All.IndexOfByKey(OutCars[Slot]) + 1,
+					*STNames::Item(Clash->Get()), *STLayout::Name(Consumer), Position + 1);
+				OutCars.Reset();
+				return false;
+			}
 		}
 	}
 	return true;
@@ -1045,19 +1241,26 @@ void ASTSubsystem::AssignTrains()
 			Available.Add(&State);
 		}
 	}
-	// The service each train is on now (index into mServices, INDEX_NONE for none).
+	// The service each train is on now (index into mServices, INDEX_NONE for none): the one its key names, else the one
+	// its first consumer is in now (merged or split up since), so it keeps its place there.
 	TMap<const FSTTrainState*, int32> OnNow;
 	for (const FSTTrainState* State : Available)
 	{
-		OnNow.Add(State, mServices.IndexOfByPredicate([State](const FSTService& Each) { return Each.Matches(State->Loop); }));
+		int32 Index = mServices.IndexOfByPredicate([State](const FSTService& Each) { return Each.Matches(State->Loop); });
+		const AFGTrainStationIdentifier* First = State->Loop.Pushes.Num() == 0 ? State->Loop.GetFirst() : nullptr;
+		if (Index == INDEX_NONE && First)
+		{
+			Index = mServices.IndexOfByPredicate([First](const FSTService& Each) { return Each.HasConsumer(First); });
+		}
+		OnNow.Add(State, Index);
 	}
 	auto ServiceOf = [&OnNow](const FSTTrainState* State)
 	{
 		const int32* Index = OnNow.Find(State);
 		return Index ? *Index : INDEX_NONE;
 	};
-	// Which services each train fits, and how far its consist is from each one's stations (GetMismatch). A push service
-	// keeps why the first train whose cars line up with its slots doesn't fit it.
+	// Which services each train fits, and how far its consist is from each one's stations (GetMismatch). A service keeps
+	// why the first train whose cars line up with its slots doesn't fit it.
 	TMap<const FSTTrainState*, TArray<int32>> Fits;
 	TMap<TPair<const FSTTrainState*, int32>, int32> Mismatch;
 	TArray<int32> Fitting;
@@ -1088,15 +1291,15 @@ void ASTSubsystem::AssignTrains()
 	}
 	auto MismatchOf = [&Mismatch](const FSTTrainState* State, int32 Index) { return Mismatch.FindRef(TPair<const FSTTrainState*, int32>(State, Index)); };
 	// A new split only when what it depends on changed: the services, their sources and priority, the trains and what they
-	// fit, or a service's rate (what its suppliers can give of it) by more than the Mods menu's share since the last
-	// split. Moving a train costs a round or more, so small changes don't move any.
+	// fit, or a service's flow (FSTService::Flow) by more than the Mods menu's share since the last split. Moving a train
+	// costs a round or more, so small changes don't move any.
 	FString Inputs;
 	bool bRateMoved = false;
 	for (const FSTService& Service : mServices)
 	{
 		const FString Id = Service.GetId();
 		Inputs += FString::Printf(TEXT("%s:%d:%d;"), *Id, Service.Sources.Num(), static_cast<int32>(Service.Priority));
-		const double Rate = Service.Rate * Service.RunLevel * Service.Supply;
+		const double Rate = Service.Flow;
 		const double* Last = mSplitRates.Find(Id);
 		bRateMoved |= !Last || FMath::Abs(Rate - *Last) > 0.01 * mSettings.ResplitPercent * FMath::Max3(Rate, *Last, 1e-3);
 	}
@@ -1162,8 +1365,8 @@ void ASTSubsystem::AssignTrains()
 		Tiers.Add(static_cast<uint8>(Service.Priority));
 		if (Fitting[Index] == 0 && Service.Problem.IsEmpty() && !Service.FitWhy.IsEmpty())
 		{
-			Service.Problem = FString::Printf(TEXT("no managed train serves every consumer on its round (%s)"), *Service.FitWhy);
-			Service.Cause = TEXT("no train serves all its consumers");
+			Service.Problem = FString::Printf(TEXT("no managed train fits all its stops (%s)"), *Service.FitWhy);
+			Service.Cause = TEXT("no train fits all its stops");
 		}
 		if (Fitting[Index] == 0 && Service.Problem.IsEmpty())
 		{
@@ -1236,7 +1439,7 @@ void ASTSubsystem::AssignTrains()
 		mSplitRates.Reset();
 		for (const FSTService& Service : mServices)
 		{
-			mSplitRates.Add(Service.GetId(), Service.Rate * Service.RunLevel * Service.Supply);
+			mSplitRates.Add(Service.GetId(), Service.Flow);
 		}
 		// Each train keeps its service while it fits there and the service isn't over its target, and a train carrying that
 		// service's cargo keeps it anyway (Keeps): moved loaded, it has to get rid of that cargo first (switching patterns),
@@ -1393,7 +1596,7 @@ void ASTSubsystem::AssignTrains()
 			Parts.Add(FString::Printf(TEXT("%s %d (need %.2f%s)"), *Service.GetName(), Service.Trains.Num(), Service.Need,
 				Service.Priority == ESTPriority::Medium && !bRaised ? TEXT("") : *FString::Printf(TEXT(", %s%s"), STNames::Priority(Service.Priority), bRaised ? TEXT(" (raised)") : TEXT(""))));
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d consumers: %s"), Usable, mServices.Num(), *FString::Join(Parts, TEXT(", ")));
+		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d services: %s"), Usable, mServices.Num(), *FString::Join(Parts, TEXT(", ")));
 	}
 }
 
@@ -1405,7 +1608,7 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 	{
 		return;
 	}
-	// Services it fits with a need, by straight line to their consumer; the nearest few by rail decide.
+	// Services it fits with a need, by straight line to their anchor; the nearest few by rail decide.
 	constexpr int32 ByRail = 5;
 	const FVector At = Front->GetActorLocation();
 	TArray<TPair<double, int32>> Near;
@@ -1444,12 +1647,12 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 	}
 	if (Best == INDEX_NONE)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no consumer it fits with a need is reachable from where it stands; the next split gives it a service"), *STLayout::Name(Train));
+		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no service it fits with a need is reachable from where it stands; the next split gives it one"), *STLayout::Name(Train));
 		return;
 	}
 	State.Loop = mServices[Best].GetKey();
 	State.ServiceSince = Now();
 	State.bJoined = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: serves %s (joined the nearest consumer it fits, %.1f km by rail)"), *STLayout::Name(Train), *mServices[Best].GetName(),
+	UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: serves %s (joined the nearest service it fits, %.1f km by rail)"), *STLayout::Name(Train), *mServices[Best].GetName(),
 		BestLength / 100000.0);
 }

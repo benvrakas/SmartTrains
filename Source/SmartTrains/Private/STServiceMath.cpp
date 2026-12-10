@@ -225,40 +225,166 @@ TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 	return Taken;
 }
 
-STServiceMath::EAnchorExit STServiceMath::DecideConsumerExit(bool bNeeded, bool bConsumerTakesMore, int64 Have, int64 Planned, bool bShort, int64 ShortHave,
-	int64 ShortPlanned, double Share)
+STServiceMath::EAnchorExit STServiceMath::DecideAnchorExit(bool bNeeded, bool bShort, int64 ShortMoves, int64 ShortFull, bool bAnchorWork, bool bLoadsFull,
+	int64 Moves, int64 Full, double Share)
 {
 	if (bNeeded)
 	{
 		return EAnchorExit::Needed;
 	}
-	if (bShort && ShortPlanned > 0 && ShortHave >= ShortPlanned * Share)
+	if (bShort && ShortFull > 0 && ShortMoves >= ShortFull * Share)
 	{
 		return EAnchorExit::Short;
 	}
-	if (bConsumerTakesMore)
+	if (bAnchorWork || !bLoadsFull)
 	{
 		return EAnchorExit::Stay;
 	}
-	return Planned <= 0 || Have >= Planned * Share ? EAnchorExit::Round : EAnchorExit::Stay;
+	return Full <= 0 || Moves >= Full * Share ? EAnchorExit::Round : EAnchorExit::Stay;
 }
 
-STServiceMath::EAnchorExit STServiceMath::DecideSupplierExit(bool bNeeded, bool bShort, int64 ShortHeld, int64 ShortFull, bool bSupplierGivesMore, bool bFull,
-	int64 Taken, int64 Full, double Share)
+double STServiceMath::TrainsFor(double Need)
 {
-	if (bNeeded)
+	return Need > 0.0 ? FMath::Max(Need, 1.0) : 0.0;
+}
+
+double STServiceMath::NeedOf(const TArray<FMergeCar>& Cars, double Seconds)
+{
+	double Busiest = 0.0;
+	for (const FMergeCar& Car : Cars)
 	{
-		return EAnchorExit::Needed;
+		Busiest = FMath::Max(Busiest, Car.Rate);
 	}
-	if (bShort && ShortFull > 0 && ShortHeld >= ShortFull * Share)
+	return Busiest * Seconds / 60.0;
+}
+
+bool STServiceMath::CombineCars(const TArray<FMergeCar>& A, const TArray<FMergeCar>& B, TArray<FMergeCar>& OutCars)
+{
+	OutCars = A;
+	for (const FMergeCar& Car : B)
 	{
-		return EAnchorExit::Short;
+		FMergeCar* Same = OutCars.FindByPredicate([&Car](const FMergeCar& Each) { return Each.Position == Car.Position; });
+		if (!Same)
+		{
+			OutCars.Add(Car);
+			continue;
+		}
+		if (Same->Items != Car.Items)
+		{
+			return false;
+		}
+		Same->Rate += Car.Rate;
 	}
-	if (bSupplierGivesMore || !bFull)
+	return true;
+}
+
+TArray<TArray<int32>> STServiceMath::MergeParts(const TArray<FMergePart>& Parts, TFunctionRef<double(const FMergePart& Part)> RoundSeconds,
+	TFunctionRef<bool(const TArray<int32>& Group)> Kept, TFunctionRef<bool(const TArray<int32>& Group)> Fits)
+{
+	// Groups of parts; a merged group is emptied and its merge added at the end.
+	struct FGroup
 	{
-		return EAnchorExit::Stay;
+		TArray<int32> Members;
+		FMergePart Part;
+		double Trains = 0.0;
+	};
+	TArray<FGroup> Groups;
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		Groups.Add({{Index}, Parts[Index], TrainsFor(NeedOf(Parts[Index].Cars, Parts[Index].Seconds))});
 	}
-	return Full <= 0 || Taken >= Full * Share ? EAnchorExit::Round : EAnchorExit::Stay;
+	// Two groups merged: the merge, the trains it saves (below 0 when they can't merge), whether the last plan had it and
+	// whether no train fits it.
+	struct FPair
+	{
+		FMergePart Part;
+		double Saving = -1.0;
+		bool bKept = false;
+		bool bUnfit = false;
+	};
+	TMap<TPair<int32, int32>, FPair> Pairs;
+	auto Evaluate = [&](int32 A, int32 B) -> FPair&
+	{
+		const TPair<int32, int32> Key(A, B);
+		if (FPair* Found = Pairs.Find(Key))
+		{
+			return *Found;
+		}
+		FPair& Pair = Pairs.Add(Key);
+		const FMergePart& X = Groups[A].Part;
+		const FMergePart& Y = Groups[B].Part;
+		TArray<int32> Stations = X.Stations;
+		for (const int32 Station : Y.Stations)
+		{
+			Stations.AddUnique(Station);
+		}
+		if (X.Network != Y.Network || Stations.Num() > MergeStations || !CombineCars(X.Cars, Y.Cars, Pair.Part.Cars))
+		{
+			return Pair;
+		}
+		Pair.Part.Stations = MoveTemp(Stations);
+		Pair.Part.Network = X.Network;
+		Pair.Part.bBothEnds = X.bBothEnds || Y.bBothEnds;
+		Pair.Part.Seconds = RoundSeconds(Pair.Part);
+		if (Pair.Part.Seconds > FMath::Max3(MergeSeconds, X.Seconds, Y.Seconds))
+		{
+			return Pair;
+		}
+		Pair.Saving = Groups[A].Trains + Groups[B].Trains - TrainsFor(NeedOf(Pair.Part.Cars, Pair.Part.Seconds));
+		TArray<int32> Members = Groups[A].Members;
+		Members.Append(Groups[B].Members);
+		Pair.bKept = Kept(Members);
+		return Pair;
+	};
+	for (;;)
+	{
+		int32 BestA = INDEX_NONE;
+		int32 BestB = INDEX_NONE;
+		double BestSaving = 0.0;
+		for (int32 A = 0; A < Groups.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Groups.Num() && Groups[A].Members.Num() > 0; ++B)
+			{
+				if (Groups[B].Members.Num() == 0)
+				{
+					continue;
+				}
+				const FPair& Pair = Evaluate(A, B);
+				const bool bEnough = Pair.Saving >= MergeSaving - 1e-9 || (Pair.bKept && Pair.Saving > 1e-9);
+				if (!Pair.bUnfit && bEnough && Pair.Saving > BestSaving)
+				{
+					BestA = A;
+					BestB = B;
+					BestSaving = Pair.Saving;
+				}
+			}
+		}
+		if (BestA == INDEX_NONE)
+		{
+			break;
+		}
+		FPair& Pair = Pairs[TPair<int32, int32>(BestA, BestB)];
+		TArray<int32> Members = Groups[BestA].Members;
+		Members.Append(Groups[BestB].Members);
+		if (!Fits(Members))
+		{
+			Pair.bUnfit = true;
+			continue;
+		}
+		FGroup Merged{MoveTemp(Members), Pair.Part, TrainsFor(NeedOf(Pair.Part.Cars, Pair.Part.Seconds))};
+		Groups[BestA].Members.Reset();
+		Groups[BestB].Members.Reset();
+		Groups.Add(MoveTemp(Merged));
+	}
+	TArray<TArray<int32>> Result;
+	for (const FGroup& Group : Groups)
+	{
+		if (Group.Members.Num() > 0)
+		{
+			Result.Add(Group.Members);
+		}
+	}
+	return Result;
 }
 
 bool STServiceMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)

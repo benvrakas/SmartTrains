@@ -226,26 +226,6 @@ void USTRemoteCallObject::Server_SetStationPriority_Implementation(AFGTrainStati
 	Client_Station(Subsystem->MakeStationView(Station, mAppliedEdit));
 }
 
-bool USTRemoteCallObject::Server_SetPlatformDistribution_Validate(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, int32 Edit)
-{
-	return Distribution <= ESTDistribution::Push;
-}
-
-void USTRemoteCallObject::Server_SetPlatformDistribution_Implementation(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, int32 Edit)
-{
-	mAppliedEdit = FMath::Max(mAppliedEdit, Edit);
-	ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController());
-	if (!Subsystem || !IsValid(Platform))
-	{
-		return;
-	}
-	if (Allowed(*this, *Subsystem, STAccess::EChange::Edit, TEXT("change platform settings")))
-	{
-		Subsystem->SetPlatformDistribution(Platform, Distribution, FString::Printf(TEXT("platform menu (%s)"), *GetPlayerName()));
-	}
-	Client_Platform(Subsystem->MakePlatformView(Platform, mAppliedEdit));
-}
-
 bool USTRemoteCallObject::Server_SetPlatformPriority_Validate(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, int32 Edit)
 {
 	return Priority <= ESTPriority::High;

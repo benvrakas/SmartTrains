@@ -41,13 +41,6 @@ namespace
 		}
 	}
 
-	FText DistributionHint(ESTDistribution Distribution)
-	{
-		return Distribution == ESTDistribution::Push
-			? LOCTEXT("HintPush", "Push: this station's own trains load here until full and take the items round the consumers that need them.")
-			: LOCTEXT("HintPull", "Pull: consumers' services come here and load what their factories need.");
-	}
-
 	// Adds Child to Box, filling the rest of the line if bFill.
 	void AddToLine(UHorizontalBox* Box, UWidget* Child, bool bFill = false, const FMargin& Padding = FMargin(0.f, 0.f, 4.f, 0.f))
 	{
@@ -112,13 +105,6 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	mItemBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	mMain->AddChildToVerticalBox(mItemBox);
 	mAddItem = MakeButton(mMain, LOCTEXT("AddItem", "Add item..."), [this]() { OpenPicker(); }, FMargin(0.f, 4.f));
-
-	mDistributionLabel = MakeLabel(mMain, LOCTEXT("DistributionLabel", "Push or pull"));
-	UHorizontalBox* Distributions = nullptr;
-	mDistributionSegments = MakeSegments(mMain, {FText::FromString(STNames::Distribution(ESTDistribution::Pull)), FText::FromString(STNames::Distribution(ESTDistribution::Push))},
-		[this](int32 Index) { SetDistribution(static_cast<ESTDistribution>(Index)); }, &Distributions);
-	mDistributionRow = Distributions;
-	mDistributionHint = MakeTinted(mMain, DistributionHint(ESTDistribution::Pull), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
 	mPriorityLabel = MakeLabel(mMain, LOCTEXT("PlatformPriorityLabel", "Priority"));
 	UHorizontalBox* Priorities = nullptr;
@@ -209,7 +195,6 @@ bool USTPlatformPanel::OnShown()
 	mLastEdit = 0;
 	mRole = ESTRole::Off;
 	mItems.Reset();
-	mDistribution = ESTDistribution::Pull;
 	mPriority = ESTPriority::Medium;
 	mPriorityNote->SetText(FText::GetEmpty());
 	mItemLines.Reset();
@@ -265,7 +250,6 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 	{
 		mRole = View->Role;
 		mItems = View->Items;
-		mDistribution = View->Distribution;
 		mPriority = View->Priority;
 		mItemLines = View->ItemLines;
 		bHasSettings = true;
@@ -342,21 +326,6 @@ void USTPlatformPanel::SetRole(ESTRole NewRole)
 	SendEdit(TEXT("role"));
 }
 
-void USTPlatformPanel::SetDistribution(ESTDistribution NewDistribution)
-{
-	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
-	AFGBuildableTrainPlatformCargo* Platform = GetPlatform();
-	if (!bHasSettings || NewDistribution == mDistribution || !RCO || !Platform)
-	{
-		return;
-	}
-	mDistribution = NewDistribution;
-	mLastEdit = RCO->NextEdit();
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: %s on %s (edit %d)"), STNames::Distribution(mDistribution), *Platform->GetName(), mLastEdit);
-	RCO->Server_SetPlatformDistribution(Platform, mDistribution, mLastEdit);
-	RefreshEditor();
-}
-
 void USTPlatformPanel::SetPriority(ESTPriority NewPriority)
 {
 	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
@@ -397,12 +366,6 @@ void USTPlatformPanel::RefreshEditor()
 {
 	SelectSegment(mRoleSegments, static_cast<int32>(mRole), bHasSettings);
 	mRoleHint->SetText(RoleHint(mRole));
-	const ESlateVisibility DistributionShown = mRole == ESTRole::Supply ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
-	mDistributionLabel->SetVisibility(DistributionShown);
-	mDistributionRow->SetVisibility(DistributionShown);
-	mDistributionHint->SetVisibility(DistributionShown);
-	mDistributionHint->SetText(DistributionHint(mDistribution));
-	SelectSegment(mDistributionSegments, static_cast<int32>(mDistribution), bHasSettings);
 	const ESlateVisibility PriorityShown = mRole == ESTRole::Demand ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	mPriorityLabel->SetVisibility(PriorityShown);
 	mPriorityRow->SetVisibility(PriorityShown);

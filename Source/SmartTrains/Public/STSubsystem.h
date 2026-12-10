@@ -64,17 +64,12 @@ public:
 	bool SetPlatformPriority(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, const FString& Cause);
 	// Sets the priority of every Demand platform of Station; returns how many changed.
 	int32 SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause);
-	// Sets a platform's push or pull (kept whatever its role; it counts on Supply platforms). False if it had it already
-	// or has no settings.
-	bool SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause);
-	// Sets every Supply platform's push or pull; returns how many changed.
-	int32 SetAllDistribution(ESTDistribution Distribution, const FString& Cause);
 	// Keeps the machines Platform's trace reached (for its recipe rate); only Autodetect, station set-up and the
 	// migration trace platforms.
 	void SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform, const TArray<TWeakObjectPtr<const AActor>>& Machines);
 
 	// Starts or ends management of Train. Starting saves its timetable; ending puts it back and lets it drive on.
-	// bJoinNearest: it starts on the service of the nearest consumer it fits (JoinNearestService). Returns false with
+	// bJoinNearest: it starts on the nearest service it fits (JoinNearestService). Returns false with
 	// OutWhy set if it can't be managed (kept vanilla, no locomotive).
 	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest = false);
 	// Deletes everything in Train's freight cars. Returns the items removed (fluids in m3).
@@ -109,10 +104,10 @@ public:
 	// first, then soonest first, those with no time last.
 	TArray<FSTArrivalView> FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
 	// The services taking Items from Station, one row per service and item, most taken first (FSTPlatformView::Links).
-	// Null Items: any item; null Distribution: from Pull and Push platforms.
-	TArray<FSTSourceView> FindServicesTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items, const ESTDistribution* Distribution = nullptr) const;
+	// Null Items: any item.
+	TArray<FSTSourceView> FindServicesTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
 	// The suppliers bringing Station's Demand platforms their items (only Platform's, if given), one row per supplier and
-	// item, most taken first; a Push supplier's row is named by its push service (FSTStationView::Suppliers).
+	// item, most taken first (FSTStationView::Suppliers).
 	TArray<FSTSourceView> FindSuppliersOf(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
 	// A service's card for the station menu; TotalNeed: GetTotalNeed.
 	FSTServiceView MakeServiceView(const FSTService& Service, double TotalNeed) const;
@@ -201,8 +196,6 @@ public:
 	FSTService* FindService(const FSTLoopKey& Key);
 	// The service Station is a consumer of, or nullptr.
 	const FSTService* FindPullService(const AFGTrainStationIdentifier* Station) const;
-	// The push service of Station's Push platforms, or nullptr.
-	const FSTService* FindPushService(const AFGTrainStationIdentifier* Station) const;
 	// Station's Demand platforms, or nullptr.
 	const FSTDemand* FindDemand(const AFGTrainStationIdentifier* Station) const;
 	// The needs of the services with trains or a target together: a service's share of the trains is its need over this.
@@ -211,15 +204,11 @@ public:
 	// included) it has more or fewer than the largest of its anchor stations with their platforms holds. 0 is an exact
 	// match; the split gives trains to the services they match best first.
 	int32 GetMismatch(const AFGTrain* Train, const FSTService& Service) const;
-	// Whether Train's cars line up with Service's slots (a freight car beside every slot's platform, whatever it holds, a
-	// different car for each) and, for a push service, serve every consumer on its round (GetPushUnloads, without a
-	// conflict); OutCars gets the car beside each slot, OutWhy why not, bOutCarsFit whether the slots' cars line up.
+	// Whether Train's cars line up with Service's slots: a freight car beside every slot's platform, whatever it holds,
+	// one car for slots only when they take the same items (a shared car), and without Freight Car Control no car beside
+	// a Demand platform of a consumer that isn't its stop carrying an item unloaded there. OutCars gets the car beside
+	// each slot, OutWhy why not, bOutCarsFit whether the slots' cars line up.
 	bool FitsService(const AFGTrain* Train, const FSTService& Service, TArray<AFGFreightWagon*>& OutCars, FString& OutWhy, bool* bOutCarsFit = nullptr) const;
-	// A push service's unloads at Consumer for Train's slot cars (Cars, FitsService): each slot item the Demand platform
-	// beside the car takes, a full car planned. OutConflict: without Freight Car Control, a car the game would unload
-	// into a platform that doesn't take its item.
-	TArray<FSTCarWork> GetPushUnloads(const AFGTrain* Train, const FSTService& Service, const TArray<AFGFreightWagon*>& Cars, AFGTrainStationIdentifier* Consumer,
-		FString& OutConflict) const;
 
 	//~ Begin AActor
 	virtual void BeginPlay() override;
@@ -239,13 +228,11 @@ private:
 	// When the train would reach each stop of its job leaving its anchor (the last stop) now, its anchor last: travel and
 	// the stays before. [s] -1 from the first trip with no known way.
 	TArray<double> GetArrivals(const FSTTrainState& State) const;
-	// A full round's load (OutPlanned), what the train would load in its next round (OutWant) and what its suppliers'
-	// platforms will hold for it when it gets there, less what trains heading there before it will take (OutHave); a
-	// fluid in inventory units. With Items, only the loads of those items count.
-	void GetRoundSupply(const FSTTrainState& State, int64& OutHave, int64& OutWant, int64& OutPlanned, const TSet<UClass*>* Items = nullptr) const;
-	// A push train at its supplier: a full load (OutFull), what its cars hold of it (OutHeld) and what its consumers'
-	// platforms will have room for of that when it gets there (OutTaken). With Items, only those items count.
-	void GetRoundDemand(const FSTTrainState& State, int64& OutHeld, int64& OutTaken, int64& OutFull, const TSet<UClass*>* Items = nullptr) const;
+	// What its round before the anchor would move leaving now: each car's loads or unloads, whichever is more (OutMoves),
+	// and the cars working on it full (OutFull); a fluid in inventory units. A load takes what its platform will hold when
+	// the train gets there, less what trains heading there first take; an unload what its platform will have room for
+	// then. With Items, only the work on those items counts.
+	void GetRoundMoves(const FSTTrainState& State, int64& OutMoves, int64& OutFull, const TSet<UClass*>* Items = nullptr) const;
 	// What the machines behind supply platform Platform make of Item per second now (recipe rate times productivity),
 	// a machine shared by several of the station's supply platforms counted in equal parts.
 	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
@@ -335,8 +322,8 @@ private:
 	// Each slot's effective priority (Docs/Architecture.md, "Priority"): its own, raised to that of every slot a flow from
 	// its factory's supplier station feeds.
 	void RaisePriorities();
-	// The services from the flows (a consumer's flows make its service), with their round trips, needs, supply shares and
-	// problems.
+	// The services from the flows: a consumer's flows make its service, and services that need fewer trains together
+	// merge (Docs/Architecture.md, "Merging services"). Each gets its anchor, round trip, need, supply share, problem.
 	void FormServices();
 	// Splits the trains over the services by need and gives each train its service, moving as few as it can.
 	void AssignTrains();
@@ -384,8 +371,8 @@ private:
 	// to a free depot signal; not yet full, it goes round its loads again (skipping its deliveries) while a depot signal
 	// is free for it, unless it just left them. True if its plan changed.
 	bool ParkIfSpare(FSTTrainState& State);
-	// Whether every car its service loads is full.
-	bool IsServiceFull(const FSTTrainState& State) const;
+	// Whether every car its service loads is full (only those loading at leg OnlyLeg, when given); false if none loads.
+	bool IsServiceFull(const FSTTrainState& State, int32 OnlyLeg = INDEX_NONE) const;
 	// Sends State's train to the nearest free depot signal whose passing siding fits it. False if there is none or no
 	// way to one. bCheckOnly: only whether a free one fits it.
 	bool SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, bool bCheckOnly = false);
@@ -439,9 +426,9 @@ private:
 	// loading already holds enough to fill its consumer platform on arrival and no car unloading holds any of its item
 	// (Docs/Architecture.md, "Skipping a stop").
 	void SkipIdleStops(FSTTrainState& State, const AFGTrainStationIdentifier* From);
-	// Whether Load's car already holds enough to fill its consumer platform when it gets there in Seconds; OutWhy says
-	// how much it holds and needs.
-	bool IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, double Seconds, FString& OutWhy) const;
+	// Whether Load's car already holds enough to fill the consumer platform of Unload when it gets there in Seconds;
+	// OutWhy says how much it holds and needs.
+	bool IsPickupCovered(const FSTTrainState& State, const FSTCarWork& Load, const FSTCarWork& Unload, double Seconds, FString& OutWhy) const;
 	// One line per cargo platform of Station: position, load or unload, role, slots used and what it holds. For logs.
 	FString DescribeStationPlatforms(const AFGTrainStationIdentifier* Station) const;
 	// Records which vehicle is beside each platform of Station now.
@@ -526,8 +513,11 @@ private:
 	// The split's inputs when the trains were last assigned (services, sources, priorities, trains): a new split only when
 	// it changes (Docs/Architecture.md, "Rebalancing").
 	FString mSplitInputs;
-	// Each service's rate (times its run level and supply share) at the last split, by FSTService::GetId.
+	// Each service's flow (FSTService::Flow) at the last split, by FSTService::GetId.
 	TMap<FString, double> mSplitRates;
+	// The consumers of each merged service of the last plan: merging them again needs only some saving (Docs/
+	// Architecture.md, "Merging services").
+	TArray<TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>> mMerged;
 	FTimerHandle mServiceTimer;
 	// When the consumers and suppliers were last worked out. [Now() s]
 	double mModelAt = -1.0e9;
