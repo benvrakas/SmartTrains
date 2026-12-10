@@ -43,15 +43,16 @@ notes are in the git history of this file.
      platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
      recipes, shared over the station's slots taking it) and the slot's rate (their sum). The consumer's rate is its
      busiest slot's: a train brings one car per slot per round.
-   - **Sources** (`FSTLoopSource`): biggest consumers first, each slot item takes its rate from the suppliers of the
-     item on the same rail network, nearest first, within their spare rate (`STLoopMath::Allocate`). The suppliers are
+   - **Sources** (`FSTLoopSource`, with the slot it is for): biggest consumers first, each slot item takes its rate
+     (times the consumer's run level, see Relays) from the suppliers of the item on the same rail network, lowest score
+     first, then nearest, within their spare rate (`STLoopMath::Allocate`). The suppliers are
      those a train with one locomotive can drive from; if an item has none, those a push-pull train can (backing out,
      arriving from the far end). Such a consumer is **push-pull only** (`FSTConsumer::bPushPullOnly`): its round trip
      is timed for push-pull trains and `FitsConsumer` turns away trains with one locomotive. Before 0.70.5 the model
      looked only at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its
      push-pull train no loop ("no consumer it fits has a known need").
    - **Round trip:** from the consumer to the nearest supplier still to visit, and so on, then back, plus the stays
-     (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x round trip x supply share.
+     (`EstimateTravelSeconds`, `EstimateStaySeconds`). **Need** = rate x run level x round trip x supply share.
    - **Supply share** (`FSTConsumer::Supply`): what its suppliers can give of it. A supplier taken beyond its rate
      shares its rate out in proportion; below 90 % the consumer shows "supply N %". So no consumer gets trains that
      would run near empty for want of supply.
@@ -60,6 +61,38 @@ notes are in the git history of this file.
    over the needs of the consumers some train fits (see Priority below); consumers left with none are unserved
    (`FSTConsumer::Problem`, and `Cause` in a few words for the monitor's row).
 4. **Each train's job** (`UpdateTrainJob`): its loop, unless it is switching patterns.
+
+### Relays
+
+A relay is a factory that takes items by train and ships what it makes only by train (a Nitric Acid factory fed
+Nitrogen Gas by train). Taking from a relay costs the network what it was fed; taking from a factory fed without trains
+(its own extractors) costs nothing, so loops take from those first, and a relay whose output isn't needed asks for
+less. Two rules, both falling back to the plain rule (nearest first, full rate) wherever the factory scan isn't sure:
+
+- **What the scan finds** (`STSetup::LinkFactory`, `FSTFactoryLinks` in `FStationRates::Links`, with each `FACTORY`
+  line): from the machines filling a station's Supply platforms upstream to the Demand platforms feeding them
+  (`Inputs`), then downstream from all those machines what uses items up on site (`SupplyUses`); from the machines a
+  station's Demand platforms feed downstream to the Supply platforms reached (`Outputs`) and what uses items up on site
+  (`DemandUses`). Uses (`STTrace::FFlood::Uses`): generators, a sink not fed only through a smart splitter's Overflow
+  output, a building the walk can't go on from (a space elevator; not storage or a splitter), and any platform without
+  a Supply setting. A walk cut short at the scan depth, or an upstream platform without a Demand setting (a train on
+  its own timetable may unload there), isn't sure.
+- **Score** (`FSTSupplier::Score`): car loads per minute of the Demand slots feeding its factory over the car loads
+  per minute its station ships, rounded to 0.01; 0 when its factory takes nothing by train, has a use on site (it runs
+  anyway, so its byproducts cost nothing: the IB Rocket Fuel factory's Polymer Resin and Compacted Coal, made for
+  generators on site and sunk on overflow), or a rate isn't known. It is fixed by the layout, not by what is taken, so
+  the order can't flip between plans. Loops take from lower scores first however far (a far source beats a relay next
+  door: longer loops, but what the relay would have used stays free).
+- **Run level** (`FSTConsumer::RunLevel`): a consumer whose factory ships only by train (sure walk, no use on site,
+  some outputs, no train on its own timetable stopping at an output station, every output's rate known) runs at the
+  largest share taken (taken / rate) of any item its Supply platforms ship; anything else runs at 1. Its sources and
+  need count only that share; at 0 it is shown idle (no trains, not unserved). The plan is worked out with every run
+  level at 1, then again from what that pass took, until no level moves by more than 0.01 (`RelayPasses`, 4); each plan
+  starts afresh, so the same inputs give the same plan. A relay short of its own supply is still counted at its full
+  output as a supplier (it comes after sources fed without trains anyway).
+
+A factory where a ground-fed and a train-fed line share one Supply platform is one factory with a score in between:
+give train-fed lines their own Out station to have them come last.
 
 ### Priority
 
@@ -144,6 +177,17 @@ made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, D
   split and in the "SPLIT again" check. Why: on the IB server on 2026-12-08 a one-car fluid train went Nitric Acid,
   Heavy Oil Residue, Nitric Acid in 7 min; moved back still holding 2,023 m3 of Heavy Oil Residue its full consumer
   couldn't take, it tried four consumers and sank 1,960 m3 after 11 min.
+
+### Joining a loop
+
+A train a player manages (locomotive menu, `/st train manage`, **Manage new trains**) starts on the loop of the
+nearest consumer it fits that has a need (`JoinNearestLoop`): the five nearest by straight line, then the shortest by
+the game's pathfinder from where it stands. It counts as settling there (`LoopSince`) and as one over that consumer's
+target while it settles (`FSTTrainState::bJoined`, `Extra` in `AssignTrains`: left out of the "SPLIT again" count and of
+the places kept up to the target), so no other train moves for it. After a round trip it is like any other train: a
+later split may move it, or another train, to where trains are needed more. The migration manages many trains at once
+and leaves them to the split. Until a train is running the loop (switching patterns first), the consumer's panels list
+it as due ("switching to this station's loop").
 
 ### Switching patterns
 

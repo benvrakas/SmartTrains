@@ -1,12 +1,16 @@
 #include "STTrace.h"
 #include "STMinCostFlow.h"
 #include "Buildables/FGBuildableConveyorBase.h"
+#include "Buildables/FGBuildableConveyorAttachment.h"
 #include "Buildables/FGBuildableConveyorLift.h"
+#include "Buildables/FGBuildableGenerator.h"
 #include "Buildables/FGBuildableManufacturer.h"
 #include "Buildables/FGBuildablePassthrough.h"
+#include "Buildables/FGBuildableResourceSink.h"
 #include "Buildables/FGBuildableResourceExtractor.h"
 #include "Buildables/FGBuildableResourceExtractorBase.h"
 #include "Buildables/FGBuildableSplitterSmart.h"
+#include "Buildables/FGBuildableStorage.h"
 #include "Buildables/FGBuildableTrainPlatform.h"
 #include "Buildables/FGBuildableTrainPlatformCargo.h"
 #include "FGFactoryConnectionComponent.h"
@@ -737,6 +741,15 @@ FString STTrace::FResult::Summary() const
 	return Out;
 }
 
+// Whether a smart or programmable splitter's OutputIndex has an Overflow rule.
+static bool IsOverflowOutput(const AFGBuildableSplitterSmart* Splitter, int32 OutputIndex)
+{
+	return Splitter->GetSortRules().ContainsByPredicate([OutputIndex](const FSplitterSortRule& Rule)
+	{
+		return Rule.OutputIndex == OutputIndex && Rule.ItemClass && Rule.ItemClass->IsChildOf(UFGOverflowDescriptor::StaticClass());
+	});
+}
+
 STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstream, int32 Limit)
 {
 	FFlood Result;
@@ -748,6 +761,8 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 		UFGFactoryConnectionComponent* Arrive = nullptr;
 		UFGPipeConnectionComponent* Pipe = nullptr;
 		const AActor* Machine = nullptr;
+		// Came through a smart splitter's overflow output.
+		bool bOverflow = false;
 	};
 	TArray<FItem> Stack;
 	TSet<const AActor*> Visited;
@@ -781,6 +796,18 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 	// Reached Owner from Item: a platform ends the walk there, a machine joins and the walk goes on through it.
 	auto Reach = [&](const AActor* Owner, const FItem& Item) -> bool
 	{
+		if (!bUpstream && (Owner->IsA<AFGBuildableGenerator>() || Owner->IsA<AFGBuildableResourceSink>()))
+		{
+			if (Owner->IsA<AFGBuildableGenerator>())
+			{
+				Result.Uses.AddUnique(TEXT("generators"));
+			}
+			else if (!Item.bOverflow)
+			{
+				Result.Uses.AddUnique(TEXT("a sink"));
+			}
+			return true;
+		}
 		if (Owner->IsA<AFGBuildableTrainPlatform>())
 		{
 			Result.Platforms.AddUnique(Owner);
@@ -840,7 +867,7 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 					{
 						if (Connection && Connection != Neighbour && Connection->IsConnected() && Connection->GetDirection() == Out)
 						{
-							Stack.Add({Connection, nullptr, nullptr, Item.Machine});
+							Stack.Add({Connection, nullptr, nullptr, Item.Machine, Item.bOverflow});
 						}
 					}
 				}
@@ -852,7 +879,7 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 				UFGFactoryConnectionComponent* Other = Conveyor->GetConnection0() == Neighbour ? Conveyor->GetConnection1() : Conveyor->GetConnection0();
 				if (Other && Other->IsConnected())
 				{
-					Stack.Add({Other, nullptr, nullptr, Item.Machine});
+					Stack.Add({Other, nullptr, nullptr, Item.Machine, Item.bOverflow});
 				}
 				else if (AFGBuildableConveyorLift* Lift = Cast<AFGBuildableConveyorLift>(Conveyor))
 				{
@@ -863,7 +890,7 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 						{
 							if (Far && Far->GetOuterBuildable() != Lift)
 							{
-								Stack.Add({nullptr, Far, nullptr, Item.Machine});
+								Stack.Add({nullptr, Far, nullptr, Item.Machine, Item.bOverflow});
 							}
 						}
 					}
@@ -871,15 +898,23 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 				continue;
 			}
 			// Splitters, mergers, storage and the rest: on through every connection on the walking side.
+			const AFGBuildableSplitterSmart* Smart = bUpstream ? nullptr : Cast<AFGBuildableSplitterSmart>(Owner);
 			TInlineComponentArray<UFGFactoryConnectionComponent*> Connections;
 			Owner->GetComponents(Connections);
+			int32 WaysOn = 0;
 			for (UFGFactoryConnectionComponent* Connection : Connections)
 			{
 				const EFactoryConnectionDirection Direction = Connection ? Connection->GetDirection() : EFactoryConnectionDirection::FCD_ANY;
 				if (Connection && Connection != Neighbour && Connection->IsConnected() && (Direction == Out || Direction == EFactoryConnectionDirection::FCD_ANY))
 				{
-					Stack.Add({Connection, nullptr, nullptr, Item.Machine});
+					const int32 Output = Smart ? FSTPlatformAccess::GetAttachmentOutputIndex(Smart, Connection) : INDEX_NONE;
+					Stack.Add({Connection, nullptr, nullptr, Item.Machine, Item.bOverflow || (Output != INDEX_NONE && IsOverflowOutput(Smart, Output))});
+					++WaysOn;
 				}
+			}
+			if (!bUpstream && WaysOn == 0 && !Owner->IsA<AFGBuildableStorage>() && !Owner->IsA<AFGBuildableConveyorAttachment>())
+			{
+				Result.Uses.AddUnique(Label(Owner));
 			}
 		}
 		else if (Item.Pipe)

@@ -512,7 +512,7 @@ void USTRemoteCallObject::Server_SetTrain_Implementation(AFGTrain* Train, ESTTra
 	{
 	case ESTTrainAction::Manage:
 	case ESTTrainAction::Unmanage:
-		if (!Subsystem->SetTrainManaged(Train, Action == ESTTrainAction::Manage, Cause, Why))
+		if (!Subsystem->SetTrainManaged(Train, Action == ESTTrainAction::Manage, Cause, Why, true))
 		{
 			Client_Message(FString::Printf(TEXT("Can't manage %s: %s"), *STLayout::Name(Train), *Why), true);
 		}

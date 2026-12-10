@@ -108,7 +108,9 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		View.Loops = Consumer ? Consumer->Trains.Num() : 0;
 		for (const FSTLoopSource& Source : Consumer ? Consumer->Sources : TArray<FSTLoopSource>())
 		{
-			if (!mSuppliers.IsValidIndex(Source.Supplier) || !PlatformItems.Contains(Source.Item.Get()))
+			// This platform's own slot only: each Demand platform's items are sourced on their own.
+			const bool bOwnSlot = Consumer->Slots.IsValidIndex(Source.Slot) && Consumer->Slots[Source.Slot].Platform.Get() == Platform;
+			if (!mSuppliers.IsValidIndex(Source.Supplier) || !PlatformItems.Contains(Source.Item.Get()) || !bOwnSlot)
 			{
 				continue;
 			}
@@ -143,6 +145,10 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 			if (!Consumer->Problem.IsEmpty())
 			{
 				View.Lines.Add(Consumer->Problem);
+			}
+			else if (!Consumer->RunWhy.IsEmpty())
+			{
+				View.Lines.Add(FString::Printf(TEXT("Runs at %.0f %%: %s"), 100.0 * Consumer->RunLevel, *Consumer->RunWhy));
 			}
 		}
 	}
@@ -278,12 +284,22 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 		View.Target = Consumer->Target;
 		View.AtDepot = Consumer->AtDepot;
 		View.Problem = Consumer->Problem;
+		View.bIdle = Consumer->RunLevel <= 0.0 && Consumer->Sources.Num() > 0 && Consumer->Trains.Num() == 0;
+		View.RunNote = Consumer->RunWhy.IsEmpty() || Consumer->RunLevel <= 0.0 ? FString() : FString::Printf(TEXT("Runs at %.0f %%: %s."), 100.0 * Consumer->RunLevel, *Consumer->RunWhy);
+		// One row per supplier and item: the slots taking the same item from it together.
+		TMap<TPair<int32, UClass*>, int32> Rows;
 		for (const FSTLoopSource& Source : Consumer->Sources)
 		{
 			if (!mSuppliers.IsValidIndex(Source.Supplier))
 			{
 				continue;
 			}
+			if (const int32* Row = Rows.Find(TPair<int32, UClass*>(Source.Supplier, Source.Item.Get())))
+			{
+				View.Suppliers[*Row].Taken += static_cast<float>(Source.Taken);
+				continue;
+			}
+			Rows.Add(TPair<int32, UClass*>(Source.Supplier, Source.Item.Get()), View.Suppliers.Num());
 			FSTSourceView& Each = View.Suppliers.AddDefaulted_GetRef();
 			Each.Station = STLayout::Name(mSuppliers[Source.Supplier].Station.Get());
 			Each.Item = Source.Item.Get();

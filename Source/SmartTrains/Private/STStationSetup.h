@@ -5,6 +5,7 @@
 
 class AFGTrainStationIdentifier;
 class ASTSubsystem;
+struct FSTFactoryLinks;
 struct FSTNamingConfig;
 
 // Station set-up (Docs/Architecture.md, "Station set-up"): platform roles and items from what is attached, and a
@@ -45,6 +46,12 @@ namespace STSetup
 	// fills), until other train platforms.
 	// bQuiet: no SETUP belt lines in the log (background scans for automatic targets).
 	FFactory AnalyzeFactory(const ASTSubsystem& Subsystem, const STMigration::FStationProposal& Proposal, bool bQuiet = false);
+
+	// How the factory behind a station takes part in the rail network, by its platforms' Smart Trains settings: upstream
+	// from the machines filling its Supply platforms, the Demand platforms feeding them, then downstream from all those
+	// machines what uses items up on site; downstream from the machines its Demand platforms feed, the Supply platforms
+	// reached and what uses items up on site (Docs/Architecture.md, "Relays").
+	FSTFactoryLinks LinkFactory(const ASTSubsystem& Subsystem, const STMigration::FStationProposal& Proposal);
 
 	// Sets Proposal's platforms (and with bRename the station's name), recording what was there in Undo if given.
 	// Kept platforms are left alone; platforms already set the same keep their settings (only their machines are kept

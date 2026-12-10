@@ -355,6 +355,10 @@ struct SMARTTRAINS_API FSTTrainState
 	// It left its loop's consumer last time still holding cargo for it: the consumer had no room (not saved).
 	bool bConsumerFull = false;
 
+	// A player just managed it and it joined the nearest loop (ASTSubsystem::JoinNearestLoop): while it settles there it
+	// is one train over that consumer's target, so no other train moves for it (not saved).
+	bool bJoined = false;
+
 	// Its consumer's use doesn't need it now: it waits at a depot signal (or is on its way there), still on that loop.
 	UPROPERTY(SaveGame)
 	bool bDepot = false;

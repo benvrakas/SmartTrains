@@ -76,6 +76,9 @@ namespace STTrace
 		TArray<const AActor*> Machines;
 		TArray<const AActor*> Platforms;
 		TMap<const AActor*, TArray<const AActor*>> PlatformsByMachine;
+		// Downstream only: what uses items up where the walk ended, other than train platforms: "generators", "a sink"
+		// (not one fed only through a smart splitter's overflow output), or a building with no way on (a space elevator).
+		TArray<FString> Uses;
 		int32 Nodes = 0;
 		// Stopped at Limit buildings and belt segments.
 		bool bCut = false;

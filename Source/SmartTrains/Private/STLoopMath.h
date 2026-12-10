@@ -17,17 +17,18 @@ namespace STLoopMath
 	// below their cap. Needs of 0 or less get none.
 	TArray<int32> SplitByPriority(const TArray<double>& Needs, const TArray<uint8>& Tiers, const TArray<int32>& Caps, int32 Trains);
 
-	// A supplier's offer of one item: how far it is and how much of its rate is still free (below 0: not known, it
-	// counts as having enough).
+	// A supplier's offer of one item: how far it is, how much of its rate is still free (below 0: not known, it counts
+	// as having enough), and its score (FSTSupplier::Score: car loads trains bring its factory per car load it ships).
 	struct FOffer
 	{
 		double Distance = 0.0;
 		double Spare = -1.0;
+		double Score = 0.0;
 	};
 
-	// Takes Need from the nearest offer with spare rate, then the next nearest for the rest; an offer whose spare isn't
-	// known takes all that is left. What no offer has room for goes to the nearest offer anyway. Returns the amount
-	// taken from each offer, in Offers' order, and lowers their Spare.
+	// Takes Need from the offers in order of score, then distance: the first with spare rate, then the next for the
+	// rest; an offer whose spare isn't known takes all that is left. What no offer has room for goes to the first offer
+	// anyway. Returns the amount taken from each offer, in Offers' order, and lowers their Spare.
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
 
 	// Leaving the consumer (Docs/Architecture.md, "Leaving the consumer"): whether a loop train docked at its consumer

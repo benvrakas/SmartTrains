@@ -345,18 +345,23 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		mRate.Value->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), View->Rate)));
 		mTrip.Value->SetText(FText::FromString(STStyle::Duration(View->RoundTrip)));
 		mShare.Value->SetText(FText::FromString(View->Share >= 0.f ? FString::Printf(TEXT("%.0f %%"), 100.f * View->Share) : FString(TEXT("-"))));
-		mServed.Value->SetText(FText::FromString(View->Trains == 0 ? FString(TEXT("Unserved")) : FString::Printf(TEXT("%d of %d"), View->Trains, View->Target)));
+		const bool bIdle = View->bIdle;
+		mServed.Value->SetText(FText::FromString(bIdle ? FString(TEXT("Idle")) : View->Trains == 0 ? FString(TEXT("Unserved")) : FString::Printf(TEXT("%d of %d"), View->Trains, View->Target)));
 		FString Note;
 		if (!View->Problem.IsEmpty())
 		{
 			Note = View->Problem;
+		}
+		else if (!View->RunNote.IsEmpty())
+		{
+			Note = View->RunNote;
 		}
 		else if (View->AtDepot > 0)
 		{
 			Note = FString::Printf(TEXT("%d of its trains wait at depot signals: its machines want %.0f %% of their input now."), View->AtDepot, 100.f * View->Use);
 		}
 		mNote->SetText(FText::FromString(Note));
-		Tint(mNote, View->Problem.IsEmpty() ? STStyle::Muted : STStyle::Orange);
+		Tint(mNote, View->Problem.IsEmpty() || bIdle ? STStyle::Muted : STStyle::Orange);
 		mNote->SetVisibility(Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 		if (View->AppliedEdit >= mPriorityEdit)
 		{

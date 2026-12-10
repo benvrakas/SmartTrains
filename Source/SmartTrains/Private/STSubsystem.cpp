@@ -413,7 +413,7 @@ void ASTSubsystem::SetStationPriority(AFGTrainStationIdentifier* Station, ESTPri
 	bCheckSoon = true;
 }
 
-bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy)
+bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest)
 {
 	if (!Train)
 	{
@@ -456,6 +456,10 @@ bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString
 		if (!Train->IsDocked() && !Train->IsSelfDrivingEnabled())
 		{
 			State.Phase = ESTTrainPhase::Parked;
+		}
+		if (bJoinNearest)
+		{
+			JoinNearestLoop(State);
 		}
 		bCheckSoon = true;
 		return true;
@@ -962,7 +966,7 @@ void ASTSubsystem::ManageNewTrains()
 		}
 		mNewTrains.Remove(Train);
 		FString Why;
-		if (!SetTrainManaged(Train, true, TEXT("Manage new trains"), Why))
+		if (!SetTrainManaged(Train, true, TEXT("Manage new trains"), Why, true))
 		{
 			UE_LOG(LogSmartTrains, Log, TEXT("MANAGE %s: new train not managed: %s"), *STLayout::Name(Train), *Why);
 		}

@@ -1258,6 +1258,106 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 	return Factory;
 }
 
+FSTFactoryLinks STSetup::LinkFactory(const ASTSubsystem& Subsystem, const STMigration::FStationProposal& Proposal)
+{
+	FSTFactoryLinks Links;
+	const int32 Depth = SetupScanDepth(Subsystem);
+	// The machines behind the station's platforms set to Role (the proposal's fresh trace, else those kept when set up).
+	auto SeedsOf = [&](ESTRole Role)
+	{
+		TArray<const AActor*> Seeds;
+		for (const STMigration::FPlatformProposal& Platform : Proposal.Platforms)
+		{
+			const FSTPlatformConfig* Config = Platform.bCargo ? Subsystem.FindPlatformConfig(Platform.Platform.Get()) : nullptr;
+			if (!Config || Config->Role != Role || Config->Items.Num() == 0)
+			{
+				continue;
+			}
+			for (const TWeakObjectPtr<const AActor>& Each : Platform.Machines)
+			{
+				if (Each.IsValid())
+				{
+					Seeds.AddUnique(Each.Get());
+				}
+			}
+			if (Platform.Machines.Num() == 0)
+			{
+				for (const TObjectPtr<AActor>& Each : Config->Machines)
+				{
+					if (Each)
+					{
+						Seeds.AddUnique(Each.Get());
+					}
+				}
+			}
+		}
+		return Seeds;
+	};
+	// "platform 2 of X", for the uses.
+	auto PlatformName = [](const AFGBuildableTrainPlatformCargo* Cargo)
+	{
+		int32 Index = INDEX_NONE;
+		const AFGBuildableRailroadStation* Station = STLayout::FindStation(const_cast<AFGBuildableTrainPlatformCargo*>(Cargo), &Index);
+		return FString::Printf(TEXT("platform %d of %s"), Index + 1, *STLayout::Name(STLayout::GetIdentifier(Station)));
+	};
+	// What a downstream walk ended at: Supply platforms are trains taking the output; anything else uses it up.
+	auto AddEnds = [&](const STTrace::FFlood& Down, TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>>* Outputs, TArray<FString>& Uses)
+	{
+		for (const FString& Use : Down.Uses)
+		{
+			Uses.AddUnique(Use);
+		}
+		for (const AActor* Each : Down.Platforms)
+		{
+			const AFGBuildableTrainPlatformCargo* Cargo = Cast<AFGBuildableTrainPlatformCargo>(Each);
+			const FSTPlatformConfig* Config = Cargo ? Subsystem.FindPlatformConfig(Cargo) : nullptr;
+			if (Config && Config->Role == ESTRole::Supply && Config->Items.Num() > 0)
+			{
+				if (Outputs)
+				{
+					Outputs->AddUnique(TWeakObjectPtr<AFGBuildableTrainPlatformCargo>(const_cast<AFGBuildableTrainPlatformCargo*>(Cargo)));
+				}
+			}
+			else if (Cargo)
+			{
+				Uses.AddUnique(FString::Printf(TEXT("%s (no Supply setting)"), *PlatformName(Cargo)));
+			}
+		}
+	};
+
+	const TArray<const AActor*> Makers = SeedsOf(ESTRole::Supply);
+	if (Makers.Num() > 0)
+	{
+		const STTrace::FFlood Up = STTrace::Flood(Makers, true, Depth);
+		Links.bSupplySure = !Up.bCut;
+		for (const AActor* Each : Up.Platforms)
+		{
+			const AFGBuildableTrainPlatformCargo* Cargo = Cast<AFGBuildableTrainPlatformCargo>(Each);
+			const FSTPlatformConfig* Config = Cargo ? Subsystem.FindPlatformConfig(Cargo) : nullptr;
+			if (Config && Config->Role == ESTRole::Demand && Config->Items.Num() > 0)
+			{
+				Links.Inputs.AddUnique(TWeakObjectPtr<AFGBuildableTrainPlatformCargo>(const_cast<AFGBuildableTrainPlatformCargo*>(Cargo)));
+			}
+			else if (Cargo)
+			{
+				// A train with its own timetable may unload there: how much it brings isn't known.
+				Links.bSupplySure = false;
+			}
+		}
+		const STTrace::FFlood Down = STTrace::Flood(Up.Machines, false, Depth);
+		Links.bSupplySure &= !Down.bCut;
+		AddEnds(Down, nullptr, Links.SupplyUses);
+	}
+	const TArray<const AActor*> Users = SeedsOf(ESTRole::Demand);
+	if (Users.Num() > 0)
+	{
+		const STTrace::FFlood Down = STTrace::Flood(Users, false, Depth);
+		Links.bDemandSure = !Down.bCut;
+		AddEnds(Down, &Links.Outputs, Links.DemandUses);
+	}
+	return Links;
+}
+
 
 //~ Names
 

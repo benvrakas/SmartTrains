@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.71.0 (beta)
+
+- **Loops take from factories fed without trains first.** When several stations supply an item, loops now take it
+  first from those whose factory gets nothing by train (its own extractors), and from byproducts of factories that run
+  anyway for something used on site (generators, a sink), before factories that are themselves fed by train, however
+  far. A factory fed by train that ships its output only by train (a relay, such as Nitric Acid made from Nitrogen Gas
+  brought by train) now asks only for the share of its inputs that loops take of its output, so the rest stays free for
+  other consumers; with nothing taken it shows as idle. Wherever the factory scan isn't sure (a walk cut short, a
+  platform without a setting, a train on its own timetable stopping there), nothing changes. The monitor shows each
+  supplier's score and each relay's run level.
+- **Manage puts a train on the nearest loop.** Pressing Manage (or `/st train manage`, or a new train managed
+  automatically) starts the train on the loop of the nearest consumer it fits, by rail from where it stands, without
+  moving any other train. After a round trip it is shared out like any other train.
+- **Trains switching to a loop show as due.** A consumer's panels list trains given its loop that are still delivering
+  their leftover cargo, instead of "No train is due here".
+- **Each platform lists its own suppliers.** A Demand platform's "Supplied from" list shows only the suppliers of that
+  platform, not those of every platform taking the same item; the station panel and a supplier's list show one row
+  per supplier (or consumer) and item.
+
 ## 0.70.6 (beta)
 
 - **A train's panel says when its loop brings only part of its pattern.** When no station on the rail network

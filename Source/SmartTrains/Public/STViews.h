@@ -344,6 +344,14 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	FString Problem;
 
+	// A relay running below its full rate: "Runs at 40 %: ..." (Docs/Architecture.md, "Relays").
+	UPROPERTY()
+	FString RunNote;
+
+	// A relay no loop needs the output of now: it gets no trains, and that is right.
+	UPROPERTY()
+	bool bIdle = false;
+
 	UPROPERTY()
 	TArray<FSTSourceView> Suppliers;
 

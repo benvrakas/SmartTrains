@@ -40,6 +40,25 @@ struct FSTLoopSource
 	TWeakObjectPtr<UClass> Item;
 	int32 Supplier = INDEX_NONE;
 	double Taken = 0.0;
+	// The slot (index into the consumer's Slots) it is taken for.
+	int32 Slot = INDEX_NONE;
+};
+
+// How the factory behind a station takes part in the rail network, from its last factory scan (Docs/Architecture.md,
+// "Relays").
+struct FSTFactoryLinks
+{
+	// Behind its Supply platforms: the Demand platforms upstream of the machines filling them (what trains bring that
+	// factory), and what that factory uses up on site ("generators", "a sink", a platform with no Smart Trains
+	// setting). bSupplySure: the walk was complete and found no other train platform upstream.
+	TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>> Inputs;
+	TArray<FString> SupplyUses;
+	bool bSupplySure = false;
+	// Behind its Demand platforms: the Supply platforms downstream of the machines they feed (what trains take from that
+	// factory), and what uses its items up on site. bDemandSure: the walk was complete.
+	TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>> Outputs;
+	TArray<FString> DemandUses;
+	bool bDemandSure = false;
 };
 
 // A consumer station: its pattern, its need and the trains on its loop (Docs/Architecture.md, "Loops").
@@ -58,6 +77,11 @@ struct FSTConsumer
 	bool bPushPullOnly = false;
 	// Rate times round trip: its share of all trains is its share of this.
 	double Need = 0.0;
+	// Share of its full rate its factory runs at: below 1 only for a relay, whose items go on to Supply platforms and
+	// nowhere else, when loops take only that share of its output (Docs/Architecture.md, "Relays"). Need, and what its
+	// loop takes from suppliers, count only that share. RunWhy says why when below 1.
+	double RunLevel = 1.0;
+	FString RunWhy;
 	// Trains it should have, and the trains on its loop now.
 	int32 Target = 0;
 	TArray<TWeakObjectPtr<AFGTrain>> Trains;
@@ -92,6 +116,11 @@ struct FSTSupplier
 	// Its most rate; below 0 when not known (it counts as having enough). [car loads/min]
 	double Rate = -1.0;
 	double Taken = 0.0;
+	// Car loads trains bring its factory per car load it ships, 0 when its factory takes nothing by train or runs anyway
+	// for an on-site use: loops take from lower scores first, then nearer (Docs/Architecture.md, "Relays"). ScoreWhy
+	// says why, for readouts.
+	double Score = 0.0;
+	FString ScoreWhy;
 };
 
 // Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their loops
@@ -140,8 +169,9 @@ public:
 	void SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform, const TArray<TWeakObjectPtr<const AActor>>& Machines);
 
 	// Starts or ends management of Train. Starting saves its timetable; ending puts it back and lets it drive on.
-	// Returns false with OutWhy set if it can't be managed (kept vanilla, no locomotive).
-	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy);
+	// bJoinNearest: it starts on the loop of the nearest consumer it fits (JoinNearestLoop). Returns false with OutWhy
+	// set if it can't be managed (kept vanilla, no locomotive).
+	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest = false);
 	// Deletes everything in Train's freight cars. Returns the items removed (fluids in m3).
 	int32 EmptyTrainCars(AFGTrain* Train, const FString& Cause);
 	// Adds the AWESOME Sink points of Amount of Item (fluids in inventory units, credited as their packaged item), as if a
@@ -363,6 +393,10 @@ private:
 	void BuildLoopModel();
 	// Splits the trains over the consumers by need and gives each train its consumer, moving as few as it can.
 	void AssignTrains();
+	// Puts a train just managed by a player on the loop of the nearest consumer it fits that has a need, by rail from
+	// where it stands; it stays there for a round trip (settling) and moves no other train (Docs/Architecture.md,
+	// "Joining a loop").
+	void JoinNearestLoop(FSTTrainState& State);
 	// Gives State's train the job its consumer calls for: its loop, or first what switching patterns needs. After is
 	// the kind of job it just finished (Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
 	// Sink it starts its loop with what is left.
@@ -528,6 +562,7 @@ private:
 	{
 		TMap<TWeakObjectPtr<UClass>, double> In;
 		TMap<TWeakObjectPtr<UClass>, double> Out;
+		FSTFactoryLinks Links;
 		double ScannedAt = -1.0e9;
 	};
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, FStationRates> mStationRates;

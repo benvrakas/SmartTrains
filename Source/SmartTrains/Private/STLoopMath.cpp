@@ -190,7 +190,14 @@ TArray<double> STLoopMath::Allocate(double Need, TArray<FOffer>& Offers)
 	{
 		Order.Add(Index);
 	}
-	Order.Sort([&Offers](int32 A, int32 B) { return Offers[A].Distance != Offers[B].Distance ? Offers[A].Distance < Offers[B].Distance : A < B; });
+	Order.Sort([&Offers](int32 A, int32 B)
+	{
+		if (Offers[A].Score != Offers[B].Score)
+		{
+			return Offers[A].Score < Offers[B].Score;
+		}
+		return Offers[A].Distance != Offers[B].Distance ? Offers[A].Distance < Offers[B].Distance : A < B;
+	});
 	double Left = FMath::Max(0.0, Need);
 	for (const int32 Index : Order)
 	{

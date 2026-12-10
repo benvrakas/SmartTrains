@@ -99,6 +99,25 @@ bool FSTLoopSupplierTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("a supplier with no spare is passed over"), Taken[0], 0.0);
 		TestEqual(TEXT("the next one gives it"), Taken[1], 2.0);
 	}
+	{
+		// A relay next door (score 0.8), a ground-fed source far away (0) and another relay with a lower score.
+		TArray<STLoopMath::FOffer> Offers = {{60.0, 5.0, 0.8}, {600.0, 3.0, 0.0}, {300.0, 5.0, 0.5}};
+		const TArray<double> Taken = STLoopMath::Allocate(6.0, Offers);
+		TestEqual(TEXT("the source fed without trains first, however far"), Taken[1], 3.0);
+		TestEqual(TEXT("then the relay with the lower score"), Taken[2], 3.0);
+		TestEqual(TEXT("the relay with the highest score none"), Taken[0], 0.0);
+	}
+	{
+		TArray<STLoopMath::FOffer> Offers = {{300.0, 1.0, 0.0}, {100.0, 1.0, 0.0}, {50.0, 9.0, 1.0}};
+		const TArray<double> Taken = STLoopMath::Allocate(1.5, Offers);
+		TestEqual(TEXT("equal scores: the nearest first"), Taken[1], 1.0);
+		TestEqual(TEXT("then the next nearest of that score"), Taken[0], 0.5);
+	}
+	{
+		TArray<STLoopMath::FOffer> Offers = {{50.0, 1.0, 1.0}, {500.0, 1.0, 0.0}};
+		const TArray<double> Taken = STLoopMath::Allocate(4.0, Offers);
+		TestEqual(TEXT("not enough anywhere: the lowest score takes the rest"), Taken[1], 3.0);
+	}
 	return true;
 }
 

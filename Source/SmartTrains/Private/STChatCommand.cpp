@@ -752,7 +752,7 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 			FString Why;
 			if (Word == TEXT("manage") || Word == TEXT("unmanage"))
 			{
-				if (!Subsystem->SetTrainManaged(Train, Word == TEXT("manage"), Who, Why))
+				if (!Subsystem->SetTrainManaged(Train, Word == TEXT("manage"), Who, Why, true))
 				{
 					Sender->SendChatMessage(FString::Printf(TEXT("Can't manage %s: %s"), *STLayout::Name(Train), *Why), FLinearColor::Red);
 				}
