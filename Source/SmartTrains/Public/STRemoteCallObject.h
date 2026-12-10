@@ -22,11 +22,15 @@ public:
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_SetPlatform(AFGBuildableTrainPlatformCargo* Platform, ESTRole Role, const TArray<FSTItemRule>& Items, int32 Edit);
 
+	// Sets the priority of every Demand platform of Station.
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, int32 Edit);
 
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, int32 Edit);
+
+	UFUNCTION(Server, Reliable, WithValidation)
+	void Server_SetPlatformPriority(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, int32 Edit);
 
 	// Gives every platform of the same cargo type in Platform's station Platform's settings.
 	UFUNCTION(Server, Reliable, WithValidation)

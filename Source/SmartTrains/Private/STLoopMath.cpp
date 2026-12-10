@@ -366,3 +366,24 @@ int32 STLoopMath::PickFreeStop(const TArray<bool>& Free, const TArray<bool>& Wan
 	}
 	return INDEX_NONE;
 }
+
+TArray<int32> STLoopMath::RaiseLevels(TArray<uint8>& Levels, const TArray<FFeed>& Feeds)
+{
+	TArray<int32> RaisedBy;
+	RaisedBy.Init(INDEX_NONE, Levels.Num());
+	// Levels only rise, so this ends.
+	for (bool bRaised = true; bRaised;)
+	{
+		bRaised = false;
+		for (const FFeed& Feed : Feeds)
+		{
+			if (Levels.IsValidIndex(Feed.From) && Levels.IsValidIndex(Feed.To) && Levels[Feed.From] < Levels[Feed.To])
+			{
+				Levels[Feed.From] = Levels[Feed.To];
+				RaisedBy[Feed.From] = Feed.To;
+				bRaised = true;
+			}
+		}
+	}
+	return RaisedBy;
+}

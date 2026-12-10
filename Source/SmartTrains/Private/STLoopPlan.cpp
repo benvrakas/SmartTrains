@@ -214,6 +214,7 @@ void ASTSubsystem::BuildLoopModel()
 			break;
 		}
 	}
+	RaisePriorities();
 	FormLoops();
 	UE_LOG(LogSmartTrains, Verbose, TEXT("LOOPS model: %d loops, %d flows, %d supplier items"), mLoops.Num(), mFlows.Num(), mSuppliers.Num());
 }
@@ -285,7 +286,6 @@ void ASTSubsystem::BuildSupplyAndDemand()
 		Each.Value.Sort([](const TPair<int32, const FSTPlatformConfig*>& A, const TPair<int32, const FSTPlatformConfig*>& B) { return A.Key < B.Key; });
 		FSTDemand Demand;
 		Demand.Station = Each.Key;
-		Demand.Priority = GetStationPriority(Each.Key);
 		TMap<UClass*, int32> SlotsOf;
 		for (const TPair<int32, const FSTPlatformConfig*>& Platform : Each.Value)
 		{
@@ -298,6 +298,8 @@ void ASTSubsystem::BuildSupplyAndDemand()
 			Slot.Index = Platform.Key;
 			Slot.Platform = Platform.Value->Platform.Get();
 			Slot.bFluid = STLayout::GetPlatformCargoType(Platform.Value->Platform) == EFreightCargoType::FCT_Liquid;
+			Slot.Priority = Platform.Value->Priority;
+			Slot.Effective = Slot.Priority;
 			for (const FSTItemRule& Rule : Platform.Value->Items)
 			{
 				if (Rule.Item)
@@ -535,6 +537,52 @@ bool ASTSubsystem::UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>&
 	return bMoved;
 }
 
+void ASTSubsystem::RaisePriorities()
+{
+	TArray<FSTLoopSlot*> Slots;
+	TMap<const AFGBuildableTrainPlatformCargo*, int32> IndexOf;
+	for (FSTDemand& Demand : mDemands)
+	{
+		for (FSTLoopSlot& Slot : Demand.Slots)
+		{
+			IndexOf.Add(Slot.Platform.Get(), Slots.Add(&Slot));
+		}
+	}
+	// A supplier's factory inputs feed the slots its flows go to while their demands run.
+	TArray<STLoopMath::FFeed> Feeds;
+	TSet<TPair<int32, int32>> Seen;
+	for (const FSTFlow& Flow : mFlows)
+	{
+		const FSTDemand& Demand = mDemands[Flow.Demand];
+		const FStationRates* Rates = Demand.RunLevel > 0.0 ? mStationRates.Find(mSuppliers[Flow.Supplier].Station) : nullptr;
+		const int32* Fed = Rates ? IndexOf.Find(Demand.Slots[Flow.Slot].Platform.Get()) : nullptr;
+		if (!Fed)
+		{
+			continue;
+		}
+		for (const TWeakObjectPtr<AFGBuildableTrainPlatformCargo>& Input : Rates->Links.Inputs)
+		{
+			const int32* Feeding = IndexOf.Find(Input.Get());
+			if (Feeding && !Seen.Contains(TPair<int32, int32>(*Feeding, *Fed)))
+			{
+				Seen.Add(TPair<int32, int32>(*Feeding, *Fed));
+				Feeds.Add({*Feeding, *Fed});
+			}
+		}
+	}
+	TArray<uint8> Levels;
+	for (const FSTLoopSlot* Slot : Slots)
+	{
+		Levels.Add(static_cast<uint8>(Slot->Priority));
+	}
+	const TArray<int32> RaisedBy = STLoopMath::RaiseLevels(Levels, Feeds);
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		Slots[Index]->Effective = static_cast<ESTPriority>(Levels[Index]);
+		Slots[Index]->RaisedBy = RaisedBy[Index] != INDEX_NONE ? Slots[RaisedBy[Index]]->Station : TWeakObjectPtr<AFGTrainStationIdentifier>();
+	}
+}
+
 void ASTSubsystem::FormLoops()
 {
 	mLoops.Reset();
@@ -549,7 +597,11 @@ void ASTSubsystem::FormLoops()
 		Loop.bRateKnown = Demand.bRateKnown;
 		Loop.RunLevel = Demand.RunLevel;
 		Loop.RunWhy = Demand.RunWhy;
-		Loop.Priority = Demand.Priority;
+		Loop.Priority = ESTPriority::Low;
+		for (const FSTLoopSlot& Slot : Loop.Slots)
+		{
+			Loop.Priority = FMath::Max(Loop.Priority, Slot.Effective);
+		}
 		Loop.Missing = Demand.Missing;
 		for (int32 FlowIndex = 0; FlowIndex < mFlows.Num(); ++FlowIndex)
 		{
@@ -1091,8 +1143,9 @@ void ASTSubsystem::AssignTrains()
 		TArray<FString> Parts;
 		for (const FSTLoop& Loop : mLoops)
 		{
+			const bool bRaised = !Loop.DescribeRaise().IsEmpty();
 			Parts.Add(FString::Printf(TEXT("%s %d (need %.2f%s)"), *Loop.GetName(), Loop.Trains.Num(), Loop.Need,
-				Loop.Priority == ESTPriority::Medium ? TEXT("") : *FString::Printf(TEXT(", %s"), STNames::Priority(Loop.Priority))));
+				Loop.Priority == ESTPriority::Medium && !bRaised ? TEXT("") : *FString::Printf(TEXT(", %s%s"), STNames::Priority(Loop.Priority), bRaised ? TEXT(" (raised)") : TEXT(""))));
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d consumers: %s"), Usable, mLoops.Num(), *FString::Join(Parts, TEXT(", ")));
 	}

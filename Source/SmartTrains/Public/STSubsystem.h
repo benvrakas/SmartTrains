@@ -59,9 +59,11 @@ public:
 
 	// Sets Platform's role and items, switching its load/unload setting to match; Off puts its own setting back.
 	void SetPlatformConfig(AFGBuildableTrainPlatformCargo* Platform, ESTRole NewRole, const TArray<FSTItemRule>& Items, const FString& Cause);
-	// A station's priority as a consumer (Medium unless set).
-	ESTPriority GetStationPriority(const AFGTrainStationIdentifier* Station) const;
-	void SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause);
+	// Sets a platform's priority (kept whatever its role; it counts on Demand platforms). False if it had it already or
+	// has no settings.
+	bool SetPlatformPriority(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, const FString& Cause);
+	// Sets the priority of every Demand platform of Station; returns how many changed.
+	int32 SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause);
 	// Sets a platform's push or pull (kept whatever its role; it counts on Supply platforms). False if it had it already
 	// or has no settings.
 	bool SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause);
@@ -89,6 +91,9 @@ public:
 	// Gives every other platform of the same cargo type in Platform's station Platform's settings. Returns how many
 	// were changed, or -1 with OutResult saying why nothing was.
 	int32 CopyPlatformToStation(AFGBuildableTrainPlatformCargo* Platform, const FString& Cause, FString& OutResult);
+	// A platform's settings as players copy them (Off without settings), and puts such settings on a platform.
+	FSTPlatformSettings GetPlatformSettings(const AFGBuildableTrainPlatformCargo* Platform) const;
+	void ApplyPlatformSettings(AFGBuildableTrainPlatformCargo* Platform, const FSTPlatformSettings& Settings, const FString& Cause);
 
 	//~ Readouts for the menus (sent through USTRemoteCallObject). AppliedEdit is echoed for the receiving player.
 	FSTPlatformView MakePlatformView(const AFGBuildableTrainPlatformCargo* Platform, int32 AppliedEdit) const;
@@ -314,6 +319,9 @@ private:
 	void AllocateFlows();
 	// Each relay's run level from what the flows take of its output (Relays); true if one moved by more than 0.01.
 	bool UpdateRunLevels(const TSet<const AFGTrainStationIdentifier*>& OwnTimetables);
+	// Each slot's effective priority (Docs/Architecture.md, "Priority"): its own, raised to that of every slot a flow from
+	// its factory's supplier station feeds.
+	void RaisePriorities();
 	// The loops from the flows (a consumer's flows make its loop), with their round trips, needs, supply shares and
 	// problems.
 	void FormLoops();
@@ -479,7 +487,8 @@ private:
 	UPROPERTY(SaveGame)
 	double mClockAtSave = 0.0;
 
-	// 1 once jobs from before 0.50.0 (trips of the old dispatcher) were dropped for loops.
+	// 1 once jobs from before 0.50.0 (trips of the old dispatcher) were dropped for loops; 2 once station priorities
+	// (before 0.81.0) were copied to their Demand platforms.
 	UPROPERTY(SaveGame)
 	int32 mLoopsVersion = 0;
 

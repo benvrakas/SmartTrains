@@ -15,9 +15,11 @@ class USTButton;
 class USTLogo;
 class USTRemoteCallObject;
 class USTRow;
+class USTSegment;
 class USTTextInput;
 class UTextBlock;
 class UVerticalBox;
+enum class ESTPriority : uint8;
 
 // Base of the panels SmartTrains adds to vanilla menus. Builds its own widget tree, asks the server for a readout
 // every second while shown, and refreshes when one arrives (Docs/Architecture.md, "UI").
@@ -67,6 +69,10 @@ protected:
 	USTButton* MakeButton(UPanelWidget* Parent, const FText& Text, TFunction<void()> OnClick, const FMargin& Spacing = FMargin(0.f, 2.f));
 	USTTextInput* MakeInput(UPanelWidget* Parent, const FText& Hint, const FMargin& Spacing = FMargin(0.f, 2.f));
 	USTRow* MakeRow(UPanelWidget* Parent, const FText& Text, TFunction<void()> OnClick);
+	// A line of segments sharing its width, one per label; a click calls OnPick with the segment's index.
+	TArray<TObjectPtr<USTSegment>> MakeSegments(UPanelWidget* Parent, const TArray<FText>& Labels, TFunction<void(int32)> OnPick, UHorizontalBox** OutLine = nullptr);
+	// Selects the segment at Selected (none for INDEX_NONE) and enables or disables them all.
+	static void SelectSegment(const TArray<TObjectPtr<USTSegment>>& Segments, int32 Selected, bool bEnabled = true);
 	// Adds a vanilla menu heading, or a large text if the game's heading is missing.
 	UWidget* MakeHeading(UPanelWidget* Parent, const FText& Text, const FMargin& Spacing = FMargin(0.f, 8.f, 0.f, 4.f));
 
@@ -124,6 +130,9 @@ protected:
 	static FString DescribeWhen(const struct FSTArrivalView& Arrival);
 	// One line each for the train docked here and the next one due: "Docked now: X", "Next train: Y, in 4 min".
 	static TArray<FString> DescribeNextTrains(const TArray<FSTArrivalView>& Arrivals);
+	// The priority segments' labels (Low, Medium, High), and what a priority does (Docs/Architecture.md, "Priority").
+	static TArray<FText> PriorityLabels();
+	static FText PriorityHint(ESTPriority Priority);
 	// Fills Box with a card per due train (at most Max), rebuilding only when the rows changed since Key.
 	void FillArrivalCards(UVerticalBox* Box, const TArray<FSTArrivalView>& Arrivals, int32 Max, FString& Key);
 	// Fills Box with a card per link: bLoops, loops taking from a supplier (consumer, trains, take); else a consumer's

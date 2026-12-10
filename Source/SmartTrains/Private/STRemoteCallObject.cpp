@@ -246,6 +246,26 @@ void USTRemoteCallObject::Server_SetPlatformDistribution_Implementation(AFGBuild
 	Client_Platform(Subsystem->MakePlatformView(Platform, mAppliedEdit));
 }
 
+bool USTRemoteCallObject::Server_SetPlatformPriority_Validate(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, int32 Edit)
+{
+	return Priority <= ESTPriority::High;
+}
+
+void USTRemoteCallObject::Server_SetPlatformPriority_Implementation(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, int32 Edit)
+{
+	mAppliedEdit = FMath::Max(mAppliedEdit, Edit);
+	ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController());
+	if (!Subsystem || !IsValid(Platform))
+	{
+		return;
+	}
+	if (Allowed(*this, *Subsystem, STAccess::EChange::Edit, TEXT("change platform settings")))
+	{
+		Subsystem->SetPlatformPriority(Platform, Priority, FString::Printf(TEXT("platform menu (%s)"), *GetPlayerName()));
+	}
+	Client_Platform(Subsystem->MakePlatformView(Platform, mAppliedEdit));
+}
+
 bool USTRemoteCallObject::Server_SetPlatform_Validate(AFGBuildableTrainPlatformCargo* Platform, ESTRole Role, const TArray<FSTItemRule>& Items, int32 Edit)
 {
 	return Items.Num() <= MaxItems && Role <= ESTRole::Sink;
@@ -329,15 +349,7 @@ void USTRemoteCallObject::Server_CopyPlatformSettings_Implementation(AFGBuildabl
 	}
 	const bool bFluid = STLayout::GetPlatformCargoType(Platform) == EFreightCargoType::FCT_Liquid;
 	FSTPlatformSettings& Slot = bFluid ? mFluidClipboard : mFreightClipboard;
-	Slot.bValid = true;
-	Slot.Role = ESTRole::Off;
-	Slot.Items.Reset();
-	if (const FSTPlatformConfig* Config = Subsystem->FindPlatformConfig(Platform))
-	{
-		Slot.Role = Config->Role;
-		Slot.Items = Config->Items;
-		Slot.Distribution = Config->Distribution;
-	}
+	Slot = Subsystem->GetPlatformSettings(Platform);
 	const FString Summary = STNames::Settings(Slot.Role, Slot.Items);
 	UE_LOG(LogSmartTrains, Log, TEXT("CLIPBOARD %s copied %s from %s (%s)"), *GetPlayerName(), *Summary, *Platform->GetName(), bFromGameKey ? TEXT("game key") : TEXT("panel"));
 	Client_Clipboard(bFluid, true);
@@ -390,8 +402,7 @@ void USTRemoteCallObject::Server_PastePlatformSettings_Implementation(AFGBuildab
 			Config->bHasOriginalLoadMode = false;
 		}
 	}
-	Subsystem->SetPlatformConfig(Platform, Slot.Role, Slot.Items, Cause);
-	Subsystem->SetPlatformDistribution(Platform, Slot.Distribution, Cause);
+	Subsystem->ApplyPlatformSettings(Platform, Slot, Cause);
 	Client_Message(FString::Printf(TEXT("Pasted SmartTrains settings: %s."), *STNames::Settings(Slot.Role, Slot.Items)), false);
 	Client_Platform(Subsystem->MakePlatformView(Platform, mAppliedEdit));
 }

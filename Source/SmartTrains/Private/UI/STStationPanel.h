@@ -28,7 +28,7 @@ protected:
 
 	AFGTrainStationIdentifier* GetStation() const;
 
-	// Sends the station's priority as a consumer.
+	// Sends a priority for every Demand platform of the station.
 	void SetPriority(ESTPriority NewPriority);
 
 	// Station name from its factory: shows it (bApply false) or renames the station.
@@ -71,14 +71,19 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mNote;
 
-	// Its priority: Low, Medium and High, and what the choice does.
+	// Its Demand platforms' priority: Low, Medium and High (none selected while they differ), what the choice does, and
+	// why its loop runs at a higher one (FSTStationView::PriorityNote).
 	UPROPERTY()
 	TArray<TObjectPtr<class USTSegment>> mPrioritySegments;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mPriorityHint;
 
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mPriorityNote;
+
 	ESTPriority mPriority = ESTPriority::Medium;
+	bool bPriorityMixed = false;
 	// Edit number of the last priority click; older readouts don't undo it.
 	int32 mPriorityEdit = 0;
 

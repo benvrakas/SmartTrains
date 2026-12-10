@@ -30,12 +30,16 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 - `/st platform push` or `pull`: a Supply platform's push or pull (Pull by default). Push is saved and shown but not
   active yet: loops still fetch from every platform.
 - `/st distribution push` or `pull`: sets every Supply platform on the map at once (admin only).
+- `/st platform priority low`, `medium` or `high`: a Demand platform's priority (Medium by default). Its loop runs at
+  its platforms' highest; the inputs of a factory feeding a higher priority loop run at that priority too, and
+  `/st platform` says so ("Runs as High: raised by downstream X.").
 
 Setting a role switches the platform to load (supply) or unload (demand and sink).
 
 ## Stations (look at a station or one of its platforms)
 
-- `/st station`: its platform layout and, for a consumer, its loop (rate, round trip, trains).
+- `/st station`: its platform layout and, for a consumer, its loop (priority, rate, round trip, trains).
+- `/st station priority low`, `medium` or `high`: sets every Demand platform of the station.
 
 ## Station set-up
 

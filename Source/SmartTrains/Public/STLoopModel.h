@@ -23,6 +23,14 @@ struct FSTLoopSlot
 	// The items' rates together.
 	double Rate = 0.0;
 	bool bFluid = false;
+	// Its platform's priority, and the one it runs at: at least that of every slot the factory it feeds supplies by train
+	// (Docs/Architecture.md, "Priority"). RaisedBy: the station of the slot that raised it.
+	ESTPriority Priority = ESTPriority::Medium;
+	ESTPriority Effective = ESTPriority::Medium;
+	TWeakObjectPtr<AFGTrainStationIdentifier> RaisedBy;
+
+	// "Runs as High: raised by downstream ...", or empty when it runs at its own priority.
+	FString DescribeRaise() const;
 };
 
 // How the factory behind a station takes part in the rail network, from its last factory scan (Docs/Architecture.md,
@@ -71,8 +79,6 @@ struct FSTDemand
 	// that share. RunWhy says why when below 1.
 	double RunLevel = 1.0;
 	FString RunWhy;
-	// Its station's priority.
-	ESTPriority Priority = ESTPriority::Medium;
 	// Names of its items no supplier on its rail network gives.
 	TArray<FString> Missing;
 	// Share of its machines that want input now (powered, running, output not backed up), averaged over a few minutes.
@@ -128,7 +134,7 @@ struct FSTLoop
 	double Need = 0.0;
 	// Share of its rate its suppliers can give (they make less, or serve other loops too).
 	double Supply = 1.0;
-	// Its consumer's priority.
+	// The highest priority its slots run at (FSTLoopSlot::Effective).
 	ESTPriority Priority = ESTPriority::Medium;
 	// Trains it should have, and the trains on it now.
 	int32 Target = 0;
@@ -160,4 +166,6 @@ struct FSTLoop
 	FString GetId() const;
 	// Its slots, "P1 Iron Plate | P2 Wire + Screw".
 	FString DescribePattern() const;
+	// Why it runs above its platforms' own priorities (FSTLoopSlot::DescribeRaise), or empty.
+	FString DescribeRaise() const;
 };

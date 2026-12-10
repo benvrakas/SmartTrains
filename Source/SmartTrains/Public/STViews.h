@@ -75,6 +75,13 @@ struct SMARTTRAINS_API FSTPlatformChip
 
 	UPROPERTY()
 	ESTDistribution Distribution = ESTDistribution::Pull;
+
+	// Demand platforms: its priority, and the one it runs at (FSTLoopSlot::Effective).
+	UPROPERTY()
+	ESTPriority Priority = ESTPriority::Medium;
+
+	UPROPERTY()
+	ESTPriority Effective = ESTPriority::Medium;
 };
 
 // Where a consumer's item comes from, or what a supplier station offers of one item.
@@ -159,6 +166,13 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	ESTDistribution Distribution = ESTDistribution::Pull;
 
+	// Demand platforms: its priority, and when it runs at a higher one, why ("Runs as High: ...").
+	UPROPERTY()
+	ESTPriority Priority = ESTPriority::Medium;
+
+	UPROPERTY()
+	FString PriorityNote;
+
 	// One readout per entry of Items: stock, rate, batch or target.
 	UPROPERTY()
 	TArray<FString> ItemLines;
@@ -195,8 +209,8 @@ struct SMARTTRAINS_API FSTPlatformView
 	int32 AppliedEdit = 0;
 };
 
-// What the server sends the locomotive menu about one train.
-// Platform settings held by a player's clipboard, one per cargo form (as the game keeps one per building kind).
+// A platform's settings as players copy them (copy to the station, the clipboard): a player's clipboard keeps one per
+// cargo form, as the game keeps one per building kind.
 USTRUCT()
 struct SMARTTRAINS_API FSTPlatformSettings
 {
@@ -213,8 +227,12 @@ struct SMARTTRAINS_API FSTPlatformSettings
 
 	UPROPERTY()
 	ESTDistribution Distribution = ESTDistribution::Pull;
+
+	UPROPERTY()
+	ESTPriority Priority = ESTPriority::Medium;
 };
 
+// What the server sends the locomotive menu about one train.
 USTRUCT()
 struct SMARTTRAINS_API FSTTrainView
 {
@@ -326,8 +344,16 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	bool bConsumer = false;
 
+	// Its Demand platforms' priority; bPriorityMixed when they differ (Priority is then the highest). PriorityNote: why
+	// its loop runs at a higher one, as FSTPlatformView::PriorityNote.
 	UPROPERTY()
 	ESTPriority Priority = ESTPriority::Medium;
+
+	UPROPERTY()
+	bool bPriorityMixed = false;
+
+	UPROPERTY()
+	FString PriorityNote;
 
 	UPROPERTY()
 	float Rate = 0.f;

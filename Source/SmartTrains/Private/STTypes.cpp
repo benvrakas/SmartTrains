@@ -76,6 +76,19 @@ TOptional<ESTRole> STNames::ParseRole(const FString& Text)
 	return {};
 }
 
+TOptional<ESTPriority> STNames::ParsePriority(const FString& Text)
+{
+	for (int32 Index = 0; Index <= static_cast<int32>(ESTPriority::High); ++Index)
+	{
+		const ESTPriority Level = static_cast<ESTPriority>(Index);
+		if (Text.Equals(Priority(Level), ESearchCase::IgnoreCase))
+		{
+			return Level;
+		}
+	}
+	return {};
+}
+
 FString STNames::Item(TSubclassOf<UFGItemDescriptor> Item)
 {
 	return Item ? UFGItemDescriptor::GetItemName(Item).ToString() : FString(TEXT("any item"));

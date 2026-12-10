@@ -99,21 +99,10 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	mServed = MakeStat(B2, LOCTEXT("StationServed", "trains of its share"));
 	mNote = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 6.f, 0.f, 0.f));
 
-	MakeLabel(mConsumer, LOCTEXT("PriorityLabel", "Priority"));
-	UHorizontalBox* Priorities = MakeHBox(mConsumer);
-	for (int32 Index = 0; Index <= static_cast<int32>(ESTPriority::High); ++Index)
-	{
-		const ESTPriority Level = static_cast<ESTPriority>(Index);
-		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
-		Segment->SetText(FText::FromString(STNames::Priority(Level)));
-		Segment->SetFont(GetFont(11, true));
-		Segment->OnClick = [this, Level]() { SetPriority(Level); };
-		Priorities->AddChildToHorizontalBox(Segment);
-		SetFill(Segment);
-		SetSlotPadding(Segment, FMargin(Index > 0 ? 3.f : 0.f, 0.f, 0.f, 0.f));
-		mPrioritySegments.Add(Segment);
-	}
+	MakeLabel(mConsumer, LOCTEXT("StationPriorityLabel", "Priority of all its Demand platforms"));
+	mPrioritySegments = MakeSegments(mConsumer, PriorityLabels(), [this](int32 Index) { SetPriority(static_cast<ESTPriority>(Index)); });
 	mPriorityHint = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
+	mPriorityNote = MakeTinted(mConsumer, FText::GetEmpty(), 10, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 
 	mSuppliedLabel = MakeLabel(Root, LOCTEXT("SuppliedFrom", "Supplied from"));
 	mSupplied = MakeVBox(Root);
@@ -138,6 +127,7 @@ bool USTStationPanel::OnShown()
 	UE_LOG(LogSmartTrains, Log, TEXT("Station menu for %s"), *STLayout::Name(GetStation()));
 	// The game reuses menu widgets: the priority shown is the next readout's.
 	mPriority = ESTPriority::Medium;
+	bPriorityMixed = false;
 	bSinkArmed = false;
 	// Nor the trains and loops of the station shown before (the set-up bar has none of these lists).
 	for (UVerticalBox* List : {mArrivals.Get(), mSupplied.Get(), mSources.Get(), mLoops.Get()})
@@ -186,11 +176,12 @@ void USTStationPanel::SetPriority(ESTPriority NewPriority)
 {
 	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
 	AFGTrainStationIdentifier* Station = GetStation();
-	if (!RCO || !Station || NewPriority == mPriority)
+	if (!RCO || !Station || (NewPriority == mPriority && !bPriorityMixed))
 	{
 		return;
 	}
 	mPriority = NewPriority;
+	bPriorityMixed = false;
 	mPriorityEdit = RCO->NextEdit();
 	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: %s priority -> %s (edit %d)"), *STLayout::Name(Station), STNames::Priority(NewPriority), mPriorityEdit);
 	RCO->Server_SetStationPriority(Station, NewPriority, mPriorityEdit);
@@ -296,7 +287,8 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	FString StripKey;
 	for (const FSTPlatformChip& Chip : View->Platforms)
 	{
-		StripKey += FString::Printf(TEXT("%d:%d:"), Chip.Index, static_cast<int32>(Chip.Role));
+		StripKey += FString::Printf(TEXT("%d:%d:%d:%d:%d:"), Chip.Index, static_cast<int32>(Chip.Role), static_cast<int32>(Chip.Distribution), static_cast<int32>(Chip.Priority),
+			static_cast<int32>(Chip.Effective));
 		for (const TSubclassOf<UFGItemDescriptor>& Item : Chip.Items)
 		{
 			StripKey += GetNameSafe(Item.Get()) + TEXT(",");
@@ -333,6 +325,13 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 				SetFill(Name);
 				SetVAlignCenter(Name);
 			}
+			// A Demand platform's priority when not the default, or the one it runs at when raised.
+			if (Chip.Role == ESTRole::Demand && (Chip.Effective > Chip.Priority || Chip.Priority != ESTPriority::Medium))
+			{
+				const bool bRaised = Chip.Effective > Chip.Priority;
+				MakeTinted(Tile, FText::FromString(bRaised ? FString::Printf(TEXT("Runs as %s"), STNames::Priority(Chip.Effective))
+					: FString::Printf(TEXT("%s priority"), STNames::Priority(Chip.Priority))), 9, bRaised ? STStyle::Orange : STStyle::Muted, true, false, FMargin(0.f, 3.f, 0.f, 0.f));
+			}
 		}
 	}
 
@@ -367,16 +366,15 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		if (View->AppliedEdit >= mPriorityEdit)
 		{
 			mPriority = View->Priority;
+			bPriorityMixed = View->bPriorityMixed;
 		}
-		for (int32 Index = 0; Index < mPrioritySegments.Num(); ++Index)
-		{
-			mPrioritySegments[Index]->SetSelected(static_cast<int32>(mPriority) == Index);
-		}
-		mPriorityHint->SetText(mPriority == ESTPriority::High
-			? LOCTEXT("PriorityHigh", "Takes trains from other loops until it has enough for its factory's full input.")
-			: mPriority == ESTPriority::Low
-			? LOCTEXT("PriorityLow", "Gets trains only once every Medium and High loop has enough for its full input.")
-			: LOCTEXT("PriorityMedium", "Shares the trains High loops leave with the other Medium loops, by need."));
+		SelectSegment(mPrioritySegments, bPriorityMixed ? INDEX_NONE : static_cast<int32>(mPriority));
+		mPriorityHint->SetText(bPriorityMixed
+			? FText::Format(LOCTEXT("PriorityMixed", "Its Demand platforms have different priorities, so its loop runs at the highest, {0}. Pick one to give it to them all."),
+				FText::FromString(STNames::Priority(mPriority)))
+			: PriorityHint(mPriority));
+		mPriorityNote->SetText(FText::FromString(View->PriorityNote));
+		mPriorityNote->SetVisibility(View->PriorityNote.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	}
 
 	// Trains due here, for every station SmartTrains sends trains to.

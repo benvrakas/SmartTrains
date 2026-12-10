@@ -27,8 +27,8 @@ enum class ESTRole : uint8
 	Sink,
 };
 
-// How a consumer station gets trains when there aren't enough for every loop's full need (Docs/Architecture.md,
-// "Priority"). Set per station, since its whole pattern is one loop.
+// How a loop gets trains when there aren't enough for every loop's full need (Docs/Architecture.md, "Priority"). Set
+// per Demand platform; a loop runs at its platforms' highest, raised by what the factories they feed need.
 UENUM()
 enum class ESTPriority : uint8
 {
@@ -85,6 +85,8 @@ namespace STNames
 	SMARTTRAINS_API const TCHAR* Phase(ESTTrainPhase Phase);
 	SMARTTRAINS_API const TCHAR* JobKind(ESTJobKind Kind);
 	SMARTTRAINS_API TOptional<ESTRole> ParseRole(const FString& Text);
+	// Reads "low", "medium" or "high" (any case).
+	SMARTTRAINS_API TOptional<ESTPriority> ParsePriority(const FString& Text);
 	// Returns the item's display name, or "any item" for null.
 	SMARTTRAINS_API FString Item(TSubclassOf<UFGItemDescriptor> Item);
 	// Returns true for liquids and gases.
@@ -129,6 +131,10 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	UPROPERTY(SaveGame)
 	ESTDistribution Distribution = ESTDistribution::Pull;
 
+	// Demand platforms: how the loop unloading here gets trains (ESTPriority).
+	UPROPERTY(SaveGame)
+	ESTPriority Priority = ESTPriority::Medium;
+
 	// Load/unload setting the platform had before it got a role, put back when the role is removed.
 	UPROPERTY(SaveGame)
 	bool bOriginalLoadMode = false;
@@ -149,7 +155,7 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	const FSTItemRule* FindRule(TSubclassOf<UFGItemDescriptor> Item) const;
 };
 
-// A station's own SmartTrains settings.
+// A station's priority as builds before 0.81.0 keep it (FSTPlatformConfig::Priority since).
 USTRUCT()
 struct SMARTTRAINS_API FSTStationConfig
 {
@@ -158,7 +164,7 @@ struct SMARTTRAINS_API FSTStationConfig
 	UPROPERTY(SaveGame)
 	TObjectPtr<AFGTrainStationIdentifier> Station = nullptr;
 
-	// As a consumer: how its loop gets trains.
+	// Written on save as its Demand platforms' highest; read once when loading a save from before 0.81.0.
 	UPROPERTY(SaveGame)
 	ESTPriority Priority = ESTPriority::Medium;
 };

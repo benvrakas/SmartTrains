@@ -412,8 +412,8 @@ namespace
 		TEXT("/st status | jobs | fit"),
 		TEXT("/st monitor [text]   (consumers, suppliers and trains of the loop plan; text prints it in chat)"),
 		TEXT("/st depots   (each depot signal's spot, or why it can't be used, and the train parked there)"),
-		TEXT("/st platform [supply|demand|sink|off] [item, item...] | /st platform push|pull | /st platform copy"),
-		TEXT("/st station"),
+		TEXT("/st platform [supply|demand|sink|off] [item, item...] | /st platform push|pull | /st platform priority low|medium|high | /st platform copy"),
+		TEXT("/st station | /st station priority low|medium|high   (every Demand platform of the station)"),
 		TEXT("/st distribution push|pull   (every Supply platform: its station's trains take its items to consumers, or consumers' loops fetch them)"),
 		TEXT("/st setup [apply] [keepname]   (platform roles, items and a name for the station you look at, from its factory)"),
 		TEXT("/st setup all [apply] [keepname]   (every station; report in Saved/SmartTrains; apply is admin only)"),
@@ -621,6 +621,18 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 			Send(Sender, Subsystem->DescribePlatform(Platform));
 			return EExecutionStatus::COMPLETED;
 		}
+		if (Arguments.Num() >= 2 && Arguments[1].Equals(TEXT("priority"), ESearchCase::IgnoreCase))
+		{
+			const TOptional<ESTPriority> Priority = Arguments.Num() >= 3 ? STNames::ParsePriority(Arguments[2]) : TOptional<ESTPriority>();
+			if (!Priority.IsSet())
+			{
+				Sender->SendChatMessage(TEXT("Usage: /st platform priority low|medium|high   (counts on Demand platforms)"), FLinearColor::Red);
+				return EExecutionStatus::BAD_ARGUMENTS;
+			}
+			Subsystem->SetPlatformPriority(Platform, Priority.GetValue(), Who);
+			Send(Sender, Subsystem->DescribePlatform(Platform));
+			return EExecutionStatus::COMPLETED;
+		}
 		if (Arguments.Num() >= 2)
 		{
 			const TOptional<ESTRole> WantedRole = STNames::ParseRole(Arguments[1]);
@@ -687,6 +699,21 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 		{
 			Sender->SendChatMessage(TEXT("Look at a station or one of its platforms first."), FLinearColor::Red);
 			return EExecutionStatus::UNCOMPLETED;
+		}
+		if (Arguments.Num() >= 2 && Arguments[1].Equals(TEXT("priority"), ESearchCase::IgnoreCase))
+		{
+			const TOptional<ESTPriority> Priority = Arguments.Num() >= 3 ? STNames::ParsePriority(Arguments[2]) : TOptional<ESTPriority>();
+			if (!Priority.IsSet())
+			{
+				Sender->SendChatMessage(TEXT("Usage: /st station priority low|medium|high   (sets every Demand platform of the station)"), FLinearColor::Red);
+				return EExecutionStatus::BAD_ARGUMENTS;
+			}
+			if (!Allowed(Sender, *Subsystem, STAccess::EChange::Edit, TEXT("change platform settings")))
+			{
+				return EExecutionStatus::UNCOMPLETED;
+			}
+			const int32 Changed = Subsystem->SetStationPriority(Station, Priority.GetValue(), Who);
+			Sender->SendChatMessage(FString::Printf(TEXT("%d Demand platforms of %s set to %s priority."), Changed, *STLayout::Name(Station), STNames::Priority(Priority.GetValue())));
 		}
 		Send(Sender, Subsystem->DescribeStation(Station));
 		return EExecutionStatus::COMPLETED;

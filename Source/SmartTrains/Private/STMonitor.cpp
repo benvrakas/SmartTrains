@@ -171,8 +171,10 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		// A relay whose output no loop needs now: no trains is right.
 		const bool bIdle = !bServed && Loop.RunLevel <= 0.0 && Loop.Sources.Num() > 0;
 		Unserved += bServed || bIdle ? 0 : 1;
+		const FString Raise = Loop.DescribeRaise();
 		Row.Verdict = FString(bServed ? TEXT("Served") : bIdle ? TEXT("Idle") : TEXT("Unserved"))
-			+ (Loop.Priority == ESTPriority::Medium ? FString() : FString::Printf(TEXT(" · %s priority"), STNames::Priority(Loop.Priority)))
+			+ (Loop.Priority == ESTPriority::Medium && Raise.IsEmpty() ? FString()
+				: FString::Printf(TEXT(" · %s priority%s"), STNames::Priority(Loop.Priority), Raise.IsEmpty() ? TEXT("") : TEXT(" (raised)")))
 			+ (Loop.Cause.IsEmpty() ? FString() : TEXT(" · ") + Loop.Cause);
 		Row.Severity = bIdle ? 0 : bServed ? (Loop.Problem.IsEmpty() ? 0 : 1) : 2;
 		Row.Columns.Add(FString::Printf(TEXT("%.2f"), Loop.Rate));
@@ -230,6 +232,10 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 			bCounted && TotalNeed > 0.0 && Loop.Need > 0.0 ? static_cast<float>(100.0 * Loop.Need / TotalNeed) : NoValue,
 			static_cast<float>(Loop.Trains.Num()), GetsShare >= 0.0 ? static_cast<float>(GetsShare) : NoValue};
 		Row.Details.Add(FString::Printf(TEXT("Pattern: %s"), *Loop.DescribePattern()));
+		if (!Raise.IsEmpty())
+		{
+			Row.Details.Add(Raise);
+		}
 		for (const FSTLoopSlot& Slot : Loop.Slots)
 		{
 			Row.Pattern.Add(Slot.Items.Num() > 0 ? TSubclassOf<UFGItemDescriptor>(Slot.Items[0].Get()) : TSubclassOf<UFGItemDescriptor>());

@@ -73,4 +73,15 @@ namespace STLoopMath
 	// The stop a train leaving for one of Candidates (its own first) takes: the first that is free (Free) and that no
 	// train waiting longer for it wants (WantedEarlier); INDEX_NONE to stay where it is.
 	int32 PickFreeStop(const TArray<bool>& Free, const TArray<bool>& WantedEarlier);
+
+	// Upstream priority (Docs/Architecture.md, "Priority"): one slot feeding another, From's cargo going to the factory
+	// whose output To takes.
+	struct FFeed
+	{
+		int32 From = INDEX_NONE;
+		int32 To = INDEX_NONE;
+	};
+	// Raises each slot's level (Levels: its own on the way in) to the level of every slot it feeds, until nothing rises.
+	// Returns for each slot the slot whose level it took last, INDEX_NONE if it keeps its own.
+	TArray<int32> RaiseLevels(TArray<uint8>& Levels, const TArray<FFeed>& Feeds);
 }

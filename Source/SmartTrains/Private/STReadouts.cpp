@@ -19,7 +19,7 @@ int32 ASTSubsystem::CopyPlatformToStation(AFGBuildableTrainPlatformCargo* Platfo
 		OutResult = TEXT("This platform has no settings to copy, or no station.");
 		return -1;
 	}
-	const FSTPlatformConfig Copy = *Source;
+	const FSTPlatformSettings Copy = GetPlatformSettings(Platform);
 	const EFreightCargoType Type = STLayout::GetPlatformCargoType(Platform);
 	int32 Copied = 0;
 	for (AFGBuildableTrainPlatform* Each : STLayout::GetPlatforms(Station))
@@ -27,13 +27,33 @@ int32 ASTSubsystem::CopyPlatformToStation(AFGBuildableTrainPlatformCargo* Platfo
 		AFGBuildableTrainPlatformCargo* Other = Cast<AFGBuildableTrainPlatformCargo>(Each);
 		if (Other && Other != Platform && STLayout::GetPlatformCargoType(Other) == Type && STLayout::CanMoveCargo(Other))
 		{
-			SetPlatformConfig(Other, Copy.Role, Copy.Items, Cause);
-			SetPlatformDistribution(Other, Copy.Distribution, Cause);
+			ApplyPlatformSettings(Other, Copy, Cause);
 			++Copied;
 		}
 	}
 	OutResult = FString::Printf(TEXT("Copied to %d %s platforms of %s."), Copied, Type == EFreightCargoType::FCT_Liquid ? TEXT("fluid") : TEXT("freight"), *STLayout::Name(Station));
 	return Copied;
+}
+
+FSTPlatformSettings ASTSubsystem::GetPlatformSettings(const AFGBuildableTrainPlatformCargo* Platform) const
+{
+	FSTPlatformSettings Settings;
+	Settings.bValid = true;
+	if (const FSTPlatformConfig* Config = FindPlatformConfig(Platform))
+	{
+		Settings.Role = Config->Role;
+		Settings.Items = Config->Items;
+		Settings.Distribution = Config->Distribution;
+		Settings.Priority = Config->Priority;
+	}
+	return Settings;
+}
+
+void ASTSubsystem::ApplyPlatformSettings(AFGBuildableTrainPlatformCargo* Platform, const FSTPlatformSettings& Settings, const FString& Cause)
+{
+	SetPlatformConfig(Platform, Settings.Role, Settings.Items, Cause);
+	SetPlatformDistribution(Platform, Settings.Distribution, Cause);
+	SetPlatformPriority(Platform, Settings.Priority, Cause);
 }
 
 FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCargo* Platform, int32 AppliedEdit) const
@@ -57,11 +77,13 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	View.Role = Config->Role;
 	View.Items = Config->Items;
 	View.Distribution = Config->Distribution;
+	View.Priority = Config->Priority;
 	View.EditedBy = Config->EditedBy;
 	const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
 	const AFGTrainStationIdentifier* Identifier = STLayout::GetIdentifier(Station);
 	const FSTLoop* Loop = FindPullLoop(Identifier);
 	const FSTLoopSlot* Slot = Loop ? Loop->Slots.FindByPredicate([Platform](const FSTLoopSlot& Each) { return Each.Platform.Get() == Platform; }) : nullptr;
+	View.PriorityNote = Slot ? Slot->DescribeRaise() : FString();
 	for (const FSTItemRule& Rule : Config->Items)
 	{
 		if (!Rule.Item)
@@ -247,6 +269,8 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 	}
 	const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
 	const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Building);
+	const FSTLoop* Loop = FindPullLoop(Station);
+	bool bAnyDemand = false;
 	for (int32 Index = 0; Index < Platforms.Num(); ++Index)
 	{
 		const AFGBuildableTrainPlatformCargo* Cargo = Cast<AFGBuildableTrainPlatformCargo>(Platforms[Index]);
@@ -261,6 +285,7 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 		{
 			Chip.Role = Config->Role;
 			Chip.Distribution = Config->Distribution;
+			Chip.Priority = Config->Priority;
 			for (const FSTItemRule& Rule : Config->Items)
 			{
 				if (Rule.Item)
@@ -269,12 +294,21 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 				}
 			}
 		}
+		const FSTLoopSlot* Slot = Loop ? Loop->Slots.FindByPredicate([Cargo](const FSTLoopSlot& Each) { return Each.Platform.Get() == Cargo; }) : nullptr;
+		Chip.Effective = Slot ? Slot->Effective : Chip.Priority;
+		// The station's priority row: its Demand platforms' priority, the highest when they differ.
+		if (Chip.Role == ESTRole::Demand)
+		{
+			View.bPriorityMixed |= bAnyDemand && Chip.Priority != View.Priority;
+			View.Priority = bAnyDemand ? FMath::Max(View.Priority, Chip.Priority) : Chip.Priority;
+			bAnyDemand = true;
+		}
 	}
 	const double TotalNeed = GetTotalNeed();
-	if (const FSTLoop* Loop = FindPullLoop(Station))
+	if (Loop)
 	{
 		View.bConsumer = true;
-		View.Priority = GetStationPriority(Station);
+		View.PriorityNote = Loop->DescribeRaise();
 		View.Rate = static_cast<float>(Loop->Rate);
 		View.RoundTrip = static_cast<float>(Loop->RoundTrip);
 		View.Share = TotalNeed > 0.0 && (Loop->Trains.Num() > 0 || Loop->Target > 0) ? static_cast<float>(Loop->Need / TotalNeed) : -1.f;

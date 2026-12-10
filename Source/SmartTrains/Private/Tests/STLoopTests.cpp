@@ -42,6 +42,32 @@ bool FSTLoopSplitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Upstream priority: a slot runs at least at the level of every slot it feeds, down a chain, and a cycle ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopRaiseTest, "SmartTrains.Loops.RaiseLevels", LoopTestFlags)
+bool FSTLoopRaiseTest::RunTest(const FString& Parameters)
+{
+	TArray<uint8> Chain = {1, 1, 2};
+	TestEqual(TEXT("a chain: each raised by the slot it feeds"), STLoopMath::RaiseLevels(Chain, {{0, 1}, {1, 2}}), TArray<int32>({1, 2, INDEX_NONE}));
+	TestEqual(TEXT("a chain: all High"), Chain, TArray<uint8>({2, 2, 2}));
+	TArray<uint8> Reversed = {1, 1, 2};
+	STLoopMath::RaiseLevels(Reversed, {{1, 2}, {0, 1}});
+	TestEqual(TEXT("feeds listed downstream first settle the same"), Reversed, TArray<uint8>({2, 2, 2}));
+	TArray<uint8> LowInput = {0, 2, 1};
+	TestEqual(TEXT("a Low input feeding a Medium slot: raised; a High input keeps its own"), STLoopMath::RaiseLevels(LowInput, {{0, 2}, {1, 2}}),
+		TArray<int32>({2, INDEX_NONE, INDEX_NONE}));
+	TestEqual(TEXT("a Low input feeding a Medium slot runs as Medium"), LowInput, TArray<uint8>({1, 2, 1}));
+	TArray<uint8> TwoFed = {0, 1, 2};
+	TestEqual(TEXT("feeding two: the higher raises it"), STLoopMath::RaiseLevels(TwoFed, {{0, 1}, {0, 2}}), TArray<int32>({2, INDEX_NONE, INDEX_NONE}));
+	TestEqual(TEXT("feeding two: it runs at the higher"), TwoFed, TArray<uint8>({2, 1, 2}));
+	TArray<uint8> Cycle = {0, 1};
+	STLoopMath::RaiseLevels(Cycle, {{0, 1}, {1, 0}});
+	TestEqual(TEXT("a cycle ends at its highest"), Cycle, TArray<uint8>({1, 1}));
+	TArray<uint8> Alone = {0, 2};
+	TestEqual(TEXT("no feeds: nothing raised"), STLoopMath::RaiseLevels(Alone, {}), TArray<int32>({INDEX_NONE, INDEX_NONE}));
+	TestEqual(TEXT("no feeds: own levels"), Alone, TArray<uint8>({0, 2}));
+	return true;
+}
+
 // Priority: High takes trains up to its full need first, Medium shares what is left, Low waits for both.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTLoopPriorityTest, "SmartTrains.Loops.Priority", LoopTestFlags)
 bool FSTLoopPriorityTest::RunTest(const FString& Parameters)

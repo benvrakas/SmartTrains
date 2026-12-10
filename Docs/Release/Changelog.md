@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.81.0 (beta)
+
+- **Priority per Demand platform.** Each Demand platform's menu has Low / Medium / High (Medium by default); a station's
+  loop runs at its platforms' highest. The station menu sets all of a station's Demand platforms at once (no choice is
+  shown while they differ), its platform tiles show any priority that isn't Medium, and
+  `/st platform priority low|medium|high` and `/st station priority ...` do the same by chat.
+- **Upstream priority.** The stations that bring a factory its input now run at least at the priority of what that
+  factory feeds: when a High consumer gets steel from a foundry, the foundry's ore and coal loops run as High too, so
+  the trains keep it supplied. The platform's own setting stays as it is; its menu, the station menu, the monitor and
+  `/st platform` say "Runs as High: raised by downstream ..." while it applies.
+- Copy, Paste and Copy to the station's other platforms carry the priority. Copying a platform without settings no
+  longer keeps the previous platform's push or pull on the clipboard.
+- Saves: a station's priority moves to its Demand platforms on load; an older build loading the save still finds each
+  station's priority (its platforms' highest).
+
 ## 0.80.0 (beta)
 
 - **Groundwork for stations that both load and unload.** Under the hood, the loop plan now works out what each

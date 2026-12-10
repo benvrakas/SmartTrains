@@ -119,13 +119,32 @@ void ASTSubsystem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ASTSubsystem::PreSaveGame_Implementation(int32 SaveVersion, int32 GameVersion)
 {
 	mClockAtSave = Now();
-	mLoopsVersion = 1;
+	mLoopsVersion = 2;
 	for (FSTTrainState& State : mTrains)
 	{
 		State.LoopConsumer = State.Loop.GetFirst();
 	}
 	mPlatforms.RemoveAll([](const FSTPlatformConfig& Config) { return !IsValid(Config.Platform) || (Config.Role == ESTRole::Off && Config.Items.Num() == 0); });
-	mStationConfigs.RemoveAll([](const FSTStationConfig& Config) { return !IsValid(Config.Station) || Config.Priority == ESTPriority::Medium; });
+	// For builds before 0.81.0: each station's priority is its Demand platforms' highest.
+	TMap<AFGTrainStationIdentifier*, ESTPriority> Highest;
+	for (const FSTPlatformConfig& Config : mPlatforms)
+	{
+		if (AFGTrainStationIdentifier* Station = Config.Role == ESTRole::Demand ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr)
+		{
+			ESTPriority& Priority = Highest.FindOrAdd(Station, ESTPriority::Low);
+			Priority = FMath::Max(Priority, Config.Priority);
+		}
+	}
+	mStationConfigs.Reset();
+	for (const TPair<AFGTrainStationIdentifier*, ESTPriority>& Each : Highest)
+	{
+		if (Each.Value != ESTPriority::Medium)
+		{
+			FSTStationConfig& Config = mStationConfigs.AddDefaulted_GetRef();
+			Config.Station = Each.Key;
+			Config.Priority = Each.Value;
+		}
+	}
 	mTrains.RemoveAll([](const FSTTrainState& State) { return !IsValid(State.Train) || (!State.bManaged && !State.bKeepVanilla); });
 	mDockMaps.RemoveAll([](const FSTDockMap& Map) { return !IsValid(Map.Train) || !IsValid(Map.Station); });
 	mTrips.RemoveAll([](const FSTTripTime& Trip) { return !IsValid(Trip.From) || !IsValid(Trip.To); });
@@ -172,6 +191,22 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 			}
 		}
 		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its loop"), Dropped);
+	}
+	if (mLoopsVersion < 2)
+	{
+		// Saves from before 0.81.0 keep priority per station: its Demand platforms get it.
+		int32 Copied = 0;
+		for (FSTPlatformConfig& Config : mPlatforms)
+		{
+			const AFGTrainStationIdentifier* Station = Config.Role == ESTRole::Demand ? STLayout::GetIdentifier(STLayout::FindStation(Config.Platform)) : nullptr;
+			const FSTStationConfig* Old = Station ? mStationConfigs.FindByPredicate([Station](const FSTStationConfig& Each) { return Each.Station == Station; }) : nullptr;
+			if (Old)
+			{
+				Config.Priority = Old->Priority;
+				++Copied;
+			}
+		}
+		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
 	}
 	// Saves from before 0.80.0 name a train's loop and its loop job by the consumer station only.
 	for (FSTTrainState& State : mTrains)
@@ -380,27 +415,36 @@ void ASTSubsystem::SetPlatformConfig(AFGBuildableTrainPlatformCargo* Platform, E
 	bCheckSoon = true;
 }
 
-ESTPriority ASTSubsystem::GetStationPriority(const AFGTrainStationIdentifier* Station) const
+bool ASTSubsystem::SetPlatformPriority(AFGBuildableTrainPlatformCargo* Platform, ESTPriority Priority, const FString& Cause)
 {
-	const FSTStationConfig* Config = Station ? mStationConfigs.FindByPredicate([Station](const FSTStationConfig& Each) { return Each.Station == Station; }) : nullptr;
-	return Config ? Config->Priority : ESTPriority::Medium;
+	FSTPlatformConfig* Config = FindPlatformConfig(Platform);
+	if (!Config || Config->Priority == Priority)
+	{
+		return false;
+	}
+	int32 Index = INDEX_NONE;
+	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform, &Index);
+	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORM %s #%d (%s): priority %s -> %s by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
+		STNames::Priority(Config->Priority), STNames::Priority(Priority), *Cause);
+	Config->Priority = Priority;
+	Config->EditedBy = Cause;
+	bCheckSoon = true;
+	return true;
 }
 
-void ASTSubsystem::SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause)
+int32 ASTSubsystem::SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause)
 {
-	if (!Station || GetStationPriority(Station) == Priority)
+	int32 Changed = 0;
+	for (AFGBuildableTrainPlatform* Each : STLayout::GetPlatforms(Station ? Station->GetStation() : nullptr))
 	{
-		return;
+		AFGBuildableTrainPlatformCargo* Platform = Cast<AFGBuildableTrainPlatformCargo>(Each);
+		const FSTPlatformConfig* Config = FindPlatformConfig(Platform);
+		if (Config && Config->Role == ESTRole::Demand && SetPlatformPriority(Platform, Priority, Cause))
+		{
+			++Changed;
+		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("STATION %s: priority %s -> %s by %s"), *STLayout::Name(Station), STNames::Priority(GetStationPriority(Station)), STNames::Priority(Priority), *Cause);
-	FSTStationConfig* Config = mStationConfigs.FindByPredicate([Station](const FSTStationConfig& Each) { return Each.Station == Station; });
-	if (!Config)
-	{
-		Config = &mStationConfigs.AddDefaulted_GetRef();
-		Config->Station = Station;
-	}
-	Config->Priority = Priority;
-	bCheckSoon = true;
+	return Changed;
 }
 
 bool ASTSubsystem::SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause)
@@ -1628,13 +1672,19 @@ TArray<FString> ASTSubsystem::DescribePlatform(const AFGBuildableTrainPlatformCa
 {
 	TArray<FString> Lines;
 	const FSTPlatformView View = MakePlatformView(Platform, 0);
-	Lines.Add(FString::Printf(TEXT("%s: %s%s, %s mode"), *View.Title, STNames::Role(View.Role),
-		View.Role == ESTRole::Supply ? *FString::Printf(TEXT(" (%s)"), STNames::Distribution(View.Distribution)) : TEXT(""),
+	const FString Setting = View.Role == ESTRole::Supply ? FString::Printf(TEXT(" (%s)"), STNames::Distribution(View.Distribution))
+		: View.Role == ESTRole::Demand ? FString::Printf(TEXT(" (%s priority)"), STNames::Priority(View.Priority))
+		: FString();
+	Lines.Add(FString::Printf(TEXT("%s: %s%s, %s mode"), *View.Title, STNames::Role(View.Role), *Setting,
 		Platform && Platform->GetIsInLoadMode() ? TEXT("load") : TEXT("unload")));
 	if (View.Role == ESTRole::Off)
 	{
 		Lines.Add(TEXT("  Vanilla. Set a role with /st platform supply|demand <item>, or /st platform sink."));
 		return Lines;
+	}
+	if (!View.PriorityNote.IsEmpty())
+	{
+		Lines.Add(TEXT("  ") + View.PriorityNote);
 	}
 	for (int32 Index = 0; Index < View.Items.Num() && Index < View.ItemLines.Num(); ++Index)
 	{
@@ -1664,8 +1714,13 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 	Lines.Add(FString::Printf(TEXT("Station %s"), *STLayout::Name(Station)));
 	if (const FSTLoop* Loop = FindPullLoop(Station))
 	{
-		Lines.Add(FString::Printf(TEXT("  Consumer: %.2f car loads/min, round trip %.1f min, %d trains on its loop (target %d)%s"), Loop->Rate, Loop->RoundTrip / 60.0,
-			Loop->Trains.Num(), Loop->Target, Loop->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Loop->Problem)));
+		Lines.Add(FString::Printf(TEXT("  Consumer (%s priority): %.2f car loads/min, round trip %.1f min, %d trains on its loop (target %d)%s"), STNames::Priority(Loop->Priority),
+			Loop->Rate, Loop->RoundTrip / 60.0, Loop->Trains.Num(), Loop->Target, Loop->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Loop->Problem)));
+		const FString Raise = Loop->DescribeRaise();
+		if (!Raise.IsEmpty())
+		{
+			Lines.Add(TEXT("  ") + Raise);
+		}
 	}
 	FString Layout;
 	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))

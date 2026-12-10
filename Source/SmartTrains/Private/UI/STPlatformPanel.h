@@ -48,8 +48,9 @@ private:
 	void SendEdit(const TCHAR* What);
 
 	void SetRole(ESTRole NewRole);
-	// Supply platforms: push or pull, sent to the server on its own.
+	// Supply platforms: push or pull; Demand platforms: priority. Each sent to the server on its own.
 	void SetDistribution(ESTDistribution NewDistribution);
+	void SetPriority(ESTPriority NewPriority);
 	void AddItem(TSubclassOf<UFGItemDescriptor> Item);
 	void RemoveItem(int32 Index);
 
@@ -67,6 +68,7 @@ private:
 	ESTRole mRole = ESTRole::Off;
 	TArray<FSTItemRule> mItems;
 	ESTDistribution mDistribution = ESTDistribution::Pull;
+	ESTPriority mPriority = ESTPriority::Medium;
 	bool bHasSettings = false;
 	bool bFluid = false;
 	// Edit number of this panel's last change; older readouts don't overwrite the panel's copy.
@@ -88,6 +90,23 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mDistributionHint;
+
+	// Priority, shown for Demand platforms: its label, Low, Medium and High segments, what the choice does, and why it
+	// runs at a higher one (FSTPlatformView::PriorityNote).
+	UPROPERTY()
+	TObjectPtr<UWidget> mPriorityLabel;
+
+	UPROPERTY()
+	TObjectPtr<UWidget> mPriorityRow;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class USTSegment>> mPrioritySegments;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mPriorityHint;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mPriorityNote;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mTitle;

@@ -1,6 +1,14 @@
 #include "STLoopModel.h"
 #include "FGTrainStationIdentifier.h"
+#include "STLayout.h"
 #include "STTypes.h"
+
+FString FSTLoopSlot::DescribeRaise() const
+{
+	return Effective > Priority
+		? FString::Printf(TEXT("Runs as %s: raised by downstream %s."), STNames::Priority(Effective), *STLayout::Name(RaisedBy.Get()))
+		: FString();
+}
 
 FSTLoopKey FSTLoop::GetKey() const
 {
@@ -69,4 +77,18 @@ FString FSTLoop::DescribePattern() const
 		Parts.Add(FString::Printf(TEXT("P%d %s"), Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
 	}
 	return FString::Join(Parts, TEXT(" | "));
+}
+
+FString FSTLoop::DescribeRaise() const
+{
+	const FSTLoopSlot* Raised = nullptr;
+	for (const FSTLoopSlot& Slot : Slots)
+	{
+		if (Slot.Priority >= Priority)
+		{
+			return FString();
+		}
+		Raised = Raised ? Raised : (Slot.Effective == Priority ? &Slot : nullptr);
+	}
+	return Raised ? Raised->DescribeRaise() : FString();
 }

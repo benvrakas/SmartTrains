@@ -376,6 +376,37 @@ UHorizontalBox* USTPanel::MakeHBox(UPanelWidget* Parent, const FMargin& Spacing)
 	return Box;
 }
 
+TArray<TObjectPtr<USTSegment>> USTPanel::MakeSegments(UPanelWidget* Parent, const TArray<FText>& Labels, TFunction<void(int32)> OnPick, UHorizontalBox** OutLine)
+{
+	UHorizontalBox* Line = MakeHBox(Parent);
+	TArray<TObjectPtr<USTSegment>> Segments;
+	for (int32 Index = 0; Index < Labels.Num(); ++Index)
+	{
+		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
+		Segment->SetText(Labels[Index]);
+		Segment->SetFont(GetFont(11, true));
+		Segment->OnClick = [OnPick, Index]() { OnPick(Index); };
+		Line->AddChildToHorizontalBox(Segment);
+		SetFill(Segment);
+		SetSlotPadding(Segment, FMargin(Index > 0 ? 3.f : 0.f, 0.f, 0.f, 0.f));
+		Segments.Add(Segment);
+	}
+	if (OutLine)
+	{
+		*OutLine = Line;
+	}
+	return Segments;
+}
+
+void USTPanel::SelectSegment(const TArray<TObjectPtr<USTSegment>>& Segments, int32 Selected, bool bEnabled)
+{
+	for (int32 Index = 0; Index < Segments.Num(); ++Index)
+	{
+		Segments[Index]->SetSelected(Index == Selected);
+		Segments[Index]->SetIsEnabled(bEnabled);
+	}
+}
+
 UTextBlock* USTPanel::MakeLabel(UPanelWidget* Parent, const FText& Text, const FMargin& Spacing)
 {
 	return MakeTinted(Parent, FText::FromString(Text.ToString().ToUpper()), 9, STStyle::Muted, true, false, Spacing);
@@ -550,6 +581,26 @@ void USTPanel::SetLines(UTextBlock* Text, const TArray<FString>& Lines)
 	}
 	Text->SetText(FText::FromString(FString::Join(Lines, TEXT("\n"))));
 	Text->SetVisibility(Lines.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+TArray<FText> USTPanel::PriorityLabels()
+{
+	TArray<FText> Labels;
+	for (int32 Index = 0; Index <= static_cast<int32>(ESTPriority::High); ++Index)
+	{
+		Labels.Add(FText::FromString(STNames::Priority(static_cast<ESTPriority>(Index))));
+	}
+	return Labels;
+}
+
+FText USTPanel::PriorityHint(ESTPriority Priority)
+{
+	switch (Priority)
+	{
+	case ESTPriority::High: return LOCTEXT("PriorityHigh", "Takes trains from other loops until it has enough for its factory's full input.");
+	case ESTPriority::Low: return LOCTEXT("PriorityLow", "Gets trains only once every Medium and High loop has enough for its full input.");
+	default: return LOCTEXT("PriorityMedium", "Shares the trains High loops leave with the other Medium loops, by need.");
+	}
 }
 
 FString USTPanel::DescribeWhen(const FSTArrivalView& Arrival)

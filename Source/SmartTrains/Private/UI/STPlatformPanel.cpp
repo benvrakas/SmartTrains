@@ -98,19 +98,12 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	mTitle = MakeTinted(mMain, LOCTEXT("Loading", "Asking the server..."), 13, STStyle::Text, true, true);
 
 	MakeLabel(mMain, LOCTEXT("RoleLabel", "Role"));
-	UHorizontalBox* Roles = MakeHBox(mMain);
+	TArray<FText> RoleLabels;
 	for (int32 Index = 0; Index <= static_cast<int32>(ESTRole::Sink); ++Index)
 	{
-		const ESTRole Role = static_cast<ESTRole>(Index);
-		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
-		Segment->SetText(FText::FromString(STNames::Role(Role)));
-		Segment->SetFont(GetFont(11, true));
-		Segment->OnClick = [this, Role]() { SetRole(Role); };
-		Roles->AddChildToHorizontalBox(Segment);
-		SetFill(Segment);
-		SetSlotPadding(Segment, FMargin(Index > 0 ? 3.f : 0.f, 0.f, 0.f, 0.f));
-		mRoleSegments.Add(Segment);
+		RoleLabels.Add(FText::FromString(STNames::Role(static_cast<ESTRole>(Index))));
 	}
+	mRoleSegments = MakeSegments(mMain, RoleLabels, [this](int32 Index) { SetRole(static_cast<ESTRole>(Index)); });
 	mRoleHint = MakeTinted(mMain, RoleHint(ESTRole::Off), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
 	mItemsLabel = MakeLabel(mMain, LOCTEXT("ItemsLabel", "Items"));
@@ -121,21 +114,18 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	mAddItem = MakeButton(mMain, LOCTEXT("AddItem", "Add item..."), [this]() { OpenPicker(); }, FMargin(0.f, 4.f));
 
 	mDistributionLabel = MakeLabel(mMain, LOCTEXT("DistributionLabel", "Push or pull"));
-	UHorizontalBox* Distributions = MakeHBox(mMain);
-	mDistributionSegments.Reset();
-	for (const ESTDistribution Each : {ESTDistribution::Pull, ESTDistribution::Push})
-	{
-		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
-		Segment->SetText(FText::FromString(STNames::Distribution(Each)));
-		Segment->SetFont(GetFont(11, true));
-		Segment->OnClick = [this, Each]() { SetDistribution(Each); };
-		Distributions->AddChildToHorizontalBox(Segment);
-		SetFill(Segment);
-		SetSlotPadding(Segment, FMargin(mDistributionSegments.Num() > 0 ? 3.f : 0.f, 0.f, 0.f, 0.f));
-		mDistributionSegments.Add(Segment);
-	}
+	UHorizontalBox* Distributions = nullptr;
+	mDistributionSegments = MakeSegments(mMain, {FText::FromString(STNames::Distribution(ESTDistribution::Pull)), FText::FromString(STNames::Distribution(ESTDistribution::Push))},
+		[this](int32 Index) { SetDistribution(static_cast<ESTDistribution>(Index)); }, &Distributions);
 	mDistributionRow = Distributions;
 	mDistributionHint = MakeTinted(mMain, DistributionHint(ESTDistribution::Pull), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
+
+	mPriorityLabel = MakeLabel(mMain, LOCTEXT("PlatformPriorityLabel", "Priority"));
+	UHorizontalBox* Priorities = nullptr;
+	mPrioritySegments = MakeSegments(mMain, PriorityLabels(), [this](int32 Index) { SetPriority(static_cast<ESTPriority>(Index)); }, &Priorities);
+	mPriorityRow = Priorities;
+	mPriorityHint = MakeTinted(mMain, PriorityHint(ESTPriority::Medium), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
+	mPriorityNote = MakeTinted(mMain, FText::GetEmpty(), 10, STStyle::Orange, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 
 	UHorizontalBox* Tools = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	mMain->AddChildToVerticalBox(Tools)->SetPadding(FMargin(0.f, 8.f, 0.f, 2.f));
@@ -218,6 +208,8 @@ bool USTPlatformPanel::OnShown()
 	mRole = ESTRole::Off;
 	mItems.Reset();
 	mDistribution = ESTDistribution::Pull;
+	mPriority = ESTPriority::Medium;
+	mPriorityNote->SetText(FText::GetEmpty());
 	mItemLines.Reset();
 	mRowItems.Reset();
 	mRows.Reset();
@@ -272,9 +264,11 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 		mRole = View->Role;
 		mItems = View->Items;
 		mDistribution = View->Distribution;
+		mPriority = View->Priority;
 		mItemLines = View->ItemLines;
 		bHasSettings = true;
 	}
+	mPriorityNote->SetText(FText::FromString(View->PriorityNote));
 	// Long readouts stay in /st status; the panel shows the numbers and the next train.
 	const bool bWorks = View->Role == ESTRole::Supply || View->Role == ESTRole::Demand;
 	mStatRate.Value->SetText(FText::FromString(View->RatePerMinute >= 0.f ? FString::Printf(TEXT("%.0f%s"), View->RatePerMinute, View->bFluid ? TEXT(" m³") : TEXT(""))
@@ -360,6 +354,21 @@ void USTPlatformPanel::SetDistribution(ESTDistribution NewDistribution)
 	RefreshEditor();
 }
 
+void USTPlatformPanel::SetPriority(ESTPriority NewPriority)
+{
+	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
+	AFGBuildableTrainPlatformCargo* Platform = GetPlatform();
+	if (!bHasSettings || NewPriority == mPriority || !RCO || !Platform)
+	{
+		return;
+	}
+	mPriority = NewPriority;
+	mLastEdit = RCO->NextEdit();
+	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: %s priority on %s (edit %d)"), STNames::Priority(mPriority), *Platform->GetName(), mLastEdit);
+	RCO->Server_SetPlatformPriority(Platform, mPriority, mLastEdit);
+	RefreshEditor();
+}
+
 void USTPlatformPanel::AddItem(TSubclassOf<UFGItemDescriptor> Item)
 {
 	ClosePicker();
@@ -383,23 +392,21 @@ void USTPlatformPanel::RemoveItem(int32 Index)
 
 void USTPlatformPanel::RefreshEditor()
 {
-	for (int32 Index = 0; Index < mRoleSegments.Num(); ++Index)
-	{
-		mRoleSegments[Index]->SetSelected(static_cast<int32>(mRole) == Index);
-		mRoleSegments[Index]->SetIsEnabled(bHasSettings);
-	}
+	SelectSegment(mRoleSegments, static_cast<int32>(mRole), bHasSettings);
 	mRoleHint->SetText(RoleHint(mRole));
-	const bool bSupply = mRole == ESTRole::Supply;
-	const ESlateVisibility DistributionShown = bSupply ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	const ESlateVisibility DistributionShown = mRole == ESTRole::Supply ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	mDistributionLabel->SetVisibility(DistributionShown);
 	mDistributionRow->SetVisibility(DistributionShown);
 	mDistributionHint->SetVisibility(DistributionShown);
 	mDistributionHint->SetText(DistributionHint(mDistribution));
-	for (int32 Index = 0; Index < mDistributionSegments.Num(); ++Index)
-	{
-		mDistributionSegments[Index]->SetSelected(static_cast<int32>(mDistribution) == Index);
-		mDistributionSegments[Index]->SetIsEnabled(bHasSettings);
-	}
+	SelectSegment(mDistributionSegments, static_cast<int32>(mDistribution), bHasSettings);
+	const ESlateVisibility PriorityShown = mRole == ESTRole::Demand ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	mPriorityLabel->SetVisibility(PriorityShown);
+	mPriorityRow->SetVisibility(PriorityShown);
+	mPriorityHint->SetVisibility(PriorityShown);
+	mPriorityHint->SetText(PriorityHint(mPriority));
+	SelectSegment(mPrioritySegments, static_cast<int32>(mPriority), bHasSettings);
+	mPriorityNote->SetVisibility(mRole == ESTRole::Demand && !mPriorityNote->GetText().IsEmpty() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	const bool bHasItems = mRole == ESTRole::Supply || mRole == ESTRole::Demand;
 	mItemsLabel->SetVisibility(bHasItems ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mItemBox->SetVisibility(bHasItems ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);

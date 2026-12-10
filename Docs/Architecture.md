@@ -107,8 +107,23 @@ give train-fed lines their own Out station to have them come last.
 
 ### Priority
 
-Each consumer station has a priority (`FSTStationConfig::Priority` in `mStationConfigs`: Low, Medium by default,
-High), set on its station menu's consumer card; it is the station's, since its whole pattern is one loop. A consumer's **full need** is its need rounded up (a need within 0.05 of a whole train
+Each Demand platform has a priority (`FSTPlatformConfig::Priority`: Low, Medium by default, High; 0.81.0), set in
+its platform menu, for all of a station's Demand platforms at once on its station menu (the row shows none selected
+while they differ), or by chat. A loop runs at the highest priority its slots run at (`FSTLoop::Priority`).
+
+**Upstream priority** (`RaisePriorities`, after the relay passes and before the loops form): a slot runs at
+(`FSTLoopSlot::Effective`) its own priority, raised to that of every slot fed by a flow from a supplier its factory
+feeds: the Demand platforms behind a supplier station's Supply platforms (`FSTFactoryLinks::Inputs`) run at least as
+high as the slots its flows go to, while those slots' demands run (run level above 0). So the input of a factory that
+feeds a High consumer is brought as High, and a Low input feeding a Medium consumer runs as Medium; it repeats until
+nothing rises (priorities only rise, so it ends). `RaisedBy` keeps the station of the slot that raised it. The
+platform's own setting doesn't change: the platform menu, the station menu and its tiles, the monitor
+("High priority (raised)"), `/st platform` and the SPLIT log line (", High (raised)") say it runs higher and which
+downstream station raised it ("Runs as High: raised by downstream X."). The links are per station, not per item: a
+station's Supply platforms share one factory walk, so a High consumer of one of its items raises every input
+behind them.
+
+A consumer's **full need** is its need rounded up (a need within 0.05 of a whole train
 rounds down), at least one and at most the available trains that fit it. The tiers take turns from High down: a tier
 whose full needs the trains left cover gets them all; otherwise it splits what is left in proportion to its full
 needs (`Split`: one each while there are enough, then largest remainder) and the lower tiers get none. So High takes
@@ -487,6 +502,11 @@ its loop. The Depot Signal class is gone: a save holding them loads without them
 0.80.0 keeps a train's loop as an `FSTLoopKey` (`FSTTrainState::Loop`, `FSTJob::Loop` for a loop job). The train's
 `LoopConsumer` (its loop's first station) is still written on save, so an older build loading the save keeps each
 train's loop; a save without `Loop` gets it from `LoopConsumer`, and a loop job's from its `AnchorStation`, on load.
+
+0.81.0 keeps priority per Demand platform (`FSTPlatformConfig::Priority`). Loading a save with `mLoopsVersion` below 2
+copies each station's `FSTStationConfig::Priority` to its Demand platforms once. On save each station's config gets
+its Demand platforms' highest priority (Medium ones are left out), so an older build loading the save keeps roughly
+the same priorities.
 
 ## Station set-up (0.11.0)
 
