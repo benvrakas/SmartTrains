@@ -899,6 +899,22 @@ it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare tr
   (`IsBoxedInAtDepot`) go back to their loop (`WakeFromDepot`), as does one whose consumer changed. A drive that ends
   elsewhere also puts the train back on its loop, and that spot isn't offered to it for 10 minutes.
 
+## Push and pull
+
+Each Supply platform has a push or pull setting (`FSTPlatformConfig::Distribution`, saved, Pull by default; 0.73.0).
+Pull is how loops have always worked: a consumer's loop comes and loads. Push is meant to give the supplier its own
+loop, whose trains load there and take the items round the consumers that need them. That backend isn't built yet
+(plan: `smarttrains-push-distribution.md` in the plans folder): every loop still pulls, and the panels say so.
+
+- **Set by:** the platform menu (Pull / Push, shown for Supply platforms; `Server_SetPlatformDistribution`),
+  `/st platform push|pull`, `/st distribution push|pull` for every Supply platform (admin only,
+  `SetAllDistribution`), and Copy, Paste and Copy to the station's other platforms.
+- **Shown in:** the platform menu, the station panel's platform tiles ("P1 · Supply · Push") and `/st platform`.
+- **Kept** when the role changes; it counts only on a Supply platform. Per platform, not per station, so one station
+  can push one item and let consumers pull another.
+- The word "push-pull" also names trains with a locomotive at each end (`IsPushPull`); the setting's code name is
+  `ESTDistribution` to keep the two apart.
+
 ## Monitor
 
 `MakeMonitorView` builds the view from the loop plan as last worked out: tiles (managed trains, on their loop,

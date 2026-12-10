@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.73.0 (beta)
+
+- **Push or pull per Supply platform.** A Supply platform's menu has a Pull / Push switch (Pull by default), the station
+  panel's platform tiles show it, and Copy, Paste and Copy to the station's other platforms carry it.
+  `/st platform push|pull` sets the platform you look at, `/st distribution push|pull` every Supply platform at once.
+  Push isn't active yet: the setting is saved and shown, and loops still fetch from every platform until supplier
+  loops are built.
+
 ## 0.72.0 (beta)
 
 - **Network tab in the monitor.** A new tab lists every item train stations supply or demand: what is made, what is
