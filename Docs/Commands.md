@@ -61,8 +61,8 @@ Setting a role switches the platform to load (supply) or unload (demand and sink
   migration preview.
 - `/st setup all` and the migration preview's station names are worked out a few stations at a time (about 15 ms
   every 0.05 s), so the server keeps running; the report and the names follow when they are done.
-- Belts and pipes are only traced when you press Autodetect, run `/st setup` or the migration. Press Autodetect again
-  after rebuilding a factory, so its recipe rates follow.
+- Platform roles and items change only when you press Autodetect, run `/st setup` or the migration. Each station's
+  factory is scanned again every few minutes, so its rates follow a rebuilt or extended factory by themselves.
 - Server console: `SmartTrains.EmptyCars` deletes the cargo of every managed train, as `/st emptycars all confirm`
   (no undo; for tests that start from empty trains on a dedicated server).
 

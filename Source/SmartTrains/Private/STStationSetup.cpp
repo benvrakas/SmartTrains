@@ -28,6 +28,7 @@
 #include "TimerManager.h"
 #include "Resources/FGExtractableResourceInterface.h"
 #include "SmartTrains.h"
+#include "STFactoryMath.h"
 #include "STLayout.h"
 #include "STSubsystem.h"
 #include "STTrace.h"
@@ -38,10 +39,6 @@ namespace
 	// An item the factory makes upstream of its unloading platforms' machines at least this share as fast as those
 	// machines use it is made there, not brought by train.
 	constexpr double LocalSupplyShare = 0.9;
-	// Recipe chains deeper than this are cut off in the rate search (loops of recipes).
-	constexpr int32 MaxRecipeDepth = 12;
-	// Steps of the rate search.
-	constexpr int32 RateSearchSteps = 40;
 	// A preview is applied as shown if confirmed within this long. [s]
 	constexpr double PreviewKeepSeconds = 120.0;
 
@@ -61,17 +58,6 @@ namespace
 	{
 		return SetupIsFluid(Amount.ItemClass) ? Amount.Amount / 1000.0 : static_cast<double>(Amount.Amount);
 	}
-
-	// Machines of one recipe (or extractors of one resource) in a factory.
-	struct FSetupMachineGroup
-	{
-		FString Name;
-		int32 Count = 0;
-		// Runs per minute when all of them run.
-		double Capacity = 0.0;
-		TMap<UClass*, double> Products;
-		TMap<UClass*, double> Ingredients;
-	};
 
 	// What can pass through a platform's belts or pipes per minute, out of it (bOut) or into it; OutText says how many
 	// belts or pipes and of what. 0 when nothing is attached.
@@ -141,7 +127,7 @@ namespace
 	}
 
 	// Reads one machine into Groups: its recipe's products and ingredients per run and its runs per minute.
-	void SetupAddMachine(const AActor* Machine, TMap<FString, FSetupMachineGroup>& Groups)
+	void SetupAddMachine(const AActor* Machine, TMap<FString, STFactoryMath::FMachineGroup>& Groups)
 	{
 		if (const AFGBuildableManufacturer* Manufacturer = Cast<AFGBuildableManufacturer>(Machine))
 		{
@@ -156,13 +142,14 @@ namespace
 			const float Cycle = Manufacturer->GetProductionCycleTime() > 0.f ? Manufacturer->GetProductionCycleTime() : Duration / Clock;
 			const float Boost = Manufacturer->GetCurrentProductionBoost() > 0.f ? Manufacturer->GetCurrentProductionBoost() : 1.f;
 			const int32 BoostKey = FMath::RoundToInt(Boost * 100.f);
-			FSetupMachineGroup& Group = Groups.FindOrAdd(FString::Printf(TEXT("%s|%d"), *Recipe->GetPathName(), BoostKey));
+			STFactoryMath::FMachineGroup& Group = Groups.FindOrAdd(FString::Printf(TEXT("%s|%d"), *Recipe->GetPathName(), BoostKey));
 			if (Group.Count == 0)
 			{
 				Group.Name = UFGRecipe::GetRecipeName(Recipe).ToString() + (BoostKey != 100 ? FString::Printf(TEXT(" (boosted %d%%)"), BoostKey) : FString());
 				for (const FItemAmount& Amount : UFGRecipe::GetProducts(Recipe))
 				{
 					Group.Products.FindOrAdd(Amount.ItemClass) += RecipeUnits(Amount) * Boost;
+					Group.Main = Group.Main ? Group.Main : Amount.ItemClass.Get();
 				}
 				for (const FItemAmount& Amount : UFGRecipe::GetIngredients(const_cast<AFGBuildableManufacturer*>(Manufacturer), Recipe))
 				{
@@ -188,7 +175,7 @@ namespace
 			{
 				return;
 			}
-			FSetupMachineGroup& Group = Groups.FindOrAdd(FString::Printf(TEXT("burn:%s|%s|%d"), *Machine->GetClass()->GetPathName(), *Fuel->GetPathName(),
+			STFactoryMath::FMachineGroup& Group = Groups.FindOrAdd(FString::Printf(TEXT("burn:%s|%s|%d"), *Machine->GetClass()->GetPathName(), *Fuel->GetPathName(),
 				FMath::RoundToInt(Power * 10.f)));
 			if (Group.Count == 0)
 			{
@@ -228,11 +215,12 @@ namespace
 				UE_LOG(LogSmartTrains, Log, TEXT("SETUP extractor %s: %.2f %s per minute (as the game reports it: %.2f)"), *Machine->GetClass()->GetName(), PerMinute,
 					*STNames::Item(Item), Extractor->GetExtractionPerMinute());
 			}
-			FSetupMachineGroup& Group = Groups.FindOrAdd(TEXT("extract:") + Item->GetPathName());
+			STFactoryMath::FMachineGroup& Group = Groups.FindOrAdd(TEXT("extract:") + Item->GetPathName());
 			if (Group.Count == 0)
 			{
 				Group.Name = FString::Printf(TEXT("%s extractors"), *STNames::Item(Item));
 				Group.Products.Add(Item, 1.0);
+				Group.Main = Item;
 			}
 			Group.Capacity += PerMinute;
 			++Group.Count;
@@ -442,10 +430,6 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 		if (const FSTPlatformConfig* Config = Subsystem.FindPlatformConfig(Cargo); !bRedoAll && Cargo != Redo && Config && Config->Role != ESTRole::Off)
 		{
 			Platform.bKept = true;
-			for (const TObjectPtr<AActor>& Machine : Config->Machines)
-			{
-				Platform.Machines.Add(Machine.Get());
-			}
 			Platform.Role = Config->Role;
 			for (const FSTItemRule& Rule : Config->Items)
 			{
@@ -458,13 +442,11 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 			Platform.Evidence = TEXT("already set up; kept as it is");
 			if (Config->Role == ESTRole::Supply || Config->Role == ESTRole::Demand)
 			{
-				// Kept platforms count for which machine inputs carry which item (ShareOutItems, lanes).
+				// Kept platforms count for which machine inputs carry which item (ShareOutItems, lanes), with the machines
+				// their belts or pipes reach now (the factory may have been rebuilt since it was set up).
 				const STTrace::FResult Trace = STTrace::Trace(Cargo, Config->Role == ESTRole::Supply, SetupScanDepth(Subsystem));
 				Platform.MachineInputs = Trace.MachineInputs;
-				if (Platform.Machines.Num() == 0)
-				{
-					Platform.Machines = Trace.MachineActors;
-				}
+				Platform.Machines = Trace.MachineActors;
 				FString Unused;
 				Platform.BeltRate = SetupThroughput(Cargo, Config->Role == ESTRole::Demand, Unused);
 			}
@@ -508,61 +490,59 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 		}
 	}
 
+	// The machines its traced platforms reach, unloading (Seeds[0]) and loading (Seeds[1]).
+	TArray<const AActor*> Seeds[2];
+	for (const FTraced& Each : Traced)
+	{
+		for (const TWeakObjectPtr<const AActor>& Machine : Proposal.Platforms[Each.Proposal].Machines)
+		{
+			if (Machine.IsValid())
+			{
+				Seeds[Each.bSupply ? 1 : 0].AddUnique(Machine.Get());
+			}
+		}
+	}
+
 	// Items the factory makes for itself: what the machines upstream of its unloading platforms' machines make (in its
 	// own machines, or extracted from resource nodes) at least as fast as those machines use it. Trains don't bring those.
 	TSet<UClass*> MadeHere;
+	STTrace::FFlood DemandUp;
+	if (Seeds[0].Num() > 0)
 	{
-		TArray<const AActor*> Seeds;
-		for (const FTraced& Each : Traced)
+		TMap<FString, STFactoryMath::FMachineGroup> Users;
+		for (const AActor* Machine : Seeds[0])
 		{
-			if (!Each.bSupply)
+			SetupAddMachine(Machine, Users);
+		}
+		TMap<UClass*, double> Used;
+		for (const TPair<FString, STFactoryMath::FMachineGroup>& Pair : Users)
+		{
+			for (const TPair<UClass*, double>& Ingredient : Pair.Value.Ingredients)
 			{
-				for (const TWeakObjectPtr<const AActor>& Machine : Proposal.Platforms[Each.Proposal].Machines)
-				{
-					if (Machine.IsValid())
-					{
-						Seeds.AddUnique(Machine.Get());
-					}
-				}
+				Used.FindOrAdd(Ingredient.Key) += Ingredient.Value * Pair.Value.Capacity;
 			}
 		}
-		if (Seeds.Num() > 0)
+		DemandUp = STTrace::Flood(Seeds[0], true, SetupScanDepth(Subsystem));
+		TMap<FString, STFactoryMath::FMachineGroup> Makers;
+		for (const AActor* Machine : DemandUp.Machines)
 		{
-			TMap<FString, FSetupMachineGroup> Users;
-			for (const AActor* Machine : Seeds)
+			SetupAddMachine(Machine, Makers);
+		}
+		TMap<UClass*, double> Made;
+		for (const TPair<FString, STFactoryMath::FMachineGroup>& Pair : Makers)
+		{
+			for (const TPair<UClass*, double>& Product : Pair.Value.Products)
 			{
-				SetupAddMachine(Machine, Users);
+				Made.FindOrAdd(Product.Key) += Product.Value * Pair.Value.Capacity;
 			}
-			TMap<UClass*, double> Used;
-			for (const TPair<FString, FSetupMachineGroup>& Pair : Users)
+		}
+		for (const TPair<UClass*, double>& Pair : Used)
+		{
+			if (Pair.Value > 0.0 && Made.FindRef(Pair.Key) >= LocalSupplyShare * Pair.Value)
 			{
-				for (const TPair<UClass*, double>& Ingredient : Pair.Value.Ingredients)
-				{
-					Used.FindOrAdd(Ingredient.Key) += Ingredient.Value * Pair.Value.Capacity;
-				}
-			}
-			const STTrace::FFlood Up = STTrace::Flood(Seeds, true, SetupScanDepth(Subsystem));
-			TMap<FString, FSetupMachineGroup> Makers;
-			for (const AActor* Machine : Up.Machines)
-			{
-				SetupAddMachine(Machine, Makers);
-			}
-			TMap<UClass*, double> Made;
-			for (const TPair<FString, FSetupMachineGroup>& Pair : Makers)
-			{
-				for (const TPair<UClass*, double>& Product : Pair.Value.Products)
-				{
-					Made.FindOrAdd(Product.Key) += Product.Value * Pair.Value.Capacity;
-				}
-			}
-			for (const TPair<UClass*, double>& Pair : Used)
-			{
-				if (Pair.Value > 0.0 && Made.FindRef(Pair.Key) >= LocalSupplyShare * Pair.Value)
-				{
-					MadeHere.Add(Pair.Key);
-					UE_LOG(LogSmartTrains, Verbose, TEXT("SETUP %s: %s made here (%.1f/min made upstream, %.1f/min used by the machines its platforms feed); not a train input"),
-						*STLayout::Name(Station), *STNames::Item(Pair.Key), Made.FindRef(Pair.Key), Pair.Value);
-				}
+				MadeHere.Add(Pair.Key);
+				UE_LOG(LogSmartTrains, Verbose, TEXT("SETUP %s: %s made here (%.1f/min made upstream, %.1f/min used by the machines its platforms feed); not a train input"),
+					*STLayout::Name(Station), *STNames::Item(Pair.Key), Made.FindRef(Pair.Key), Pair.Value);
 			}
 		}
 	}
@@ -650,13 +630,70 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 			Platform.Evidence += TEXT(", no item found: ") + Each.Summary;
 		}
 	}
-	if (!bShare)
+	if (!bShare || Traced.Num() == 0)
 	{
 		return Proposal;
 	}
-	// Platforms of one role serving the same machines share the items out.
+	// Platforms of one role serving the same machines share the items out: this station's, and other stations' set-up
+	// platforms whose belts or pipes go straight to or from those machines, kept as they are. A factory fed by two
+	// stations sets up as if they were one.
 	STMigration::FPreview One;
 	One.Stations.Add(MoveTemp(Proposal));
+	// Other stations' platforms of Role that Reach (a flood from Machines) stopped at before passing another machine,
+	// one proposal per station.
+	auto AddOthers = [&](const STTrace::FFlood& Reach, const TArray<const AActor*>& Machines, ESTRole Role)
+	{
+		TArray<const AActor*> Reached;
+		for (const TPair<const AActor*, TArray<const AActor*>>& Pair : Reach.PlatformsByMachine)
+		{
+			if (Machines.Contains(Pair.Key))
+			{
+				for (const AActor* Each : Pair.Value)
+				{
+					Reached.AddUnique(Each);
+				}
+			}
+		}
+		for (const AActor* Each : Reached)
+		{
+			AFGBuildableTrainPlatformCargo* Cargo = const_cast<AFGBuildableTrainPlatformCargo*>(Cast<AFGBuildableTrainPlatformCargo>(Each));
+			const FSTPlatformConfig* Config = Cargo ? Subsystem.FindPlatformConfig(Cargo) : nullptr;
+			int32 Index = INDEX_NONE;
+			AFGTrainStationIdentifier* Other = Config ? STLayout::GetIdentifier(STLayout::FindStation(Cargo, &Index)) : nullptr;
+			if (!Config || Config->Role != Role || Config->Items.Num() == 0 || !Other || Other == Station)
+			{
+				continue;
+			}
+			STMigration::FStationProposal* Near = One.Stations.FindByPredicate([Other](const STMigration::FStationProposal& Proposed) { return Proposed.Station.Get() == Other; });
+			if (!Near)
+			{
+				Near = &One.Stations.AddDefaulted_GetRef();
+				Near->Station = Other;
+			}
+			STMigration::FPlatformProposal& Platform = Near->Platforms.AddDefaulted_GetRef();
+			Platform.Platform = Cargo;
+			Platform.Index = Index;
+			Platform.bKept = true;
+			Platform.Role = Role;
+			for (const FSTItemRule& Rule : Config->Items)
+			{
+				if (Rule.Item)
+				{
+					Platform.Items.Add(Rule.Item);
+				}
+			}
+			const STTrace::FResult Trace = STTrace::Trace(Cargo, Role == ESTRole::Supply, SetupScanDepth(Subsystem));
+			Platform.Machines = Trace.MachineActors;
+			Platform.MachineInputs = Trace.MachineInputs;
+			FString Unused;
+			Platform.BeltRate = SetupThroughput(Cargo, Role == ESTRole::Demand, Unused);
+		}
+	};
+	AddOthers(DemandUp, Seeds[0], ESTRole::Demand);
+	if (Seeds[1].Num() > 0)
+	{
+		AddOthers(STTrace::Flood(Seeds[1], false, SetupScanDepth(Subsystem)), Seeds[1], ESTRole::Supply);
+	}
 	STMigration::ShareOutItems(One);
 	return MoveTemp(One.Stations[0]);
 }
@@ -668,20 +705,20 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 	FFactory Factory;
 	auto GroupsOf = [](const TArray<const AActor*>& Machines)
 	{
-		TMap<FString, FSetupMachineGroup> GroupMap;
+		TMap<FString, STFactoryMath::FMachineGroup> GroupMap;
 		for (const AActor* Machine : Machines)
 		{
 			SetupAddMachine(Machine, GroupMap);
 		}
-		TArray<FSetupMachineGroup> Out;
+		TArray<STFactoryMath::FMachineGroup> Out;
 		GroupMap.GenerateValueArray(Out);
 		return Out;
 	};
 	auto MakesItem = [](const AActor* Machine, UClass* Item)
 	{
-		TMap<FString, FSetupMachineGroup> One;
+		TMap<FString, STFactoryMath::FMachineGroup> One;
 		SetupAddMachine(Machine, One);
-		for (const TPair<FString, FSetupMachineGroup>& Each : One)
+		for (const TPair<FString, STFactoryMath::FMachineGroup>& Each : One)
 		{
 			if (Each.Value.Products.Contains(Item))
 			{
@@ -696,9 +733,12 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 	bool bCut = false;
 
 	// The product. A station that only loads: what it loads. Otherwise: downstream from its unloading platforms (one
-	// flood fill through belts, pipes and machines), what the machines make and don't use themselves, preferring what
-	// goes on to a train platform, then the one made by the most machines.
+	// flood fill through belts, pipes and machines), what the machines make and don't use themselves (end products), a
+	// recipe's main product before a byproduct (the water from blending), then what goes on to a train platform, then
+	// the one made by the most machines. Ends: every end product that is a main product, best first; the rate search
+	// counts them all.
 	UClass* Product = nullptr;
+	TArray<UClass*> Ends;
 	STTrace::FFlood Down;
 	if (bAnySupply && !bAnyDemand)
 	{
@@ -722,26 +762,12 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		}
 		Down = STTrace::Flood(Seeds, false, SetupScanDepth(Subsystem));
 		bCut |= Down.bCut;
-		const TArray<FSetupMachineGroup> Groups = GroupsOf(Down.Machines);
-		TMap<UClass*, int32> Makers;
-		TSet<UClass*> Used;
-		for (const FSetupMachineGroup& Group : Groups)
-		{
-			for (const TPair<UClass*, double>& Each : Group.Products)
-			{
-				Makers.FindOrAdd(Each.Key) += Group.Count;
-			}
-			for (const TPair<UClass*, double>& Each : Group.Ingredients)
-			{
-				Used.Add(Each.Key);
-			}
-		}
 		TSet<UClass*> ToPlatforms;
 		for (const TPair<const AActor*, TArray<const AActor*>>& Pair : Down.PlatformsByMachine)
 		{
-			TMap<FString, FSetupMachineGroup> One;
+			TMap<FString, STFactoryMath::FMachineGroup> One;
 			SetupAddMachine(Pair.Key, One);
-			for (const TPair<FString, FSetupMachineGroup>& Each : One)
+			for (const TPair<FString, STFactoryMath::FMachineGroup>& Each : One)
 			{
 				for (const TPair<UClass*, double>& Made : Each.Value.Products)
 				{
@@ -749,16 +775,8 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 				}
 			}
 		}
-		int32 BestKey = -1;
-		for (const TPair<UClass*, int32>& Pair : Makers)
-		{
-			const int32 Key = (Used.Contains(Pair.Key) ? 0 : 2000000) + (ToPlatforms.Contains(Pair.Key) ? 1000000 : 0) + Pair.Value;
-			if (Key > BestKey)
-			{
-				BestKey = Key;
-				Product = Pair.Key;
-			}
-		}
+		const TArray<UClass*> Order = STFactoryMath::RankProducts(GroupsOf(Down.Machines), ToPlatforms, Ends);
+		Product = Order.Num() > 0 ? Order[0] : nullptr;
 		if (!Product)
 		{
 			Product = SetupMostCommonItem(Proposal, bAnyDemand ? ESTRole::Demand : ESTRole::Supply);
@@ -770,8 +788,13 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		return Factory;
 	}
 
-	// The factory for the rate: upstream from the machines that make the product (for a station that only loads, those
-	// its platforms reach), through their inputs, until train platforms and extractors.
+	// The factory for the rate: upstream from the machines that make the product and the other end products (for a
+	// station that only loads, those its platforms reach), through their inputs, until train platforms and extractors.
+	TArray<UClass*> Targets = {Product};
+	for (UClass* Item : Ends)
+	{
+		Targets.AddUnique(Item);
+	}
 	TArray<const AActor*> MakerSeeds;
 	if (bAnySupply && !bAnyDemand)
 	{
@@ -793,7 +816,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 	{
 		for (const AActor* Machine : Down.Machines)
 		{
-			if (MakesItem(Machine, Product))
+			if (Targets.ContainsByPredicate([&](UClass* Item) { return MakesItem(Machine, Item); }))
 			{
 				MakerSeeds.Add(Machine);
 			}
@@ -816,15 +839,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		Factory.Notes.Add(FString::Printf(TEXT("the factory is larger than the scan depth (%d buildings and belts); the rate counts what was reached (raise it in the mod settings)"),
 			SetupScanDepth(Subsystem)));
 	}
-	TArray<FSetupMachineGroup> Groups = GroupsOf(Machines);
-	TMap<UClass*, TArray<int32>> Producers;
-	for (int32 Index = 0; Index < Groups.Num(); ++Index)
-	{
-		for (const TPair<UClass*, double>& Each : Groups[Index].Products)
-		{
-			Producers.FindOrAdd(Each.Key).Add(Index);
-		}
-	}
+	const TArray<STFactoryMath::FMachineGroup> Groups = GroupsOf(Machines);
 
 	// What trains bring: each unloading platform's belts or pipes out of it, per item it carries (proposed here, set by
 	// a player, else what its own trace finds).
@@ -893,9 +908,9 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		TSet<const AActor*> Users;
 		for (const AActor* Machine : Machines)
 		{
-			TMap<FString, FSetupMachineGroup> One;
+			TMap<FString, STFactoryMath::FMachineGroup> One;
 			SetupAddMachine(Machine, One);
-			for (const TPair<FString, FSetupMachineGroup>& Each : One)
+			for (const TPair<FString, STFactoryMath::FMachineGroup>& Each : One)
 			{
 				if (Each.Value.Ingredients.Contains(Cap.Key))
 				{
@@ -922,7 +937,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		}
 	}
 
-	Factory.bManufactured = Producers.Contains(Product);
+	Factory.bManufactured = Groups.ContainsByPredicate([Product](const STFactoryMath::FMachineGroup& Group) { return Group.Products.Contains(Product); });
 
 	// This station's own belts or pipes for Item: out of its unloading platforms (bOut) or into its loading ones.
 	auto OwnThroughput = [&](UClass* Item, bool bOut, FString& OutText)
@@ -991,7 +1006,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 			Factory.InputLimit = Factory.Limit;
 		}
 		TMap<UClass*, double> Burned;
-		for (const FSetupMachineGroup& Group : GroupsOf(Down.Machines))
+		for (const STFactoryMath::FMachineGroup& Group : GroupsOf(Down.Machines))
 		{
 			for (const TPair<UClass*, double>& Ingredient : Group.Ingredients)
 			{
@@ -1041,131 +1056,11 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		return Factory;
 	}
 
-	// The most of Product per minute: a search over the rate. Each step shares the need for an item out over the machines
-	// making it, in proportion to the capacity they have left; what they make besides goes to later needs (canisters,
-	// water); what trains bring is used first. A step fails when the machines making an item, or the belts bringing it,
-	// can't keep up.
-	double Upper = 0.0;
-	for (int32 Index : Producers[Product])
-	{
-		Upper += Groups[Index].Capacity * Groups[Index].Products[Product];
-	}
-	TSet<UClass*> External;
-	auto Check = [&](double Target, FString* OutLimit, TMap<UClass*, double>* OutImported) -> bool
-	{
-		TArray<double> Runs;
-		Runs.SetNumZeroed(Groups.Num());
-		TMap<UClass*, double> Imported;
-		TMap<UClass*, double> Spare;
-		bool bOk = true;
-		auto Fail = [&](const FString& Why)
-		{
-			if (bOk && OutLimit)
-			{
-				*OutLimit = Why;
-			}
-			bOk = false;
-		};
-		TFunction<void(UClass*, double, int32)> Need = [&](UClass* Item, double Amount, int32 Depth)
-		{
-			if (Depth > MaxRecipeDepth || Amount <= 1e-9 || !bOk)
-			{
-				return;
-			}
-			if (double* Left = Spare.Find(Item))
-			{
-				const double Take = FMath::Min(Amount, *Left);
-				*Left -= Take;
-				Amount -= Take;
-			}
-			if (const double* Cap = Caps.Find(Item))
-			{
-				double& Used = Imported.FindOrAdd(Item);
-				const double Take = FMath::Min(Amount, FMath::Max(0.0, *Cap - Used));
-				Used += Take;
-				Amount -= Take;
-			}
-			if (Amount <= 1e-9)
-			{
-				return;
-			}
-			const TArray<int32>* Makers = Producers.Find(Item);
-			if (!Makers)
-			{
-				if (Caps.Contains(Item))
-				{
-					Fail(FString::Printf(TEXT("%s: %s (%s/min)"), *STNames::Item(Item), *CapText.FindRef(Item), *STSetup::FormatRate(Caps[Item])));
-				}
-				else
-				{
-					External.Add(Item);
-				}
-				return;
-			}
-			double Room = 0.0;
-			int32 Count = 0;
-			for (int32 Index : *Makers)
-			{
-				Room += FMath::Max(0.0, Groups[Index].Capacity - Runs[Index]) * Groups[Index].Products[Item];
-				Count += Groups[Index].Count;
-			}
-			if (Amount > Room * (1.0 + 1e-6))
-			{
-				Fail(Makers->Num() == 1 ? FString::Printf(TEXT("%d machine%s running %s"), Groups[(*Makers)[0]].Count, Groups[(*Makers)[0]].Count == 1 ? TEXT("") : TEXT("s"),
-					*Groups[(*Makers)[0]].Name) : FString::Printf(TEXT("%d machines making %s"), Count, *STNames::Item(Item)));
-				return;
-			}
-			for (int32 Index : *Makers)
-			{
-				const FSetupMachineGroup& Group = Groups[Index];
-				const double Free = FMath::Max(0.0, Group.Capacity - Runs[Index]);
-				const double GroupRuns = Room > 0.0 ? Amount * Free / Room : 0.0;
-				if (GroupRuns <= 0.0)
-				{
-					continue;
-				}
-				Runs[Index] += GroupRuns;
-				for (const TPair<UClass*, double>& Made : Group.Products)
-				{
-					if (Made.Key != Item)
-					{
-						Spare.FindOrAdd(Made.Key) += GroupRuns * Made.Value;
-					}
-				}
-				for (const TPair<UClass*, double>& Ingredient : Group.Ingredients)
-				{
-					Need(Ingredient.Key, GroupRuns * Ingredient.Value, Depth + 1);
-				}
-			}
-		};
-		Need(Product, Target, 0);
-		if (OutImported)
-		{
-			*OutImported = Imported;
-		}
-		return bOk;
-	};
-	double Rate = 0.0;
-	TMap<UClass*, double> ImportedAtRate;
-	if (Check(Upper, nullptr, &ImportedAtRate))
-	{
-		Rate = Upper;
-		const int32 Count = [&]() { int32 Sum = 0; for (int32 Index : Producers[Product]) { Sum += Groups[Index].Count; } return Sum; }();
-		Factory.Limit = FString::Printf(TEXT("%d machines making %s"), Count, *STNames::Item(Product));
-	}
-	else
-	{
-		double Low = 0.0;
-		double High = Upper;
-		for (int32 Step = 0; Step < RateSearchSteps; ++Step)
-		{
-			const double Mid = 0.5 * (Low + High);
-			(Check(Mid, nullptr, nullptr) ? Low : High) = Mid;
-		}
-		Rate = Low;
-		Check(Low, nullptr, &ImportedAtRate);
-		Check(High, &Factory.Limit, nullptr);
-	}
+	// The most of each target per minute, the product first, each on top of what the ones before it took.
+	const STFactoryMath::FRates Solved = STFactoryMath::Solve(Groups, Caps, CapText, Targets);
+	double Rate = Solved.Made[0];
+	Factory.Limit = Solved.Limits[0];
+	const TMap<UClass*, double>& ImportedAtRate = Solved.Imported;
 
 	// A station that only loads gets its share of what the factory makes: by its belts or pipes into its platforms,
 	// against all loading platforms for the product that the factory's machines feed (two stations sharing one factory).
@@ -1240,7 +1135,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 			Factory.InputRates.Add(Own.Key, Used);
 		}
 	}
-	for (UClass* Item : External)
+	for (UClass* Item : Solved.External)
 	{
 		Factory.Notes.Add(FString::Printf(TEXT("assumes enough %s arrives by belt from outside the factory"), *STNames::Item(Item)));
 	}
@@ -1911,32 +1806,6 @@ bool ASTSubsystem::StepSetupAll(double BudgetMs)
 	return true;
 }
 
-bool ASTSubsystem::StepMachineFill(double BudgetMs)
-{
-	if (bMachinesFilled || mMachineFillQueue.Num() == 0)
-	{
-		return true;
-	}
-	const double Until = FPlatformTime::Seconds() + BudgetMs / 1000.0;
-	do
-	{
-		AFGBuildableTrainPlatformCargo* Platform = mMachineFillQueue.Pop(EAllowShrinking::No).Get();
-		const FSTPlatformConfig* Config = Platform ? FindPlatformConfig(Platform) : nullptr;
-		if (Config && (Config->Role == ESTRole::Supply || Config->Role == ESTRole::Demand) && Config->Machines.Num() == 0)
-		{
-			SetPlatformMachines(Platform, STTrace::Trace(Platform, Config->Role == ESTRole::Supply, SetupScanDepth(*this)).MachineActors);
-		}
-	}
-	while (mMachineFillQueue.Num() > 0 && FPlatformTime::Seconds() < Until);
-	if (mMachineFillQueue.Num() > 0)
-	{
-		return false;
-	}
-	bMachinesFilled = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP platforms set up before 0.14.0 traced once; from now on only Autodetect, /st setup and the migration trace platforms"));
-	return true;
-}
-
 void ASTSubsystem::StartSetupSteps()
 {
 	FTimerManager& Timers = GetWorldTimerManager();
@@ -1950,8 +1819,7 @@ void ASTSubsystem::StartSetupSteps()
 		constexpr double StepMs = 15.0;
 		const bool bNamesDone = STMigration::StepNaming(this, GetWorld(), StepMs);
 		const bool bAllDone = StepSetupAll(StepMs);
-		const bool bFillDone = StepMachineFill(StepMs);
-		if (bNamesDone && bAllDone && bFillDone)
+		if (bNamesDone && bAllDone)
 		{
 			GetWorldTimerManager().ClearTimer(mSetupTimer);
 		}

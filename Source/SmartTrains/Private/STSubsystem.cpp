@@ -77,26 +77,6 @@ void ASTSubsystem::BeginPlay()
 	Timers.SetTimer(mTravelTimer, this, &ASTSubsystem::StepTravel, 0.5f, true, 2.f);
 	Timers.SetTimer(mLoopTimer, this, &ASTSubsystem::CheckLoops, LoopCheckSeconds, true, 5.f);
 	Timers.SetTimer(mUnlockTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { STDepots::KeepUnlocked(GetWorld()); }), 5.f, true, 5.f);
-	// A save from before 0.14.0: its platforms' machines are traced once.
-	if (!bMachinesFilled)
-	{
-		for (const FSTPlatformConfig& Config : mPlatforms)
-		{
-			if (IsValid(Config.Platform) && (Config.Role == ESTRole::Supply || Config.Role == ESTRole::Demand) && Config.Machines.Num() == 0)
-			{
-				mMachineFillQueue.Add(Config.Platform);
-			}
-		}
-		if (mMachineFillQueue.Num() > 0)
-		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SETUP %d platforms set up before 0.14.0: tracing each once for its recipe rate, a few at a time"), mMachineFillQueue.Num());
-			StartSetupSteps();
-		}
-		else
-		{
-			bMachinesFilled = true;
-		}
-	}
 	int32 Managed = 0;
 	for (const FSTTrainState& State : mTrains)
 	{

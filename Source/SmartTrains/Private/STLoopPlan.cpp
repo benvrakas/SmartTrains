@@ -155,6 +155,36 @@ void ASTSubsystem::StepRateScan()
 	mRatesDirty.Remove(Pick);
 	const double Started = FPlatformTime::Seconds();
 	const STMigration::FStationProposal Proposal = STSetup::ProposeStation(*this, Pick, nullptr, true, false);
+	// Each platform keeps the machines its belts or pipes reach now, for its supply rate and its factory's use: a
+	// factory rebuilt since set-up, or a platform set by hand, which set-up never traced.
+	for (const STMigration::FPlatformProposal& Platform : Proposal.Platforms)
+	{
+		const FSTPlatformConfig* Config = Platform.Platform.IsValid() ? FindPlatformConfig(Platform.Platform.Get()) : nullptr;
+		if (!Config || (Config->Role != ESTRole::Supply && Config->Role != ESTRole::Demand))
+		{
+			continue;
+		}
+		TSet<const AActor*> Now;
+		for (const TWeakObjectPtr<const AActor>& Machine : Platform.Machines)
+		{
+			if (Machine.IsValid())
+			{
+				Now.Add(Machine.Get());
+			}
+		}
+		TSet<const AActor*> Kept;
+		for (const TObjectPtr<AActor>& Machine : Config->Machines)
+		{
+			if (IsValid(Machine))
+			{
+				Kept.Add(Machine.Get());
+			}
+		}
+		if (Now.Num() != Kept.Num() || !Now.Includes(Kept) || Kept.Num() != Config->Machines.Num())
+		{
+			SetPlatformMachines(Platform.Platform.Get(), Platform.Machines);
+		}
+	}
 	const STSetup::FFactory Factory = STSetup::AnalyzeFactory(*this, Proposal, true);
 	FStationRates& Rates = mStationRates.FindOrAdd(Pick);
 	FStationRates Before = Rates;

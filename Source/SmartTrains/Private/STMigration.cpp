@@ -417,7 +417,10 @@ void STMigration::ShareOutItems(FPreview& Preview)
 			}
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION shared out items: %d platforms changed"), Changed);
+	if (Changed > 0)
+	{
+		UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION shared out items: %d platforms changed"), Changed);
+	}
 }
 
 namespace

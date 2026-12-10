@@ -90,6 +90,9 @@ tests are compiled only where `WITH_DEV_AUTOMATION_TESTS` is on, so not into the
 | `SmartTrains.Lines.Water*`, `SmartTrains.Lines.LadderEightTrains` | The one-line rule in a simulation of loop trains on push-pull lines (Architecture.md, "One line"): no stall and no train docking where another stands with fewer trains than stations; a stall without the rule, and with as many trains as stations. |
 | `SmartTrains.Setup.ShareOutByRate` | Platforms feeding the same machines share items by car loads per minute; a set-up platform counts and is left alone. |
 | `SmartTrains.Setup.ShareOutLanes` | Platforms reaching different inputs of the same machines get different items: the most used item where the most belts go. |
+| `SmartTrains.Setup.ShareOutTwoStations` | A station's free platforms take the item another station's set-up platforms at the same machines don't bring (with and without lanes). |
+| `SmartTrains.Setup.FactoryProduct` | The IB plutonium factory: the fuel rod is the product, not the water from blending, in any machine order; every train item gets its use. |
+| `SmartTrains.Setup.FactoryTwoProducts` | Two end products both count, so the coal of a steel line beside a plate line has a use; short ore goes to the product first. |
 | `SmartTrains.Setup.BeltMaxFlow` | The belt network's maximum flow and its narrowest cut (two belts after a merge). |
 | `SmartTrains.Setup.Format` | Station names fill the format, drop empty values with their brackets, format rates like the game. |
 | `SmartTrains.Setup.Number` | A station keeps its number; a new one takes the smallest free number. |

@@ -189,14 +189,6 @@ public:
 	bool StepSetupAll(double BudgetMs);
 	// Runs the staged set-up steps until they are done.
 	void StartSetupSteps();
-	// Saves from before 0.14.0 kept no machines per platform: each platform with a role is traced once, a few per step,
-	// after loading. True when done.
-	bool StepMachineFill(double BudgetMs);
-	// Set once every platform of a save from before 0.14.0 has had its one trace.
-	UPROPERTY(SaveGame)
-	bool bMachinesFilled = false;
-	// Runtime only: platforms still to trace for the fill-in.
-	TArray<TWeakObjectPtr<AFGBuildableTrainPlatformCargo>> mMachineFillQueue;
 	// /st setup format|words: changes mNaming. Returns false with OutMessage on bad input.
 	bool SetNaming(const TArray<FString>& Words, const FString& Cause, FString& OutMessage);
 

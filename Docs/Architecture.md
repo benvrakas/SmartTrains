@@ -575,7 +575,8 @@ window's Station names switch); never automatic.
   set-up share one shape. Applied with `SetPlatformConfig` (which also sets the load mode); platforms already set the
   same are left alone, so nothing re-plans for them.
   - **0.16.0, kept platforms:** a platform that already has a role (`FSTPlatformConfig`) is proposed as it is
-    (`FPlatformProposal::bKept`, confidence "set up", its saved machines for grouping) and `ApplyProposal` skips it.
+    (`FPlatformProposal::bKept`, confidence "set up", the machines its trace reaches now for grouping) and
+    `ApplyProposal` skips it.
     Only the platform menu's Autodetect redoes its own platform (`ProposeStation`'s `Redo`).
   - **0.16.0, made here:** one upstream flood from the machines the station's unloading platforms reach; an item those
     machines use that the flood's machines and extractors make at least `LocalSupplyShare` (0.9) as fast is left out
@@ -597,6 +598,15 @@ window's Station names switch); never automatic.
     through two balancers, three platforms into input 1 (Circuit Board, 810/min) and one into input 2 (Crystal
     Oscillator, 270/min); every trace reached the same machines with both items, so the share-out alternated them and
     the player had to clear three platforms. Test: `SmartTrains.Setup.ShareOutLanes`.
+  - **0.84.0, stations feeding one factory share out as one:** the share-out of a single station (Autodetect, `/st
+    setup`) also counts other stations' set-up platforms of the same role whose belts or pipes go straight to the
+    machines its traced unloading platforms reach (or come straight from those its traced loading platforms are fed
+    by): where a flood from those machines stops before passing another machine (`FFlood::PlatformsByMachine`), each
+    traced for its machines and machine inputs and kept as it is. Why: on the IB
+    save Rocky Desert Plutonium Fuel Rod In 2 brings Nitric Acid to blenders that In 1 brings Sulfuric Acid to;
+    Autodetect on In 1 saw only its own platforms and gave one of them Nitric Acid as well, where one station with all
+    the platforms would have given it Sulfuric Acid by elimination. A station whose platforms are all set up (the
+    rate scan) traces nothing and shares nothing out. Test: `SmartTrains.Setup.ShareOutTwoStations`.
 - **Factory** (`AnalyzeFactory`), in flood fills (`STTrace::Flood`): one walk from a set of machines through belts,
   pipes, splitters, storage and machines, downstream or upstream, that visits each building once and stops at train
   platforms (noting the machine it last passed before each, `PlatformsByMachine`), up to 50,000 buildings and belts.
@@ -604,19 +614,32 @@ window's Station names switch); never automatic.
   walked hundreds of times: one station (RockPow- Sulfur SNK) took 15.6 s on the VM, now 35-160 ms, and naming all
   112 stations of the IB save takes about 3 s. A machine reached through the wrong side of a pipe (its input while
   walking upstream) is not marked visited, since another path may reach it the right way (marking it lost the
-  refineries of every fluid factory in the first flood version). Machines are grouped by recipe and production boost (`FSetupMachineGroup`: runs per minute
+  refineries of every fluid factory in the first flood version). Machines are grouped by recipe and production boost (`STFactoryMath::FMachineGroup`: runs per minute
   from the machine's cycle time at its clock speed, products per run times its production boost (somersloops),
-  ingredients per run). Extractors are a group of their resource at `GetExtractionPerMinute` (node purity, tier and
-  clock included).
+  ingredients per run, and the recipe's first product, `Main`). Extractors are a group of their resource at
+  `GetExtractionPerMinute` (node purity, tier and clock included). The arithmetic (`RankProducts`, `Solve`) lives in
+  `STFactoryMath`, apart from the game, so tests reach it.
   - **Product:** for a station that only loads, the item most of its platforms load. Otherwise, walking downstream
-    from its unloading platforms: what the machines make and don't use themselves, preferring what goes on to a train
-    platform, then the one made by the most machines. No machine makes it (power plants, storage): the item it
-    unloads most.
-  - **The factory for the rate** is the upstream walk from the machines making the product (for a station that only
-    loads, the machines its platforms reach), through their inputs to train platforms and extractors. A first version
-    walked every machine both ways, which merged whole refinery complexes joined by shared belts into one 600-machine
-    "factory" (IB save, 2026-11-10).
-  - **Rate:** the most of the product per minute, found by bisection: a target rate is shared out over the machine
+    from its unloading platforms: what the machines make and don't use themselves (end products) before the rest, a
+    recipe's main product before a byproduct, then what goes on to a train platform, then the one made by the most
+    machines, then by name (`RankProducts`). No machine makes it (power plants, storage): the item it unloads most.
+    Why the main product (0.84.0): on the IB save 24 blenders make non-fissile uranium and water, and 24 assemblers
+    make plutonium fuel rods; nothing uses the water either, so the two tied and the order of the machines decided.
+    Rocky Desert Plutonium Fuel Rod In 2, whose platforms reach the blenders first, got water, so the aluminum casing
+    it brings (for the particle accelerators, not upstream of the water) had no rate. Test:
+    `SmartTrains.Setup.FactoryProduct`.
+  - **The factory for the rate** is the upstream walk from the machines making the product and the other end products
+    that are a main product (for a station that only loads, the machines its platforms reach), through their inputs
+    to train platforms and extractors. A first version walked every machine both ways, which merged whole refinery
+    complexes joined by shared belts into one 600-machine "factory" (IB save, 2026-11-10).
+  - **Every end product counts** (0.84.0): the rate search runs for the product, then for each other end product that
+    is a main product, best first, each on top of the machine runs and train items the ones before it took. What
+    trains bring at those rates is each item's use, so an input that only feeds a second end product (the coal of a
+    steel line beside a plate line) has a rate; before, only the product's inputs had one and the rest showed "rate
+    not known". Byproducts are not targets: they come with the runs of the main products, and making them on purpose
+    would count inputs no one needs. The product's own rate and limit stay the station's. Test:
+    `SmartTrains.Setup.FactoryTwoProducts`.
+  - **Rate:** the most of a target per minute, found by bisection: a target rate is shared out over the machine
     groups making each item in proportion to the capacity they have left, recursively through the ingredients (depth
     12), taking byproducts made earlier in the same step first (canister and water loops) and then what trains
     bring. A share proportional to full capacity made the weakest recipe of a loop bind early (plastic and rubber
@@ -693,10 +716,13 @@ window's Station names switch); never automatic.
   a note under each station in the window). With Station names on, apply renames the ticked stations and the undo
   record keeps the old names (`FSTMigrationUndo::RenamedStations`, `OldNames`).
 - **Machines kept:** whatever sets a platform from its trace (Autodetect, station set-up, the migration) keeps the
-  machines that trace reached in `FSTPlatformConfig::Machines` (saved), through `SetPlatformMachines`. Nothing traces
-  platforms in the background any more (the user, 2026-11-10: once a factory is built its theoretical rate doesn't
-  change); Autodetect again after rebuilding a factory. A save from before 0.14.0 (`bMachinesFilled` false) has each
-  platform with a role traced once after loading (`StepMachineFill`, on the set-up timer).
+  machines that trace reached in `FSTPlatformConfig::Machines` (saved), through `SetPlatformMachines`. Since 0.84.0
+  the rate scan (`StepRateScan`) keeps them current from the traces it makes anyway (`ProposeStation` traces every
+  platform that has a role): a factory rebuilt since set-up, and a platform set by hand, which nothing traced before,
+  have their machines within one round of the scan. Before, a rebuilt factory kept the machines of set-up time (gone,
+  so its factory scan reached nothing) until Autodetect ran again, and a platform set by hand had none (its factory's
+  use unknown, counted as using everything). The one-time trace of saves from before 0.14.0 (`StepMachineFill`,
+  `bMachinesFilled`) is gone with it.
 - **Console:** `SmartTrains.Setup [apply] [keepname]` (an `FAutoConsoleCommandWithWorldAndArgs`) runs the
   all-stations set-up from a dedicated server's console, for headless tests.
 

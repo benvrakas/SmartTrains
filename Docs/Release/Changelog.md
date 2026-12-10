@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.84.0 (beta)
+
+- **A factory's product is its main product.** On a plutonium line whose blenders make non-fissile uranium and water,
+  the fuel rods are now the product even when as many machines make water as fuel rods. Before, a station whose
+  platforms reached the blenders first took water as the product, so the aluminum casing it brings had no rate ("rate
+  not known") and its loop took none.
+- **Every end product counts.** When a factory makes more than one end product, every input it gets by train has a
+  rate: what the machines use when all their lines run at their most. Before, only the product's own inputs did (the
+  coal for a steel line beside a plate line had none).
+- **Autodetect sees the other stations of a factory.** Autodetect and `/st setup` also count the platforms of other
+  stations that feed the same machines, as if they were one station: when another station already brings Nitric Acid
+  to the blenders, the platforms here get Sulfuric Acid.
+- **Rates follow a rebuilt factory.** A platform set up by Autodetect kept the machines it reached at that time, so
+  after you rebuilt the factory its scan found nothing until you pressed Autodetect again. The scan that runs every
+  few minutes now keeps each platform's machines current; platforms you set by hand get theirs too, so the monitor
+  knows how much of their factory is waiting for input.
+- The log no longer gets a "MIGRATION shared out items" line every 5 seconds.
+
 ## 0.83.0 (beta)
 
 - **Push works.** A Supply platform set to Push now gives its station its own loop: its trains load there until full

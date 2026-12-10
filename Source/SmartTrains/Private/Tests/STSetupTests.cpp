@@ -1,10 +1,13 @@
-// Automation tests for the station set-up: names, the belt network's maximum flow, and sharing items out (Docs/Testing.md).
+// Automation tests for the station set-up: names, the belt network's maximum flow, sharing items out and a factory's
+// rate (Docs/Testing.md).
 
 #include "CoreMinimal.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Components/SceneComponent.h"
+#include "STFactoryMath.h"
 #include "STMigration.h"
 #include "STMinCostFlow.h"
 #include "STStationSetup.h"
@@ -192,6 +195,153 @@ bool FSTShareOutLanesTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("platform %d in the three-platform lane takes the most used item (kept: %d)"), Index + 1, bKept), Platforms[Index].Items[0].Get() == Boards);
 		}
 	}
+	return true;
+}
+
+// Two stations feed one group of blenders through different inputs (IB Rocky Desert Plutonium Fuel Rod In 1 and 2):
+// the one set up already brings the second fluid, so all three platforms of the other take the first, as if the two
+// were one station.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTShareOutTwoStationsTest, "SmartTrains.Setup.ShareOutTwoStations", SetupTestFlags)
+bool FSTShareOutTwoStationsTest::RunTest(const FString& Parameters)
+{
+	UClass* Sulfuric = USTTestSolid::StaticClass();
+	UClass* Nitric = USTTestSolidB::StaticClass();
+	AActor* Blenders = NewObject<AActor>(GetTransientPackage());
+	for (const bool bLanes : {true, false})
+	{
+		STMigration::FPreview Preview;
+		STMigration::FStationProposal& Free = Preview.Stations.AddDefaulted_GetRef();
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			STMigration::FPlatformProposal& Platform = Free.Platforms.AddDefaulted_GetRef();
+			Platform.Index = Index;
+			Platform.Role = ESTRole::Demand;
+			Platform.Machines.Add(Blenders);
+			if (bLanes)
+			{
+				Platform.MachineInputs = {TEXT("Blender|Input0")};
+			}
+			Platform.Items = {Nitric};
+			Platform.SpreadChoices = {Sulfuric, Nitric};
+			Platform.SpreadRates = {450.f, 270.f};
+		}
+		STMigration::FStationProposal& Set = Preview.Stations.AddDefaulted_GetRef();
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			STMigration::FPlatformProposal& Platform = Set.Platforms.AddDefaulted_GetRef();
+			Platform.Index = Index + 2;
+			Platform.Role = ESTRole::Demand;
+			Platform.bKept = true;
+			Platform.Machines.Add(Blenders);
+			if (bLanes)
+			{
+				Platform.MachineInputs = {TEXT("Blender|Input1")};
+			}
+			Platform.Items = {Nitric};
+		}
+		STMigration::ShareOutItems(Preview);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			TestTrue(FString::Printf(TEXT("platform %d takes the fluid the other station doesn't bring (lanes: %d)"), Index + 1, bLanes),
+				Preview.Stations[0].Platforms[Index].Items[0].Get() == Sulfuric);
+		}
+		TestTrue(FString::Printf(TEXT("the set-up station keeps its fluid (lanes: %d)"), bLanes), Preview.Stations[1].Platforms[0].Items[0].Get() == Nitric);
+	}
+	return true;
+}
+
+namespace
+{
+	// A group of Count machines of one recipe at Runs per minute each; the first product is the main one.
+	STFactoryMath::FMachineGroup MakeGroup(int32 Count, double Runs, const TArray<TPair<UClass*, double>>& Products, const TArray<TPair<UClass*, double>>& Ingredients)
+	{
+		STFactoryMath::FMachineGroup Group;
+		Group.Count = Count;
+		Group.Capacity = Count * Runs;
+		for (const TPair<UClass*, double>& Each : Products)
+		{
+			Group.Products.Add(Each.Key, Each.Value);
+			Group.Main = Group.Main ? Group.Main : Each.Key;
+		}
+		for (const TPair<UClass*, double>& Each : Ingredients)
+		{
+			Group.Ingredients.Add(Each.Key, Each.Value);
+		}
+		return Group;
+	}
+}
+
+// The IB plutonium factory (2026-12-10): 24 blenders at 75 % make non-fissile uranium and water, 24 particle
+// accelerators make cells from it and aluminum casings, 24 assemblers make fuel rods from the cells and pressure cubes.
+// The fuel rod is the product whatever the machines' order, not the water (as many machines make it, and nothing uses
+// it either), and every item trains bring gets its use. Any classes stand in for items: the math only tells them apart.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTFactoryProductTest, "SmartTrains.Setup.FactoryProduct", SetupTestFlags)
+bool FSTFactoryProductTest::RunTest(const FString& Parameters)
+{
+	UClass* Uranium = UObject::StaticClass();
+	UClass* Waste = UClass::StaticClass();
+	UClass* Nitric = UPackage::StaticClass();
+	UClass* Sulfuric = UStruct::StaticClass();
+	UClass* NonFissile = UEnum::StaticClass();
+	UClass* Water = UFunction::StaticClass();
+	UClass* Casing = AActor::StaticClass();
+	UClass* Cell = UActorComponent::StaticClass();
+	UClass* Cube = USceneComponent::StaticClass();
+	UClass* Rod = UScriptStruct::StaticClass();
+	const STFactoryMath::FMachineGroup Blenders = MakeGroup(24, 3.75, {{NonFissile, 20.0}, {Water, 8.0}}, {{Uranium, 5.0}, {Waste, 5.0}, {Nitric, 3.0}, {Sulfuric, 5.0}});
+	const STFactoryMath::FMachineGroup Accelerators = MakeGroup(24, 0.5, {{Cell, 20.0}}, {{NonFissile, 150.0}, {Casing, 20.0}});
+	const STFactoryMath::FMachineGroup Assemblers = MakeGroup(24, 0.5, {{Rod, 1.0}}, {{Cell, 20.0}, {Cube, 1.0}});
+	const TMap<UClass*, double> Caps = {{Nitric, 1200.0}, {Sulfuric, 1800.0}, {Casing, 2400.0}, {Cube, 1200.0}};
+	for (const TArray<STFactoryMath::FMachineGroup>& Groups : {TArray<STFactoryMath::FMachineGroup>{Blenders, Accelerators, Assemblers},
+		TArray<STFactoryMath::FMachineGroup>{Assemblers, Accelerators, Blenders}})
+	{
+		for (const TSet<UClass*>& ToPlatforms : {TSet<UClass*>(), TSet<UClass*>{Water}})
+		{
+			TArray<UClass*> Ends;
+			const TArray<UClass*> Order = STFactoryMath::RankProducts(Groups, ToPlatforms, Ends);
+			TestTrue(FString::Printf(TEXT("the fuel rod is the product (water to a platform: %d)"), ToPlatforms.Num()), Order.Num() > 0 && Order[0] == Rod);
+			TestEqual(TEXT("the water from blending is no end product to make"), Ends, TArray<UClass*>{Rod});
+		}
+		const STFactoryMath::FRates Rates = STFactoryMath::Solve(Groups, Caps, {}, {Rod});
+		TestEqual(TEXT("12 fuel rods/min"), Rates.Made[0], 12.0, 0.01);
+		TestEqual(TEXT("pressure cubes"), Rates.Imported.FindRef(Cube), 12.0, 0.01);
+		TestEqual(TEXT("aluminum casings"), Rates.Imported.FindRef(Casing), 240.0, 0.01);
+		TestEqual(TEXT("nitric acid"), Rates.Imported.FindRef(Nitric), 270.0, 0.01);
+		TestEqual(TEXT("sulfuric acid"), Rates.Imported.FindRef(Sulfuric), 450.0, 0.01);
+		TestTrue(TEXT("uranium and its waste arrive by belt"), Rates.External.Contains(Uranium) && Rates.External.Contains(Waste));
+	}
+	return true;
+}
+
+// A factory with two end products: smelters and constructors make plates, foundries steel from the same ore and coal.
+// Both count, so the coal the steel needs has a use although the plates are the product; when the ore runs short,
+// the plates take theirs first and the steel gets the rest.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTFactoryTwoProductsTest, "SmartTrains.Setup.FactoryTwoProducts", SetupTestFlags)
+bool FSTFactoryTwoProductsTest::RunTest(const FString& Parameters)
+{
+	UClass* Ore = UObject::StaticClass();
+	UClass* Coal = UClass::StaticClass();
+	UClass* Ingot = UPackage::StaticClass();
+	UClass* Plate = UStruct::StaticClass();
+	UClass* Steel = UEnum::StaticClass();
+	const TArray<STFactoryMath::FMachineGroup> Groups = {MakeGroup(10, 30.0, {{Ingot, 1.0}}, {{Ore, 1.0}}), MakeGroup(10, 10.0, {{Plate, 2.0}}, {{Ingot, 3.0}}),
+		MakeGroup(3, 5.0, {{Steel, 3.0}}, {{Ore, 3.0}, {Coal, 3.0}})};
+	TArray<UClass*> Ends;
+	const TArray<UClass*> Order = STFactoryMath::RankProducts(Groups, {}, Ends);
+	TestTrue(TEXT("the plates, made by the most machines, are the product"), Order.Num() > 0 && Order[0] == Plate);
+	TestEqual(TEXT("plates and steel are the end products"), Ends, TArray<UClass*>{Plate, Steel});
+
+	const STFactoryMath::FRates Plenty = STFactoryMath::Solve(Groups, {{Ore, 1000.0}, {Coal, 1000.0}}, {}, Ends);
+	TestEqual(TEXT("200 plates/min"), Plenty.Made[0], 200.0, 0.01);
+	TestEqual(TEXT("45 steel/min"), Plenty.Made[1], 45.0, 0.01);
+	TestEqual(TEXT("ore for both"), Plenty.Imported.FindRef(Ore), 345.0, 0.01);
+	TestEqual(TEXT("coal for the steel"), Plenty.Imported.FindRef(Coal), 45.0, 0.01);
+
+	const STFactoryMath::FRates Short = STFactoryMath::Solve(Groups, {{Ore, 320.0}, {Coal, 1000.0}}, {{Ore, TEXT("1 belt")}}, Ends);
+	TestEqual(TEXT("the plates still make 200/min"), Short.Made[0], 200.0, 0.01);
+	TestEqual(TEXT("the steel gets the 20 ore left"), Short.Made[1], 20.0, 0.01);
+	TestEqual(TEXT("all the ore is used"), Short.Imported.FindRef(Ore), 320.0, 0.01);
+	TestTrue(TEXT("the ore's belt limits the steel"), Short.Limits[1].Contains(TEXT("1 belt")));
 	return true;
 }
 
