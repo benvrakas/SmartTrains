@@ -109,8 +109,11 @@ public:
 	// first, then soonest first, those with no time last.
 	TArray<FSTArrivalView> FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
 	// The loops taking Items from Station, one row per loop and item, most taken first (FSTPlatformView::Links). Null
-	// Items: any item.
-	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
+	// Items: any item; null Distribution: from Pull and Push platforms.
+	TArray<FSTSourceView> FindLoopsTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items, const ESTDistribution* Distribution = nullptr) const;
+	// The suppliers bringing Station's Demand platforms their items (only Platform's, if given), one row per supplier and
+	// item, most taken first; a Push supplier's row is named by its push loop (FSTStationView::Suppliers).
+	TArray<FSTSourceView> FindSuppliersOf(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
 	// A loop's card for the station menu; TotalNeed: GetTotalNeed.
 	FSTLoopView MakeLoopView(const FSTLoop& Loop, double TotalNeed) const;
 	FSTStationView MakeStationView(const AFGTrainStationIdentifier* Station, int32 AppliedEdit) const;
@@ -139,9 +142,9 @@ public:
 	// True if Train has locomotives that can dock facing both ways.
 	static bool IsPushPull(const AFGTrain* Train);
 	float EstimateStaySeconds(const AFGTrainStationIdentifier* Station) const;
-	// Pickups in the order of the shortest round from Consumer through all of them and back (STLoopMath::OrderRound);
+	// Stops in the order of the shortest round from Anchor through all of them and back (STLoopMath::OrderRound);
 	// OutSeconds, if given, gets that round's travel time.
-	TArray<AFGTrainStationIdentifier*> OrderPickups(AFGTrainStationIdentifier* Consumer, const TArray<AFGTrainStationIdentifier*>& Pickups, bool bPushPull,
+	TArray<AFGTrainStationIdentifier*> OrderStops(AFGTrainStationIdentifier* Anchor, const TArray<AFGTrainStationIdentifier*>& Stops, bool bPushPull,
 		double* OutSeconds = nullptr) const;
 
 	const FSTSettings& GetSettings() const { return mSettings; }
@@ -206,12 +209,14 @@ public:
 	FSTLoop* FindLoop(const FSTLoopKey& Key);
 	// The loop Station is a consumer of, or nullptr.
 	const FSTLoop* FindPullLoop(const AFGTrainStationIdentifier* Station) const;
+	// The push loop of Station's Push platforms, or nullptr.
+	const FSTLoop* FindPushLoop(const AFGTrainStationIdentifier* Station) const;
 	// Station's Demand platforms, or nullptr.
 	const FSTDemand* FindDemand(const AFGTrainStationIdentifier* Station) const;
 	// The needs of the loops with trains or a target together: a loop's share of the trains is its need over this.
 	double GetTotalNeed() const;
 	// How far Train's consist is from Loop's stations: cars it carries nothing in, plus how many vehicles (locomotives
-	// included) it has more or fewer than the largest of its consumer stations with their platforms holds. 0 is an exact
+	// included) it has more or fewer than the largest of its anchor stations with their platforms holds. 0 is an exact
 	// match; the split gives trains to the loops they match best first.
 	int32 GetMismatch(const AFGTrain* Train, const FSTLoop& Loop) const;
 	// Whether Train's cars line up with Loop's slots (a freight car beside every slot's platform, whatever it holds, a
@@ -243,9 +248,9 @@ private:
 	// The items the consumer of the train's loop runs short of (STLoopMath::IsRunningShort over the loop's round trip)
 	// whose cars hold none left; OutWhy says how much each platform holds.
 	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
-	// The most per second the factory behind Platform takes of Item, from the slots of the train's loop; below 0 if not
-	// known.
-	double GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
+	// The most per second the factory behind the Demand platform Platform takes of Item (its demand's slot); below 0 if
+	// not known.
+	double GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
 	// Another self-driving train that stops at Station next or whose game route to its next stop crosses Station's
 	// tracks or the tracks under Docked (GetBodyTracks), or a train waiting for Station to be free on one line;
 	// Docked and trains waiting at their consumers left out. Null if none.

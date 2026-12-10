@@ -17,36 +17,60 @@ FSTLoopKey FSTLoop::GetKey() const
 	{
 		Key.Pulls.Add(Pull.Get());
 	}
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
+	{
+		Key.Pushes.Add(Push.Get());
+	}
 	return Key;
 }
 
 bool FSTLoop::Matches(const FSTLoopKey& Key) const
 {
-	if (Pulls.Num() == 0 || Key.Pulls.Num() != Pulls.Num())
+	auto Same = [](const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& Mine, const TArray<TObjectPtr<AFGTrainStationIdentifier>>& Theirs)
 	{
-		return false;
-	}
-	for (int32 Index = 0; Index < Pulls.Num(); ++Index)
-	{
-		const AFGTrainStationIdentifier* Pull = Pulls[Index].Get();
-		if (!Pull || Pull != Key.Pulls[Index].Get())
+		if (Mine.Num() != Theirs.Num())
 		{
 			return false;
 		}
-	}
-	return true;
+		for (int32 Index = 0; Index < Mine.Num(); ++Index)
+		{
+			const AFGTrainStationIdentifier* Station = Mine[Index].Get();
+			if (!Station || Station != Theirs[Index].Get())
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	return Pulls.Num() + Pushes.Num() > 0 && Same(Pulls, Key.Pulls) && Same(Pushes, Key.Pushes);
 }
 
 AFGTrainStationIdentifier* FSTLoop::GetAnchor() const
 {
-	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
+	for (const TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>* List : {&Pulls, &Pushes})
 	{
-		if (AFGTrainStationIdentifier* Station = Pull.Get())
+		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : *List)
 		{
-			return Station;
+			if (AFGTrainStationIdentifier* Station = Each.Get())
+			{
+				return Station;
+			}
 		}
 	}
 	return nullptr;
+}
+
+TArray<AFGTrainStationIdentifier*> FSTLoop::GetConsumers() const
+{
+	TArray<AFGTrainStationIdentifier*> Consumers;
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Each : IsPush() ? Round : Pulls)
+	{
+		if (AFGTrainStationIdentifier* Station = Each.Get())
+		{
+			Consumers.Add(Station);
+		}
+	}
+	return Consumers;
 }
 
 FString FSTLoop::GetName() const
@@ -60,6 +84,10 @@ FString FSTLoop::GetId() const
 	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Pulls)
 	{
 		Id += FString::Printf(TEXT("P%p"), Pull.Get());
+	}
+	for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
+	{
+		Id += FString::Printf(TEXT("S%p"), Push.Get());
 	}
 	return Id;
 }

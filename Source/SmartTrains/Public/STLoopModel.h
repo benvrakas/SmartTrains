@@ -10,8 +10,9 @@ class AFGTrainStationIdentifier;
 // The loop plan's model (Docs/Architecture.md, "Loops"): what stations supply and demand, the flows of items between
 // them, and the loops that carry the flows. Rates are in car loads per minute.
 
-// One Demand platform of a station: its position, the items it takes (several: an item group) and how much of each its
-// factory uses at most. A loop gives it one car.
+// One platform a loop gives a car: a Demand platform of its consumer (pull), with the items it takes (several: an item
+// group) and how much of each its factory uses at most; or a Push platform of its supplier (push), with the items it
+// ships and how much of each the flows take from it.
 struct FSTLoopSlot
 {
 	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
@@ -24,7 +25,8 @@ struct FSTLoopSlot
 	double Rate = 0.0;
 	bool bFluid = false;
 	// Its platform's priority, and the one it runs at: at least that of every slot the factory it feeds supplies by train
-	// (Docs/Architecture.md, "Priority"). RaisedBy: the station of the slot that raised it.
+	// (Docs/Architecture.md, "Priority"). RaisedBy: the station of the slot that raised it. A push slot has both from the
+	// slots its items go to, the highest.
 	ESTPriority Priority = ESTPriority::Medium;
 	ESTPriority Effective = ESTPriority::Medium;
 	TWeakObjectPtr<AFGTrainStationIdentifier> RaisedBy;
@@ -50,11 +52,13 @@ struct FSTFactoryLinks
 	bool bDemandSure = false;
 };
 
-// What a station supplies of one item, and how much of it the flows take.
+// What a station supplies of one item from its Pull or its Push platforms, and how much of it the flows take.
 struct FSTSupplier
 {
 	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
 	TWeakObjectPtr<UClass> Item;
+	// Push: the station's own push loop carries what the flows take (Docs/Architecture.md, "Push and pull").
+	ESTDistribution Distribution = ESTDistribution::Pull;
 	// Its most rate; below 0 when not known (it counts as having enough).
 	double Rate = -1.0;
 	double Taken = 0.0;
@@ -110,22 +114,26 @@ struct FSTLoopSource
 };
 
 // A loop (Docs/Architecture.md, "Loops"): the cars a train runs on it, where each loads and unloads, what it needs and
-// its trains. A consumer's flows make its loop (pull).
+// its trains. A consumer's flows from Pull platforms make its loop (pull); a supplier's flows from its Push platforms
+// make its push loop.
 struct FSTLoop
 {
-	// The consumer stations whose loop it is (FSTLoopKey::Pulls).
+	// The consumer station of a pull loop, or the supplier station of a push loop (FSTLoopKey).
 	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Pulls;
-	// A car per slot: the Demand platform it unloads at.
+	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Pushes;
+	// A car per slot: the Demand platform it unloads at (pull), or the Push platform it loads at (push).
 	TArray<FSTLoopSlot> Slots;
-	// The suppliers each slot's items are loaded at, nearest with spare rate first.
+	// The flows it carries: the suppliers each slot's items are loaded at, nearest with spare rate first (pull), or its
+	// supplier's flows to the consumers (push).
 	TArray<FSTLoopSource> Sources;
 	// Its busiest slot's rate: one train brings one car per slot per round.
 	double Rate = 0.0;
 	bool bRateKnown = false;
-	// Its consumer's run level, and why it is below 1 (FSTDemand).
+	// Its consumer's run level, and why it is below 1 (FSTDemand); 1 for a push loop.
 	double RunLevel = 1.0;
 	FString RunWhy;
-	// Round trip over its suppliers with the stays [s], and their stations in the order of that round.
+	// Round trip from its anchor over its other stations with the stays [s], and those stations in the order of that
+	// round: its suppliers (pull) or its consumers (push).
 	double RoundTrip = 0.0;
 	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Round;
 	// Some item's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
@@ -133,7 +141,8 @@ struct FSTLoop
 	bool bPushPullOnly = false;
 	// Rate times run level times round trip times supply share: its share of all trains is its share of this.
 	double Need = 0.0;
-	// Share of its rate its suppliers can give (they make less, or serve other loops too).
+	// Share of its rate its suppliers can give (they make less, or serve other loops too; a push loop's supplier makes
+	// less than its consumers take).
 	double Supply = 1.0;
 	// The highest priority its slots run at (FSTLoopSlot::Effective).
 	ESTPriority Priority = ESTPriority::Medium;
@@ -150,6 +159,9 @@ struct FSTLoop
 	FString ModelCause;
 	// Share of its machines that want input now (its consumers' most).
 	double Use = 1.0;
+	// Why no train fits a push loop, from the first train that fits its supplier but can serve a consumer of it with
+	// none of its cars; empty otherwise (FitsLoop).
+	FString FitWhy;
 	// Trains it needs running for that use (at least one); the rest of its trains wait at depot signals.
 	int32 Wanted = 0;
 	// Its trains waiting at a depot signal or on their way there.
@@ -159,9 +171,13 @@ struct FSTLoop
 	FSTLoopKey GetKey() const;
 	// Whether Key names this loop.
 	bool Matches(const FSTLoopKey& Key) const;
-	// The station it is named by: its first consumer; null if gone.
+	// The station it is named by and round trips start from: its first consumer, or its supplier; null if gone. It is
+	// a train's last stop on the loop, where it stands between rounds (Docs/Architecture.md, "Leaving the anchor").
 	AFGTrainStationIdentifier* GetAnchor() const;
-	// Its consumers' names, "A + B".
+	bool IsPush() const { return Pushes.Num() > 0; }
+	// The stations it unloads at: its consumer (pull) or the consumers on its round (push).
+	TArray<AFGTrainStationIdentifier*> GetConsumers() const;
+	// Its consumers' names, "A + B", or "S (push)".
 	FString GetName() const;
 	// Stays the same for the same loop while the stations exist (the split's inputs and rates).
 	FString GetId() const;

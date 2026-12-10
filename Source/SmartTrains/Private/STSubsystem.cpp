@@ -1722,9 +1722,24 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 			Lines.Add(TEXT("  ") + Raise);
 		}
 	}
+	if (const FSTLoop* Push = FindPushLoop(Station))
+	{
+		TArray<FString> Consumers;
+		for (const AFGTrainStationIdentifier* Consumer : Push->GetConsumers())
+		{
+			Consumers.Add(STLayout::Name(Consumer));
+		}
+		Lines.Add(FString::Printf(TEXT("  Push loop (%s priority) to %s: %.2f car loads/min, round trip %.1f min, %d trains on it (target %d)%s"), STNames::Priority(Push->Priority),
+			*FString::Join(Consumers, TEXT(", ")), Push->Rate, Push->RoundTrip / 60.0, Push->Trains.Num(), Push->Target,
+			Push->Problem.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; %s"), *Push->Problem)));
+	}
 	for (const FSTSourceView& Each : FindLoopsTaking(Station, nullptr))
 	{
 		Lines.Add(FString::Printf(TEXT("  Loop of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Item(Each.Item.Get()), Each.Taken, Each.Trains));
+	}
+	for (const FSTSourceView& Each : FindSuppliersOf(Station, nullptr))
+	{
+		Lines.Add(FString::Printf(TEXT("  Supplied from %s: %.2f car loads/min of %s"), *Each.Station, Each.Taken, *STNames::Item(Each.Item.Get())));
 	}
 	FString Layout;
 	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))

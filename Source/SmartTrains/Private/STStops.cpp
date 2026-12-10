@@ -275,7 +275,7 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 			continue;
 		}
 		const double OnPlatform = CountOnPlatform(Platform, Work.Item);
-		const double PerSecond = GetConsumerRate(State, Platform, Work.Item.Get());
+		const double PerSecond = GetConsumerRate(Platform, Work.Item.Get());
 		if (STLoopMath::IsRunningShort(OnPlatform, PerSecond, Back))
 		{
 			Items.Add(Work.Item.Get());
@@ -287,19 +287,21 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 	return Items;
 }
 
-double ASTSubsystem::GetConsumerRate(const FSTTrainState& State, const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
+double ASTSubsystem::GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
 {
-	const FSTLoop* Pattern = FindLoop(State.Job.Loop);
-	if (!Pattern || !Platform || !Item)
+	if (!Platform || !Item)
 	{
 		return -1.0;
 	}
-	for (const FSTLoopSlot& Slot : Pattern->Slots)
+	for (const FSTDemand& Demand : mDemands)
 	{
-		const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
-		if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
+		for (const FSTLoopSlot& Slot : Demand.Slots)
 		{
-			return Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Item) / 60.0;
+			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
+			if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
+			{
+				return Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Item) / 60.0;
+			}
 		}
 	}
 	return -1.0;
@@ -728,7 +730,7 @@ bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork&
 		return Full > 0.0 && Held >= Full;
 	}
 	// The factory's top rate from this platform; not known, the platform may be empty by then.
-	const double PerSecond = GetConsumerRate(State, Platform, Load.Item.Get());
+	const double PerSecond = GetConsumerRate(Platform, Load.Item.Get());
 	const double Capacity = STLayout::GetCapacity(Inventory, Load.Item);
 	const double OnPlatform = Inventory->GetNumItems(Load.Item);
 	const double Need = PerSecond < 0.0 ? Capacity : FMath::Min(Capacity, FMath::Max(0.0, Capacity - OnPlatform) + PerSecond * Seconds);

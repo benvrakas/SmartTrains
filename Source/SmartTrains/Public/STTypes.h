@@ -276,14 +276,18 @@ struct SMARTTRAINS_API FSTLoopKey
 {
 	GENERATED_BODY()
 
+	// A pull loop's consumer stations, or a push loop's supplier station (Docs/Architecture.md, "Push and pull").
 	UPROPERTY(SaveGame)
 	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pulls;
 
-	bool IsEmpty() const { return Pulls.Num() == 0; }
-	// Its first station, or null.
+	UPROPERTY(SaveGame)
+	TArray<TObjectPtr<AFGTrainStationIdentifier>> Pushes;
+
+	bool IsEmpty() const { return Pulls.Num() == 0 && Pushes.Num() == 0; }
+	// Its first consumer station, or null (a push loop).
 	AFGTrainStationIdentifier* GetFirst() const;
 	bool Contains(const AFGTrainStationIdentifier* Station) const;
-	// Its stations' names, "A + B".
+	// Its stations' names, "A + B", or "S (push)".
 	FString GetName() const;
 	bool operator==(const FSTLoopKey& Other) const;
 	bool operator!=(const FSTLoopKey& Other) const { return !(*this == Other); }

@@ -273,7 +273,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	}
 	// The role badge: what the station is to the loops; under it what it loads and unloads.
 	const FSTLoopView* Own = View->GetOwnLoop();
-	const bool bConsumer = Own != nullptr;
+	const bool bConsumer = Own != nullptr || View->Suppliers.Num() > 0;
 	const bool bSupplier = View->Supplies.Num() > 0;
 	bAllSink = View->Platforms.Num() > 0 && !View->Platforms.ContainsByPredicate([](const FSTPlatformChip& Chip) { return Chip.Role != ESTRole::Sink; });
 	const FText Role = bAllSink ? LOCTEXT("RoleSink", "Sink station") : bConsumer && bSupplier ? LOCTEXT("RoleBoth", "Consumer + supplier")
@@ -367,9 +367,9 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		}
 	}
 
-	// Its loops: its own (the consumer card), then a card per loop loading here.
+	// Its loops: its own (the consumer card), then a card per loop loading or unloading here.
 	mLoopsLabel->SetVisibility(View->Loops.Num() > 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	mConsumer->SetVisibility(bConsumer ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	mConsumer->SetVisibility(Own ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	FillLoopCards(View->Loops);
 	if (Own)
 	{
@@ -427,7 +427,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 
 	// A consumer's suppliers, as on its demand platforms.
 	FillLinkCards(mSupplied, View->Suppliers, false, mSuppliedKey);
-	const bool bSupplied = bConsumer && View->Suppliers.Num() > 0;
+	const bool bSupplied = View->Suppliers.Num() > 0;
 	mSuppliedLabel->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mSupplied->SetVisibility(bSupplied ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
@@ -480,7 +480,7 @@ void USTStationPanel::FillLoopCards(const TArray<FSTLoopView>& Loops)
 		if (!Loop.bOwn)
 		{
 			Key += Loop.Name + FString::Join(Loop.Route, TEXT("|")) + Loop.Problem + Loop.PriorityNote
-				+ FString::Printf(TEXT("#%d:%d:%d:%d:%.2f:%.0f;"), Loop.Cars.Num(), Loop.Trains, Loop.Target, Loop.AtDepot, Loop.Taken, Loop.RoundTrip);
+				+ FString::Printf(TEXT("#%d:%d:%d:%d:%d:%.2f:%.0f;"), Loop.Cars.Num(), Loop.bUnloads ? 1 : 0, Loop.Trains, Loop.Target, Loop.AtDepot, Loop.Taken, Loop.RoundTrip);
 		}
 	}
 	mLoops->SetVisibility(Key.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -509,7 +509,7 @@ void USTStationPanel::FillLoopCards(const TArray<FSTLoopView>& Loops)
 		{
 			Items.Add(STNames::Item(Item));
 		}
-		FString Detail = FString::Printf(TEXT("Loads %s here: %.2f car loads/min"), *FString::Join(Items, TEXT(", ")), Loop.Taken);
+		FString Detail = FString::Printf(TEXT("%s %s here: %.2f car loads/min"), Loop.bUnloads ? TEXT("Unloads") : TEXT("Loads"), *FString::Join(Items, TEXT(", ")), Loop.Taken);
 		if (Loop.RoundTrip > 0.f)
 		{
 			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Loop.RoundTrip));

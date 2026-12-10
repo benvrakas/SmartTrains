@@ -209,7 +209,7 @@ bool ASTSubsystem::MakeLoopJob(const FSTTrainState& State, const FSTLoop& Loop, 
 		return false;
 	}
 	// The pickups in the order of the shortest round from the consumer and back.
-	const TArray<AFGTrainStationIdentifier*> Ordered = OrderPickups(Delivery.Station.Get(), PickupOrder, IsPushPull(Train));
+	const TArray<AFGTrainStationIdentifier*> Ordered = OrderStops(Delivery.Station.Get(), PickupOrder, IsPushPull(Train));
 	// Every car that doesn't work at a stop skips it.
 	const TArray<AFGFreightWagon*> All = STLayout::GetCars(Train);
 	auto Skips = [&All](FSTJobLeg& Leg)

@@ -99,9 +99,9 @@ void ASTSubsystem::UpdateUse()
 	{
 		Loop.Use = 0.0;
 		bool bAny = false;
-		for (const TWeakObjectPtr<AFGTrainStationIdentifier>& Pull : Loop.Pulls)
+		for (const AFGTrainStationIdentifier* Consumer : Loop.GetConsumers())
 		{
-			if (const FSTDemand* Demand = FindDemand(Pull.Get()))
+			if (const FSTDemand* Demand = FindDemand(Consumer))
 			{
 				Loop.Use = FMath::Max(Loop.Use, Demand->Use);
 				bAny = true;

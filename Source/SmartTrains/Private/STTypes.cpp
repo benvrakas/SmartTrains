@@ -194,7 +194,8 @@ AFGTrainStationIdentifier* FSTLoopKey::GetFirst() const
 
 bool FSTLoopKey::Contains(const AFGTrainStationIdentifier* Station) const
 {
-	return Station && Pulls.ContainsByPredicate([Station](const TObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; });
+	auto Is = [Station](const TObjectPtr<AFGTrainStationIdentifier>& Each) { return Each.Get() == Station; };
+	return Station && (Pulls.ContainsByPredicate(Is) || Pushes.ContainsByPredicate(Is));
 }
 
 FString FSTLoopKey::GetName() const
@@ -204,21 +205,29 @@ FString FSTLoopKey::GetName() const
 	{
 		Names.Add(STLayout::Name(Pull.Get()));
 	}
+	for (const TObjectPtr<AFGTrainStationIdentifier>& Push : Pushes)
+	{
+		Names.Add(STLayout::Name(Push.Get()) + TEXT(" (push)"));
+	}
 	return FString::Join(Names, TEXT(" + "));
 }
 
 bool FSTLoopKey::operator==(const FSTLoopKey& Other) const
 {
-	if (Pulls.Num() != Other.Pulls.Num())
+	auto Same = [](const TArray<TObjectPtr<AFGTrainStationIdentifier>>& A, const TArray<TObjectPtr<AFGTrainStationIdentifier>>& B)
 	{
-		return false;
-	}
-	for (int32 Index = 0; Index < Pulls.Num(); ++Index)
-	{
-		if (Pulls[Index].Get() != Other.Pulls[Index].Get())
+		if (A.Num() != B.Num())
 		{
 			return false;
 		}
-	}
-	return true;
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index].Get() != B[Index].Get())
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	return Same(Pulls, Other.Pulls) && Same(Pushes, Other.Pushes);
 }

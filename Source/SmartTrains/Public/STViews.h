@@ -191,12 +191,13 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	float RatePerMinute = -1.f;
 
-	// Loops taking from it (Supply) or trains on its station's loop (Demand).
+	// Loops taking from it (Supply) or trains on the loops bringing its items (Demand).
 	UPROPERTY()
 	int32 Loops = 0;
 
-	// Supply: each loop taking one of its items from its station (Station is the consumer, Taken that loop's take from
-	// this station, Rate the consumer's most use of the item). Demand: each supplier of its items to its station's loop.
+	// Supply: each loop taking one of its items from its station with its push or pull (Station is the loop's name,
+	// Taken that loop's take from this station, Rate what the loop carries of the item). Demand: each supplier of its
+	// items (ASTSubsystem::FindSuppliersOf).
 	UPROPERTY()
 	TArray<FSTSourceView> Links;
 
@@ -308,21 +309,24 @@ struct SMARTTRAINS_API FSTTrainView
 	int32 AppliedEdit = 0;
 };
 
-// What the server sends the station menu about one station and the network.
-// A loop a station takes part in, for the station menu (Docs/Architecture.md, "Station menu"): its own (it unloads
-// there) or one loading there.
+// A loop a station takes part in, for the station menu (Docs/Architecture.md, "Station menu"): its own (it is the
+// loop's consumer) or one loading or unloading there.
 USTRUCT()
 struct SMARTTRAINS_API FSTLoopView
 {
 	GENERATED_BODY()
 
-	// Its consumers' names, "A + B".
+	// Its consumer's name, or "S (push)".
 	UPROPERTY()
 	FString Name;
 
-	// The station unloads on it; else it loads Items there, Taken in all. [car loads/min]
+	// The station is its consumer; else the station loads Items on it, or unloads them (bUnloads: a push loop's
+	// consumer), Taken in all. [car loads/min]
 	UPROPERTY()
 	bool bOwn = false;
+
+	UPROPERTY()
+	bool bUnloads = false;
 
 	UPROPERTY()
 	TArray<TSubclassOf<UFGItemDescriptor>> Items;
@@ -330,7 +334,8 @@ struct SMARTTRAINS_API FSTLoopView
 	UPROPERTY()
 	float Taken = 0.f;
 
-	// Its stops in the order its trains run them: the pickups, then its consumers.
+	// Its stations in the order its trains run them, where it loads first: its pickups then its consumer (pull), or its
+	// supplier then its consumers (push).
 	UPROPERTY()
 	TArray<FString> Route;
 
@@ -381,6 +386,7 @@ struct SMARTTRAINS_API FSTLoopView
 	bool bIdle = false;
 };
 
+// What the server sends the station menu about one station and the network.
 USTRUCT()
 struct SMARTTRAINS_API FSTStationView
 {
@@ -419,11 +425,12 @@ struct SMARTTRAINS_API FSTStationView
 	UPROPERTY()
 	bool bPriorityMixed = false;
 
-	// Every loop it takes part in: its own first (a consumer), then those loading here, most taken first.
+	// Every loop it takes part in: its own first (a consumer), then those loading or unloading here, its own push loop
+	// first, then most taken first.
 	UPROPERTY()
 	TArray<FSTLoopView> Loops;
 
-	// Its own loop's suppliers, one per supplier and item.
+	// The suppliers bringing its Demand platforms their items, one per supplier and item (ASTSubsystem::FindSuppliersOf).
 	UPROPERTY()
 	TArray<FSTSourceView> Suppliers;
 

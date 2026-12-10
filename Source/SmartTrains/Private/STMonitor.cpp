@@ -163,6 +163,60 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	double AllGiven = 0.0;
 	double TrainsNeeded = 0.0;
 	int32 RatesUnknown = 0;
+	// Each consumer: what its machines use at its run level against what its suppliers (pull and push) can give, per item
+	// and in all (-1: it uses nothing known).
+	TMap<const AFGTrainStationIdentifier*, double> GetsOf;
+	for (int32 DemandIndex = 0; DemandIndex < mDemands.Num(); ++DemandIndex)
+	{
+		const FSTDemand& Demand = mDemands[DemandIndex];
+		const FString Title = STLayout::Name(Demand.Station.Get());
+		TMap<UClass*, TPair<double, double>> UseOf;
+		for (const FSTLoopSlot& Slot : Demand.Slots)
+		{
+			for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
+			{
+				UseOf.FindOrAdd(Slot.Items[Item].Get()).Key += Slot.ItemRates.IsValidIndex(Item) ? Slot.ItemRates[Item] * Demand.RunLevel : 0.0;
+			}
+		}
+		for (const FSTFlow& Flow : mFlows)
+		{
+			if (Flow.Demand == DemandIndex)
+			{
+				UseOf.FindOrAdd(Flow.Item.Get()).Value += Flow.Taken * GiveShare(Flow.Supplier);
+			}
+		}
+		double Wants = 0.0;
+		double Gets = 0.0;
+		const FStationRates* Rates = mStationRates.Find(Demand.Station);
+		for (const TPair<UClass*, TPair<double, double>>& Each : UseOf)
+		{
+			Wants += Each.Value.Key;
+			Gets += FMath::Min(Each.Value.Value, Each.Value.Key);
+			FItemTotals& ItemTotal = Totals.FindOrAdd(Each.Key);
+			ItemTotal.Used += Each.Value.Key;
+			ItemTotal.Given += FMath::Min(Each.Value.Value, Each.Value.Key);
+			++ItemTotal.Consumers;
+			const bool bShort = Each.Value.Value < Each.Value.Key * ItemShortShare;
+			ItemTotal.Short += bShort ? 1 : 0;
+			ItemTotal.ConsumerLines.Add(Demand.RunLevel <= 0.0 ? FString::Printf(TEXT("%s: idle (its output isn't needed now)"), *Title)
+				: FString::Printf(TEXT("%s: uses %s, can get %.0f %%"), *Title, *PerMinuteText(Each.Key, FromCarLoads(Each.Key, Each.Value.Key)),
+					Each.Value.Key > 0.0 ? 100.0 * FMath::Min(Each.Value.Value / Each.Value.Key, 1.0) : 100.0));
+			if (bShort && Rates)
+			{
+				for (const TPair<TWeakObjectPtr<UClass>, double>& Out : Rates->Out)
+				{
+					if (Out.Key.Get() && Out.Key.Get() != Each.Key)
+					{
+						ItemTotal.Holds.AddUnique(STNames::Item(Out.Key.Get()));
+					}
+				}
+			}
+		}
+		AllUsed += Wants;
+		AllGiven += Gets;
+		RatesUnknown += Demand.bRateKnown ? 0 : 1;
+		GetsOf.Add(Demand.Station.Get(), Wants > 0.0 ? Gets / Wants : -1.0);
+	}
 	for (const FSTLoop& Loop : mLoops)
 	{
 		FSTMonitorRow& Row = View.Consumers.AddDefaulted_GetRef();
@@ -182,51 +236,11 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		const bool bCounted = bServed || Loop.Target > 0;
 		Row.Columns.Add(bCounted && TotalNeed > 0.0 && Loop.Need > 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * Loop.Need / TotalNeed) : FString(TEXT("-")));
 		Row.Columns.Add(FString::Printf(TEXT("%d"), Loop.Trains.Num()));
-		// What its machines use at its run level against what its suppliers can give, per item and in all.
-		TMap<UClass*, TPair<double, double>> UseOf;
-		for (const FSTLoopSlot& Slot : Loop.Slots)
-		{
-			for (int32 Item = 0; Item < Slot.Items.Num(); ++Item)
-			{
-				UseOf.FindOrAdd(Slot.Items[Item].Get()).Key += Slot.ItemRates.IsValidIndex(Item) ? Slot.ItemRates[Item] * Loop.RunLevel : 0.0;
-			}
-		}
-		for (const FSTLoopSource& Source : Loop.Sources)
-		{
-			UseOf.FindOrAdd(Source.Item.Get()).Value += Source.Taken * GiveShare(Source.Supplier);
-		}
-		double Wants = 0.0;
-		double Gets = 0.0;
-		const FStationRates* Rates = mStationRates.Find(Loop.GetAnchor());
-		for (const TPair<UClass*, TPair<double, double>>& Each : UseOf)
-		{
-			Wants += Each.Value.Key;
-			Gets += FMath::Min(Each.Value.Value, Each.Value.Key);
-			FItemTotals& ItemTotal = Totals.FindOrAdd(Each.Key);
-			ItemTotal.Used += Each.Value.Key;
-			ItemTotal.Given += FMath::Min(Each.Value.Value, Each.Value.Key);
-			++ItemTotal.Consumers;
-			const bool bShort = Each.Value.Value < Each.Value.Key * ItemShortShare;
-			ItemTotal.Short += bShort ? 1 : 0;
-			ItemTotal.ConsumerLines.Add(Loop.RunLevel <= 0.0 ? FString::Printf(TEXT("%s: idle (its output isn't needed now)"), *Row.Title)
-				: FString::Printf(TEXT("%s: uses %s, can get %.0f %%"), *Row.Title, *PerMinuteText(Each.Key, FromCarLoads(Each.Key, Each.Value.Key)),
-					Each.Value.Key > 0.0 ? 100.0 * FMath::Min(Each.Value.Value / Each.Value.Key, 1.0) : 100.0));
-			if (bShort && Rates)
-			{
-				for (const TPair<TWeakObjectPtr<UClass>, double>& Out : Rates->Out)
-				{
-					if (Out.Key.Get() && Out.Key.Get() != Each.Key)
-					{
-						ItemTotal.Holds.AddUnique(STNames::Item(Out.Key.Get()));
-					}
-				}
-			}
-		}
-		AllUsed += Wants;
-		AllGiven += Gets;
 		TrainsNeeded += Loop.Need > 0.0 ? FMath::Max(Loop.Need, 1.0) : 0.0;
-		RatesUnknown += Loop.bRateKnown ? 0 : 1;
-		const double GetsShare = Wants > 0.0 ? Gets / Wants : -1.0;
+		// What its consumer can get of what it uses (pull), or what share of what its consumers take its supplier ships
+		// (push).
+		const double* ConsumerGets = Loop.IsPush() ? nullptr : GetsOf.Find(Loop.GetAnchor());
+		const double GetsShare = Loop.IsPush() ? Loop.Supply : ConsumerGets ? *ConsumerGets : -1.0;
 		Row.Columns.Add(GetsShare >= 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * GetsShare) : FString(TEXT("-")));
 		Row.Values = {static_cast<float>(Loop.Rate), static_cast<float>(Loop.RoundTrip / 60.0),
 			bCounted && TotalNeed > 0.0 && Loop.Need > 0.0 ? static_cast<float>(100.0 * Loop.Need / TotalNeed) : NoValue,
@@ -251,14 +265,19 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		TArray<FString> Sources;
 		for (const FSTLoopSource& Source : Loop.Sources)
 		{
-			if (mSuppliers.IsValidIndex(Source.Supplier))
+			if (Loop.IsPush() && mFlows.IsValidIndex(Source.Flow))
+			{
+				Sources.Add(FString::Printf(TEXT("%s to %s (%.2f car loads/min)"), *STNames::Item(Source.Item.Get()), *STLayout::Name(mDemands[mFlows[Source.Flow].Demand].Station.Get()),
+					Source.Taken));
+			}
+			else if (!Loop.IsPush() && mSuppliers.IsValidIndex(Source.Supplier))
 			{
 				Sources.Add(FString::Printf(TEXT("%s from %s (%.2f car loads/min)"), *STNames::Item(Source.Item.Get()), *STLayout::Name(mSuppliers[Source.Supplier].Station.Get()), Source.Taken));
 			}
 		}
 		if (Sources.Num() > 0)
 		{
-			Row.Details.Add(FString::Printf(TEXT("Suppliers: %s"), *FString::Join(Sources, TEXT(", "))));
+			Row.Details.Add(FString::Printf(TEXT("%s: %s"), Loop.IsPush() ? TEXT("Consumers") : TEXT("Suppliers"), *FString::Join(Sources, TEXT(", "))));
 		}
 		if (!Loop.RunWhy.IsEmpty() && !bIdle)
 		{
@@ -275,7 +294,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	{
 		UClass* Item = Supplier.Item.Get();
 		FSTMonitorRow& Row = View.Suppliers.AddDefaulted_GetRef();
-		Row.Title = STLayout::Name(Supplier.Station.Get());
+		Row.Title = STLayout::Name(Supplier.Station.Get()) + (Supplier.Distribution == ESTDistribution::Push ? TEXT(" (push)") : TEXT(""));
 		Row.Item = Item;
 		const bool bKnown = Supplier.Rate >= 0.0;
 		const bool bOver = bKnown && Supplier.Taken > Supplier.Rate * 1.01;
