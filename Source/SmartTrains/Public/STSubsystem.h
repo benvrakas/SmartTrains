@@ -164,6 +164,11 @@ public:
 	// A station's priority as a consumer (Medium unless set).
 	ESTPriority GetStationPriority(const AFGTrainStationIdentifier* Station) const;
 	void SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, const FString& Cause);
+	// Sets a platform's push or pull (kept whatever its role; it counts on Supply platforms). False if it had it already
+	// or has no settings.
+	bool SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause);
+	// Sets every Supply platform's push or pull; returns how many changed.
+	int32 SetAllDistribution(ESTDistribution Distribution, const FString& Cause);
 	// Keeps the machines Platform's trace reached (for its recipe rate); only Autodetect, station set-up and the
 	// migration trace platforms.
 	void SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform, const TArray<TWeakObjectPtr<const AActor>>& Machines);

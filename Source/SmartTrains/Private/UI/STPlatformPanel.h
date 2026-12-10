@@ -48,6 +48,8 @@ private:
 	void SendEdit(const TCHAR* What);
 
 	void SetRole(ESTRole NewRole);
+	// Supply platforms: push or pull, sent to the server on its own.
+	void SetDistribution(ESTDistribution NewDistribution);
 	void AddItem(TSubclassOf<UFGItemDescriptor> Item);
 	void RemoveItem(int32 Index);
 
@@ -64,6 +66,7 @@ private:
 	// Settings as the player last set them (or as the server last reported them).
 	ESTRole mRole = ESTRole::Off;
 	TArray<FSTItemRule> mItems;
+	ESTDistribution mDistribution = ESTDistribution::Pull;
 	bool bHasSettings = false;
 	bool bFluid = false;
 	// Edit number of this panel's last change; older readouts don't overwrite the panel's copy.
@@ -72,6 +75,19 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> mMain;
+
+	// Push or pull, shown for Supply platforms: its label, Pull and Push segments, and what the choice does.
+	UPROPERTY()
+	TObjectPtr<UWidget> mDistributionLabel;
+
+	UPROPERTY()
+	TObjectPtr<UWidget> mDistributionRow;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class USTSegment>> mDistributionSegments;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> mDistributionHint;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mTitle;

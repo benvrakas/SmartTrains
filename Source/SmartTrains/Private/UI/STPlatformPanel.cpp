@@ -41,6 +41,13 @@ namespace
 		}
 	}
 
+	FText DistributionHint(ESTDistribution Distribution)
+	{
+		return Distribution == ESTDistribution::Push
+			? LOCTEXT("HintPush", "Push: this station's own trains load here and take the items round the consumers that need them. Not active yet: consumers' loops still fetch from here until supplier loops are built.")
+			: LOCTEXT("HintPull", "Pull: consumers' loops come here and load what their factories need.");
+	}
+
 	// Adds Child to Box, filling the rest of the line if bFill.
 	void AddToLine(UHorizontalBox* Box, UWidget* Child, bool bFill = false, const FMargin& Padding = FMargin(0.f, 0.f, 4.f, 0.f))
 	{
@@ -112,6 +119,23 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	mItemBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	mMain->AddChildToVerticalBox(mItemBox);
 	mAddItem = MakeButton(mMain, LOCTEXT("AddItem", "Add item..."), [this]() { OpenPicker(); }, FMargin(0.f, 4.f));
+
+	mDistributionLabel = MakeLabel(mMain, LOCTEXT("DistributionLabel", "Push or pull"));
+	UHorizontalBox* Distributions = MakeHBox(mMain);
+	mDistributionSegments.Reset();
+	for (const ESTDistribution Each : {ESTDistribution::Pull, ESTDistribution::Push})
+	{
+		USTSegment* Segment = WidgetTree->ConstructWidget<USTSegment>(USTSegment::StaticClass());
+		Segment->SetText(FText::FromString(STNames::Distribution(Each)));
+		Segment->SetFont(GetFont(11, true));
+		Segment->OnClick = [this, Each]() { SetDistribution(Each); };
+		Distributions->AddChildToHorizontalBox(Segment);
+		SetFill(Segment);
+		SetSlotPadding(Segment, FMargin(mDistributionSegments.Num() > 0 ? 3.f : 0.f, 0.f, 0.f, 0.f));
+		mDistributionSegments.Add(Segment);
+	}
+	mDistributionRow = Distributions;
+	mDistributionHint = MakeTinted(mMain, DistributionHint(ESTDistribution::Pull), 10, STStyle::Muted, false, true, FMargin(0.f, 4.f, 0.f, 0.f));
 
 	UHorizontalBox* Tools = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	mMain->AddChildToVerticalBox(Tools)->SetPadding(FMargin(0.f, 8.f, 0.f, 2.f));
@@ -193,6 +217,7 @@ bool USTPlatformPanel::OnShown()
 	mLastEdit = 0;
 	mRole = ESTRole::Off;
 	mItems.Reset();
+	mDistribution = ESTDistribution::Pull;
 	mItemLines.Reset();
 	mRowItems.Reset();
 	mRows.Reset();
@@ -246,6 +271,7 @@ void USTPlatformPanel::Refresh(USTRemoteCallObject* RCO)
 	{
 		mRole = View->Role;
 		mItems = View->Items;
+		mDistribution = View->Distribution;
 		mItemLines = View->ItemLines;
 		bHasSettings = true;
 	}
@@ -319,6 +345,21 @@ void USTPlatformPanel::SetRole(ESTRole NewRole)
 	SendEdit(TEXT("role"));
 }
 
+void USTPlatformPanel::SetDistribution(ESTDistribution NewDistribution)
+{
+	USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this);
+	AFGBuildableTrainPlatformCargo* Platform = GetPlatform();
+	if (!bHasSettings || NewDistribution == mDistribution || !RCO || !Platform)
+	{
+		return;
+	}
+	mDistribution = NewDistribution;
+	mLastEdit = RCO->NextEdit();
+	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: %s on %s (edit %d)"), STNames::Distribution(mDistribution), *Platform->GetName(), mLastEdit);
+	RCO->Server_SetPlatformDistribution(Platform, mDistribution, mLastEdit);
+	RefreshEditor();
+}
+
 void USTPlatformPanel::AddItem(TSubclassOf<UFGItemDescriptor> Item)
 {
 	ClosePicker();
@@ -348,6 +389,17 @@ void USTPlatformPanel::RefreshEditor()
 		mRoleSegments[Index]->SetIsEnabled(bHasSettings);
 	}
 	mRoleHint->SetText(RoleHint(mRole));
+	const bool bSupply = mRole == ESTRole::Supply;
+	const ESlateVisibility DistributionShown = bSupply ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+	mDistributionLabel->SetVisibility(DistributionShown);
+	mDistributionRow->SetVisibility(DistributionShown);
+	mDistributionHint->SetVisibility(DistributionShown);
+	mDistributionHint->SetText(DistributionHint(mDistribution));
+	for (int32 Index = 0; Index < mDistributionSegments.Num(); ++Index)
+	{
+		mDistributionSegments[Index]->SetSelected(static_cast<int32>(mDistribution) == Index);
+		mDistributionSegments[Index]->SetIsEnabled(bHasSettings);
+	}
 	const bool bHasItems = mRole == ESTRole::Supply || mRole == ESTRole::Demand;
 	mItemsLabel->SetVisibility(bHasItems ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	mItemBox->SetVisibility(bHasItems ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);

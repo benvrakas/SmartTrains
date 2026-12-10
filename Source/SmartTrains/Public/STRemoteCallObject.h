@@ -25,6 +25,9 @@ public:
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_SetStationPriority(AFGTrainStationIdentifier* Station, ESTPriority Priority, int32 Edit);
 
+	UFUNCTION(Server, Reliable, WithValidation)
+	void Server_SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, int32 Edit);
+
 	// Gives every platform of the same cargo type in Platform's station Platform's settings.
 	UFUNCTION(Server, Reliable, WithValidation)
 	void Server_CopyPlatformToStation(AFGBuildableTrainPlatformCargo* Platform, int32 Edit);

@@ -22,6 +22,11 @@ const TCHAR* STNames::Priority(ESTPriority Priority)
 	}
 }
 
+const TCHAR* STNames::Distribution(ESTDistribution Distribution)
+{
+	return Distribution == ESTDistribution::Push ? TEXT("Push") : TEXT("Pull");
+}
+
 bool STNames::Unloads(ESTRole Role)
 {
 	return Role == ESTRole::Demand || Role == ESTRole::Sink;

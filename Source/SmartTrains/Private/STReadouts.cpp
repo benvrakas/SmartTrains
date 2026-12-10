@@ -28,6 +28,7 @@ int32 ASTSubsystem::CopyPlatformToStation(AFGBuildableTrainPlatformCargo* Platfo
 		if (Other && Other != Platform && STLayout::GetPlatformCargoType(Other) == Type && STLayout::CanMoveCargo(Other))
 		{
 			SetPlatformConfig(Other, Copy.Role, Copy.Items, Cause);
+			SetPlatformDistribution(Other, Copy.Distribution, Cause);
 			++Copied;
 		}
 	}
@@ -55,6 +56,7 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	}
 	View.Role = Config->Role;
 	View.Items = Config->Items;
+	View.Distribution = Config->Distribution;
 	View.EditedBy = Config->EditedBy;
 	const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
 	const AFGTrainStationIdentifier* Identifier = STLayout::GetIdentifier(Station);
@@ -258,6 +260,7 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 		if (const FSTPlatformConfig* Config = FindPlatformConfig(Cargo))
 		{
 			Chip.Role = Config->Role;
+			Chip.Distribution = Config->Distribution;
 			for (const FSTItemRule& Rule : Config->Items)
 			{
 				if (Rule.Item)

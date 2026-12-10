@@ -318,7 +318,8 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 			UVerticalBox* Outer = MakeCard(nullptr, RoleColor, FMargin(0.f, 3.f, 0.f, 0.f), FMargin(0.f), &Edge);
 			Width->AddChild(Edge);
 			UVerticalBox* Tile = MakeCard(Outer, Chip.Role == ESTRole::Off ? STStyle::Inset : STStyle::Card, FMargin(7.f, 5.f), FMargin(0.f));
-			MakeTinted(Tile, FText::FromString(FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))), 9, STStyle::Muted, true, false);
+			MakeTinted(Tile, FText::FromString(Chip.Role == ESTRole::Supply ? FString::Printf(TEXT("P%d · %s · %s"), Chip.Index + 1, STNames::Role(Chip.Role), STNames::Distribution(Chip.Distribution))
+				: FString::Printf(TEXT("P%d · %s"), Chip.Index + 1, STNames::Role(Chip.Role))), 9, STStyle::Muted, true, false);
 			if (Chip.Items.Num() == 0)
 			{
 				MakeTinted(Tile, Chip.Role == ESTRole::Sink ? LOCTEXT("SinkAny", "Any cargo") : LOCTEXT("NotUsed", "Not used"), 10, STStyle::Muted, false, true,

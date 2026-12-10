@@ -413,6 +413,38 @@ void ASTSubsystem::SetStationPriority(AFGTrainStationIdentifier* Station, ESTPri
 	bCheckSoon = true;
 }
 
+bool ASTSubsystem::SetPlatformDistribution(AFGBuildableTrainPlatformCargo* Platform, ESTDistribution Distribution, const FString& Cause)
+{
+	FSTPlatformConfig* Config = FindPlatformConfig(Platform);
+	if (!Config || Config->Distribution == Distribution)
+	{
+		return false;
+	}
+	int32 Index = INDEX_NONE;
+	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform, &Index);
+	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORM %s #%d (%s): %s -> %s by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
+		STNames::Distribution(Config->Distribution), STNames::Distribution(Distribution), *Cause);
+	Config->Distribution = Distribution;
+	Config->EditedBy = Cause;
+	return true;
+}
+
+int32 ASTSubsystem::SetAllDistribution(ESTDistribution Distribution, const FString& Cause)
+{
+	int32 Changed = 0;
+	for (FSTPlatformConfig& Config : mPlatforms)
+	{
+		if (IsValid(Config.Platform) && Config.Role == ESTRole::Supply && Config.Distribution != Distribution)
+		{
+			Config.Distribution = Distribution;
+			Config.EditedBy = Cause;
+			++Changed;
+		}
+	}
+	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORMS: %d Supply platforms set to %s by %s"), Changed, STNames::Distribution(Distribution), *Cause);
+	return Changed;
+}
+
 bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest)
 {
 	if (!Train)
@@ -1617,7 +1649,9 @@ TArray<FString> ASTSubsystem::DescribePlatform(const AFGBuildableTrainPlatformCa
 {
 	TArray<FString> Lines;
 	const FSTPlatformView View = MakePlatformView(Platform, 0);
-	Lines.Add(FString::Printf(TEXT("%s: %s, %s mode"), *View.Title, STNames::Role(View.Role), Platform && Platform->GetIsInLoadMode() ? TEXT("load") : TEXT("unload")));
+	Lines.Add(FString::Printf(TEXT("%s: %s%s, %s mode"), *View.Title, STNames::Role(View.Role),
+		View.Role == ESTRole::Supply ? *FString::Printf(TEXT(" (%s)"), STNames::Distribution(View.Distribution)) : TEXT(""),
+		Platform && Platform->GetIsInLoadMode() ? TEXT("load") : TEXT("unload")));
 	if (View.Role == ESTRole::Off)
 	{
 		Lines.Add(TEXT("  Vanilla. Set a role with /st platform supply|demand <item>, or /st platform sink."));

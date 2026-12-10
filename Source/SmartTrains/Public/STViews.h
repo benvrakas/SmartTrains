@@ -72,6 +72,9 @@ struct SMARTTRAINS_API FSTPlatformChip
 
 	UPROPERTY()
 	bool bFluid = false;
+
+	UPROPERTY()
+	ESTDistribution Distribution = ESTDistribution::Pull;
 };
 
 // Where a consumer's item comes from, or what a supplier station offers of one item.
@@ -152,6 +155,10 @@ struct SMARTTRAINS_API FSTPlatformView
 	UPROPERTY()
 	TArray<FSTItemRule> Items;
 
+	// Supply platforms: push or pull.
+	UPROPERTY()
+	ESTDistribution Distribution = ESTDistribution::Pull;
+
 	// One readout per entry of Items: stock, rate, batch or target.
 	UPROPERTY()
 	TArray<FString> ItemLines;
@@ -203,6 +210,9 @@ struct SMARTTRAINS_API FSTPlatformSettings
 
 	UPROPERTY()
 	TArray<FSTItemRule> Items;
+
+	UPROPERTY()
+	ESTDistribution Distribution = ESTDistribution::Pull;
 };
 
 USTRUCT()

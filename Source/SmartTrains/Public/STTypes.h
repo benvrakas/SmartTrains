@@ -40,6 +40,17 @@ enum class ESTPriority : uint8
 	High,
 };
 
+// How a Supply platform's items reach consumers (Docs/Architecture.md, "Push and pull"). The setting is saved and shown;
+// loops still pull from every platform until supplier loops are built.
+UENUM()
+enum class ESTDistribution : uint8
+{
+	// The default: consumers' loops come and load what they need.
+	Pull,
+	// Its station's own trains load here and take the items round the consumers that need them.
+	Push,
+};
+
 // What a managed train is doing.
 UENUM()
 enum class ESTTrainPhase : uint8
@@ -68,6 +79,7 @@ namespace STNames
 {
 	SMARTTRAINS_API const TCHAR* Role(ESTRole Role);
 	SMARTTRAINS_API const TCHAR* Priority(ESTPriority Priority);
+	SMARTTRAINS_API const TCHAR* Distribution(ESTDistribution Distribution);
 	// True for roles whose platforms managed trains unload at (Demand, Sink).
 	SMARTTRAINS_API bool Unloads(ESTRole Role);
 	SMARTTRAINS_API const TCHAR* Phase(ESTTrainPhase Phase);
@@ -112,6 +124,10 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	// Several items on a Demand platform make its car's slot an item group: the car carries any one of them.
 	UPROPERTY(SaveGame)
 	TArray<FSTItemRule> Items;
+
+	// Supply platforms: push or pull (ESTDistribution).
+	UPROPERTY(SaveGame)
+	ESTDistribution Distribution = ESTDistribution::Pull;
 
 	// Load/unload setting the platform had before it got a role, put back when the role is removed.
 	UPROPERTY(SaveGame)
