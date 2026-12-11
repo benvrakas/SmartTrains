@@ -69,8 +69,8 @@ public:
 	void SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform, const TArray<TWeakObjectPtr<const AActor>>& Machines);
 
 	// Starts or ends management of Train. Starting saves its timetable; ending puts it back and lets it drive on.
-	// bJoinNearest: it starts on the nearest service it fits (JoinNearestService). Returns false with
-	// OutWhy set if it can't be managed (kept vanilla, no locomotive).
+	// bJoinNearest: it starts on the nearest service it fits within the join radius (JoinNearestService). Returns
+	// false with OutWhy set if it can't be managed (kept vanilla, no locomotive).
 	bool SetTrainManaged(AFGTrain* Train, bool bManaged, const FString& Cause, FString& OutWhy, bool bJoinNearest = false);
 	// Deletes everything in Train's freight cars. Returns the items removed (fluids in m3).
 	int32 EmptyTrainCars(AFGTrain* Train, const FString& Cause);
@@ -346,8 +346,9 @@ private:
 	void FormServices();
 	// Splits the trains over the services by need and gives each train its service, moving as few as it can.
 	void AssignTrains();
-	// Puts a train just managed by a player on the nearest service it fits that has a need, by rail from where it stands;
-	// it stays there for a round trip (settling) and moves no other train (Docs/Architecture.md, "Joining a service").
+	// Puts a train just managed by a player on the nearest service it fits that has a need and whose station is
+	// within the JoinRadiusMeters setting, by rail from where it stands; it stays there for a round trip (settling)
+	// and moves no other train (Docs/Architecture.md, "Joining a service").
 	void JoinNearestService(FSTTrainState& State);
 
 	//~ Jobs (STJobs.cpp).

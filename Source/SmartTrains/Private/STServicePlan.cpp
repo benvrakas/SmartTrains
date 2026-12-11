@@ -1648,9 +1648,26 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 	{
 		return;
 	}
-	// Services it fits with a need, by straight line to their anchor; the nearest few by rail decide.
+	// Services it fits with a need whose anchor is within the join radius, by straight line; the nearest few by rail
+	// decide.
 	constexpr int32 ByRail = 5;
-	const FVector At = Front->GetActorLocation();
+	const double Radius = FMath::Max(0.f, mSettings.JoinRadiusMeters) * 100.0;
+	const TArray<AFGRailroadVehicle*> Vehicles = STLayout::GetVehicles(Train);
+	// Shortest straight line from a vehicle of Train to Station or one of its platforms (actor centres).
+	auto DistanceTo = [&Vehicles](const AFGBuildableRailroadStation* Station)
+	{
+		TArray<const AActor*> Parts = {Station};
+		Parts.Append(STLayout::GetPlatforms(Station));
+		double Best = TNumericLimits<double>::Max();
+		for (const AFGRailroadVehicle* Vehicle : Vehicles)
+		{
+			for (const AActor* Part : Parts)
+			{
+				Best = FMath::Min(Best, FVector::Dist(Vehicle->GetActorLocation(), Part->GetActorLocation()));
+			}
+		}
+		return Best;
+	};
 	TArray<TPair<double, int32>> Near;
 	for (int32 Index = 0; Index < mServices.Num(); ++Index)
 	{
@@ -1659,9 +1676,10 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 		const AFGBuildableRailroadStation* Building = Anchor ? Anchor->GetStation() : nullptr;
 		TArray<AFGFreightWagon*> Cars;
 		FString Why;
-		if (Building && Service.Need > 0.0 && FitsService(Train, Service, Cars, Why))
+		const double Distance = Building ? DistanceTo(Building) : TNumericLimits<double>::Max();
+		if (Distance <= Radius && Service.Need > 0.0 && FitsService(Train, Service, Cars, Why))
 		{
-			Near.Add({FVector::Dist(At, Building->GetActorLocation()), Index});
+			Near.Add({Distance, Index});
 		}
 	}
 	Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
@@ -1687,7 +1705,8 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 	}
 	if (Best == INDEX_NONE)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no service it fits with a need is reachable from where it stands; the next split gives it one"), *STLayout::Name(Train));
+		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no station within %.0f m has a service it fits with a need and can be reached from where it stands; the next split gives it one"),
+			*STLayout::Name(Train), Radius / 100.0);
 		return;
 	}
 	State.Loop = mServices[Best].GetKey();

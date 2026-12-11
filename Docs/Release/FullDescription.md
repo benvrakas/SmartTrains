@@ -134,6 +134,9 @@ supplier's platforms line up with the cars that load there.
 - **Hold / Resume** in a managed train's locomotive menu: a held train stops and gets no service until Resume.
 - **Manage new trains** (Mods menu, off by default): new trains with freight cars and no timetable are managed 30 s
   after you last added a car.
+- **Place a train to pick its station:** a train you manage within 50 m of a station whose pattern its cars fit starts
+  on that station's service (Mods menu, **Join a station's service within**). Elsewhere it gets one at the next
+  share-out.
 
 ### Works with
 

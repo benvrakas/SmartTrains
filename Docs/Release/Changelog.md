@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.0 (beta)
+
+- **A new train joins a station's service only when it stands beside that station.** A train you manage starts on a
+  station's service right away only if it is within 50 m of the station or its platforms (and its cars fit the
+  station's pattern, and the station needs trains). Farther away, the next share-out gives it a service, as for any
+  other train. The distance is a new Mods menu setting, **Join a station's service within (m)**, 0 to 10,000.
+
 ## 0.89.0 (beta)
 
 - **Trains leave by time, not by half a load.** A train waiting between rounds now goes when its round would move full

@@ -33,6 +33,8 @@ struct FSTSettings
 	float DefaultStaySeconds = 40.f;
 	// Most buildings and belt segments one scan of a factory (station set-up, Autodetect, rates) visits.
 	float ScanDepth = 50000.f;
+	// A train just managed joins a service only if its consumer station is this close to one of its vehicles. [m]
+	float JoinRadiusMeters = 50.f;
 };
 
 // SmartTrains' mod configuration: switches and numbers shown in the Mods menu and Satisfactory Mod Manager.
