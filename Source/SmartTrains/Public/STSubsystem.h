@@ -346,9 +346,9 @@ private:
 	void FormServices();
 	// Splits the trains over the services by need and gives each train its service, moving as few as it can.
 	void AssignTrains();
-	// Puts a train just managed by a player on the nearest service it fits that has a need and whose station is
-	// within the JoinRadiusMeters setting, by rail from where it stands; it stays there for a round trip (settling)
-	// and moves no other train (Docs/Architecture.md, "Joining a service").
+	// Puts a train just managed by a player on the service it fits whose station is nearest it, if within the
+	// JoinRadiusMeters setting; it stays there for a round trip (settling) and moves no other train
+	// (Docs/Architecture.md, "Joining a service").
 	void JoinNearestService(FSTTrainState& State);
 
 	//~ Jobs (STJobs.cpp).

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.2 (beta)
+
+- **A new train joins the nearest station's service, nothing else.** A train you manage joins the service of the
+  nearest station within the join radius (50 m) whose pattern its cars fit, whichever way it faces and whether or
+  not that station needs more trains. Before, the shortest rail route decided, measured ahead of the locomotive, so a
+  train built facing away from the station beside it joined a station 1 km on.
+
 ## 0.90.1 (beta)
 
 - **Fix: a train moved to another station's service with every car holding its old cargo stood idle.** Since 0.88.0

@@ -68,7 +68,7 @@ namespace
 			{TEXT("ScanDepth"), &FSTSettings::ScanDepth, 1000.f, 500000.f, LOCTEXT("ScanDepth", "Factory scan depth (buildings and belts)"),
 				LOCTEXT("ScanDepthTip", "Station set-up, Autodetect and the rates in station names follow belts, pipes and machines through a factory for at most this many buildings and belt segments, 1,000 to 500,000. Raise it if a large factory's rate or items come out incomplete (the set-up says when a scan stopped early); lower it if setting up a station makes the game hitch.")},
 			{TEXT("JoinRadiusMeters"), &FSTSettings::JoinRadiusMeters, 0.f, 10000.f, LOCTEXT("JoinRadius", "Join a station's service within (m)"),
-				LOCTEXT("JoinRadiusTip", "A train you manage (locomotive menu, /st train manage, Manage new trains) starts on a station's service right away if it stands within this many metres of that station or its platforms, its cars fit the station's pattern and the station needs trains, 0 to 10,000 m. Farther away, the next share-out of trains gives it a service; 0 always leaves it to the share-out.")},
+				LOCTEXT("JoinRadiusTip", "A train you manage (locomotive menu, /st train manage, Manage new trains) starts on the service of the nearest station within this many metres (of the station or its platforms) whose pattern its cars fit, 0 to 10,000 m. Farther away, the next share-out of trains gives it a service; 0 always leaves it to the share-out.")},
 		};
 		return Settings;
 	}

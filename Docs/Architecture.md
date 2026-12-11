@@ -258,13 +258,14 @@ made the jams worse (IB server 2026-12-03: one train moved four times in 20 s, D
 
 ### Joining a service
 
-A train a player manages (locomotive menu, `/st train manage`, **Manage new trains**) starts on the nearest service it
-fits that has a need, by its anchor (`JoinNearestService`), if that anchor is within **Join a station's service within**
-(`JoinRadiusMeters`, 50 m, 0 to 10,000) of the train: the shortest straight line from any vehicle's centre to the
-station's or one of its platforms' centres. Of those, the five nearest by straight line, then the shortest by the
-game's pathfinder from where it stands. With none in reach the next split places it, like any other train. Why the
-radius: placing a train beside a station is how a player says which service it is for; a train managed far from any
-station went to whichever service happened to be nearest. It counts as settling there (`ServiceSince`) and as one over that service's
+A train a player manages (locomotive menu, `/st train manage`, **Manage new trains**) starts on the service it fits
+whose anchor is nearest it (`JoinNearestService`), if that anchor is within **Join a station's service within**
+(`JoinRadiusMeters`, 50 m, 0 to 10,000): the shortest straight line from any vehicle's centre to the station's or one of
+its platforms' centres. Nothing else decides: not the rail route, not whether the service needs trains. With none in
+reach the next split places it, like any other train. Why (0.90.0, 0.90.2): placing a train beside a station is how a
+player says which service it is for. Before, the shortest rail route of the five nearest decided, measured ahead of
+each locomotive: a train built facing away from the station beside it had to loop round, so a station 1 km on won (IB,
+2026-12-11). It counts as settling there (`ServiceSince`) and as one over that service's
 target while it settles (`FSTTrainState::bJoined`, `Extra` in `AssignTrains`: left out of the "SPLIT again" count and of
 the places kept up to the target), so no other train moves for it. After a round trip it is like any other train: a
 later split may move it, or another train, to where trains are needed more. The migration manages many trains at once

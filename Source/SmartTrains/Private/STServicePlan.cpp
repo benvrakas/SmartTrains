@@ -1643,75 +1643,51 @@ void ASTSubsystem::AssignTrains()
 void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 {
 	AFGTrain* Train = State.Train;
-	const AFGRailroadVehicle* Front = IsValid(Train) ? Train->GetFirstVehicle() : nullptr;
-	if (!Front)
+	const TArray<AFGRailroadVehicle*> Vehicles = IsValid(Train) ? STLayout::GetVehicles(Train) : TArray<AFGRailroadVehicle*>();
+	if (Vehicles.Num() == 0)
 	{
 		return;
 	}
-	// Services it fits with a need whose anchor is within the join radius, by straight line; the nearest few by rail
-	// decide.
-	constexpr int32 ByRail = 5;
+	// The service it fits whose anchor is nearest, by the shortest straight line from a vehicle's centre to the anchor
+	// station's or one of its platforms' centres, if within the join radius.
 	const double Radius = FMath::Max(0.f, mSettings.JoinRadiusMeters) * 100.0;
-	const TArray<AFGRailroadVehicle*> Vehicles = STLayout::GetVehicles(Train);
-	// Shortest straight line from a vehicle of Train to Station or one of its platforms (actor centres).
-	auto DistanceTo = [&Vehicles](const AFGBuildableRailroadStation* Station)
-	{
-		TArray<const AActor*> Parts = {Station};
-		Parts.Append(STLayout::GetPlatforms(Station));
-		double Best = TNumericLimits<double>::Max();
-		for (const AFGRailroadVehicle* Vehicle : Vehicles)
-		{
-			for (const AActor* Part : Parts)
-			{
-				Best = FMath::Min(Best, FVector::Dist(Vehicle->GetActorLocation(), Part->GetActorLocation()));
-			}
-		}
-		return Best;
-	};
-	TArray<TPair<double, int32>> Near;
+	int32 Best = INDEX_NONE;
+	double BestDistance = Radius;
 	for (int32 Index = 0; Index < mServices.Num(); ++Index)
 	{
 		const FSTService& Service = mServices[Index];
 		const AFGTrainStationIdentifier* Anchor = Service.GetAnchor();
 		const AFGBuildableRailroadStation* Building = Anchor ? Anchor->GetStation() : nullptr;
-		TArray<AFGFreightWagon*> Cars;
-		FString Why;
-		const double Distance = Building ? DistanceTo(Building) : TNumericLimits<double>::Max();
-		if (Distance <= Radius && Service.Need > 0.0 && FitsService(Train, Service, Cars, Why))
-		{
-			Near.Add({Distance, Index});
-		}
-	}
-	Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
-	int32 Best = INDEX_NONE;
-	double BestLength = TNumericLimits<double>::Max();
-	for (int32 Rank = 0; Rank < Near.Num() && Rank < ByRail; ++Rank)
-	{
-		TArray<const AFGBuildableRailroadTrack*> Tracks;
-		if (!FindGameRoute(Train, mServices[Near[Rank].Value].GetAnchor()->GetStation(), Tracks))
+		if (!Building)
 		{
 			continue;
 		}
-		double Length = 0.0;
-		for (const AFGBuildableRailroadTrack* Track : Tracks)
+		TArray<const AActor*> Parts = {Building};
+		Parts.Append(STLayout::GetPlatforms(Building));
+		double Distance = TNumericLimits<double>::Max();
+		for (const AFGRailroadVehicle* Vehicle : Vehicles)
 		{
-			Length += Track->GetLength();
+			for (const AActor* Part : Parts)
+			{
+				Distance = FMath::Min(Distance, FVector::Dist(Vehicle->GetActorLocation(), Part->GetActorLocation()));
+			}
 		}
-		if (Length < BestLength)
+		TArray<AFGFreightWagon*> Cars;
+		FString Why;
+		if (Distance <= BestDistance && FitsService(Train, Service, Cars, Why))
 		{
-			BestLength = Length;
-			Best = Near[Rank].Value;
+			BestDistance = Distance;
+			Best = Index;
 		}
 	}
 	if (Best == INDEX_NONE)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no station within %.0f m has a service it fits with a need and can be reached from where it stands; the next split gives it one"),
-			*STLayout::Name(Train), Radius / 100.0);
+		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no station within %.0f m has a service it fits; the next split gives it one"), *STLayout::Name(Train), Radius / 100.0);
 		return;
 	}
 	State.Loop = mServices[Best].GetKey();
 	State.ServiceSince = Now();
 	State.bJoined = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: serves %s (joined the nearest service it fits, %.1f km by rail)"), *STLayout::Name(Train), *mServices[Best].GetName(),
-		BestLength / 100000.0);
+	UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: serves %s (joined the service of the station %.0f m from it)"), *STLayout::Name(Train), *mServices[Best].GetName(),
+		BestDistance / 100.0);
 }
