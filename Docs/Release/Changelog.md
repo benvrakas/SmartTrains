@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.88.0 (beta)
+
+- **Cars never mix items.** A car still holding something (leftovers from its last service) loads nothing until that
+  is gone, unless the platform is set to both items. A full car of one item loads and unloads in one go; a car of coal
+  with copper on top moved neither well. The car is emptied as before: at a consumer that takes its leftovers, or a
+  Sink, tried again after each round.
+
 ## 0.87.3 (beta)
 
 - **A managed train moves nothing at a platform SmartTrains doesn't use.** A platform with no settings or set to Off now

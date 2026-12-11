@@ -87,7 +87,8 @@ gets follows how much it needs compared with the rest of your network. You don't
   set of managed trains changes, and then as few trains as possible change station. A train switching station first
   unloads what it holds at stations that use it, its old one first, loading nothing; only what no station took within
   **Send leftovers to a Sink after** goes to a Sink platform, one train per Sink at a time, so no train queues for
-  one. Then it starts its new service, empty.
+  one. Then it starts its new service, empty. A car still holding something loads nothing until that is gone: cars
+  never mix items, unless a platform is set to several items together.
 
 ### Highly recommended mods
 

@@ -288,6 +288,24 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 			return;
 		}
 	}
+	// A car holding an item the platform isn't set to loads nothing: cars never mix items, but for the items one platform
+	// is set to together.
+	FString Mixed;
+	if (bLoad && bOwnWay && Car && Car->GetFreightInventory())
+	{
+		TArray<FInventoryStack> Held;
+		Car->GetFreightInventory()->GetInventoryStacks(Held);
+		for (const FInventoryStack& Stack : Held)
+		{
+			const TSubclassOf<UFGItemDescriptor> Item = Stack.Item.GetItemClass();
+			if (Item && !Allowed.Contains(Item))
+			{
+				Mixed = UFGItemDescriptor::GetItemName(Item).ToString();
+				Allowed.Reset();
+				break;
+			}
+		}
+	}
 	const TSubclassOf<UFGItemDescriptor> Nothing = UFGNoneDescriptor::StaticClass();
 	TArray<TSubclassOf<UFGItemDescriptor>>& Filter = bLoad ? Platform->mLoadItemFilter : Platform->mUnloadItemFilter;
 	// Already blocked (Freight Car Control's skip, or a timetable rule of none).
@@ -339,8 +357,8 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	{
 		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s%s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
 			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), Config ? *STNames::Settings(Config->Role, Config->Items) : TEXT("nothing"),
-			!bUsed ? TEXT(", where a managed train moves nothing") : bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train")
-			: TEXT(", which never takes cargo from a train"));
+			!bUsed ? TEXT(", where a managed train moves nothing") : !Mixed.IsEmpty() ? *FString::Printf(TEXT(", and the car holds %s"), *Mixed)
+			: bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train") : TEXT(", which never takes cargo from a train"));
 	}
 }
 

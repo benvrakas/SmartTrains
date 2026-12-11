@@ -160,6 +160,19 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 	};
 	TArray<FString> Unused;
 	TMap<AFGFreightWagon*, UClass*> ItemOf;
+	// Whether Car may load at a platform set as Config: not while it holds an item the platform isn't set to, as cars
+	// never mix items but for those one platform is set to together (Docs/Architecture.md, "Transfer check").
+	auto LoadsHere = [](AFGFreightWagon* Car, const FSTPlatformConfig* Config)
+	{
+		for (const TPair<UClass*, int32>& Held : STLayout::GetCarCargo(Car))
+		{
+			if (!Config->FindRule(Held.Key))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
 	for (AFGFreightWagon* Car : Used)
 	{
 		const TArray<int32>& Mine = SlotsOf[Car];
@@ -215,6 +228,7 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 		}
 		AFGTrainStationIdentifier* From = nullptr;
 		AFGBuildableTrainPlatformCargo* FromPlatform = nullptr;
+		bool bBeside = false;
 		for (const int32 Supplier : Order)
 		{
 			AFGTrainStationIdentifier* Station = mSuppliers.IsValidIndex(Supplier) ? mSuppliers[Supplier].Station.Get() : nullptr;
@@ -225,14 +239,24 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 			const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
 			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Item))
 			{
-				From = Station;
-				FromPlatform = Cargo;
-				break;
+				bBeside = true;
+				if (LoadsHere(Car, Config))
+				{
+					From = Station;
+					FromPlatform = Cargo;
+					break;
+				}
 			}
 		}
 		if (!From)
 		{
-			Unused.Add(FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), All.IndexOfByKey(Car) + 1, *STNames::Item(Item)));
+			TArray<FString> Held;
+			for (const TPair<UClass*, int32>& Each : STLayout::GetCarCargo(Car))
+			{
+				Held.Add(STNames::Item(Each.Key));
+			}
+			Unused.Add(bBeside ? FString::Printf(TEXT("car %d (%s: it holds %s, so it loads again once that is gone)"), All.IndexOfByKey(Car) + 1, *STNames::Item(Item),
+				*FString::Join(Held, TEXT(", "))) : FString::Printf(TEXT("car %d (%s: no supplier where it stands beside a platform of it)"), All.IndexOfByKey(Car) + 1, *STNames::Item(Item)));
 			continue;
 		}
 		// A full car loaded, and a full car planned at each of its consumers: each takes what it has room for.
@@ -259,7 +283,7 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 			const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Each.Key) : INDEX_NONE;
 			AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
 			const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
-			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Each.Value)
+			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Each.Value) && LoadsHere(Each.Key, Config)
 				&& !Here.Work.ContainsByPredicate([&Each](const FSTCarWork& Work) { return Work.Car == Each.Key && Work.bLoad; }))
 			{
 				Here.Work.Add(MakeWork(Each.Key, Each.Value, true, static_cast<int32>(STLayout::GetCarCapacity(Each.Key, Each.Value)), Cargo));

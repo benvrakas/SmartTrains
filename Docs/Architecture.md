@@ -1194,10 +1194,14 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   filters from the items its job moves there. A platform has no lasting filter of its own in the game; its
   `mLoadItemFilter` and `mUnloadItemFilter` are filled from the docked train's stop on each dock, which this check then
   narrows to the platform's items.
-- **Mixed cars:** a train moved to another service while holding cargo its consumer had no room for (0.62.0 lets it
-  move; see Rebalancing) starts its new service with that cargo when no consumer or Sink takes it, so a car can hold
-  two items. The two layers keep each item to its own platforms: on IB on 2026-12-10 a car of Coal and Copper Ingot
-  docked at Red Jungle Encased Uranium Cell In 1 and every platform there refused the Coal.
+- **Cars never mix items (0.88.0):** a Supply platform loads nothing into a car holding an item the platform isn't set
+  to (`LimitTransfer`), and `MakeServiceJob` plans no load for such a car (`LoadsHere`), so a stop that waits for full
+  cars doesn't wait for it. Items one platform is set to together may share a car (the player's choice). The car loads
+  again once the leftover procedure (Switching patterns: a consumer that takes it, a Sink, after each round) has
+  emptied it. Throughput is what each stop loads and unloads, which full single-item cars do best. Before, a train
+  moved with cargo its consumer had no room for (0.62.0 lets it move; see Rebalancing) loaded its new items beside it:
+  on IB on 2026-12-10 a car held Coal and Copper Ingot, and every platform at Red Jungle Encased Uranium Cell In 1
+  refused the Coal.
 - **Why:** on the IB server platforms held mixed goods from earlier versions, which jammed the belts into their
   factories. Planning (dock maps, Freight Car Control skips) keeps cars at their platforms. Nothing checked the transfer
   itself, so any mistake there, or a hand-driven train, put wrong goods on a platform.
