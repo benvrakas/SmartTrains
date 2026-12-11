@@ -1,5 +1,6 @@
 #include "STTravel.h"
 #include "Algo/Reverse.h"
+#include "Async/Async.h"
 #include "Buildables/FGBuildableRailroadStation.h"
 #include "Buildables/FGBuildableRailroadTrack.h"
 #include "FGRailroadTrackConnectionComponent.h"
@@ -120,46 +121,120 @@ FString FSTTravel::Explain(const AFGTrainStationIdentifier* From, const AFGTrain
 	return FString::Join(Parts, TEXT("; "));
 }
 
+namespace
+{
+	// A new round starts at most this often while the stations stay the same: the track network rarely changes, and a
+	// round's game-thread part (copying it) costs about one search. [s]
+	constexpr double RoundSeconds = 60.0;
+	// A search stops after this many track exits, as the game-thread search did.
+	constexpr int32 MaxVisited = 400000;
+}
+
+struct FSTTravel::FGraph
+{
+	// Per track exit ("about to leave a track through this connection"): its edges are Edges[EdgeStart[i]..EdgeStart[i+1]).
+	struct FEdge
+	{
+		// The connection entered (a track exit too); the exit at the far end of that track, or INDEX_NONE; the track's length.
+		int32 Entrance = INDEX_NONE;
+		int32 Next = INDEX_NONE;
+		float Length = 0.f;
+	};
+	TArray<int32> EdgeStart;
+	TArray<FEdge> Edges;
+	// The game's one-way rule: a trailing signal and no facing one.
+	TArray<bool> Blocked;
+	// Per connection: the station arrived at by entering it through its platform end, or through its far end (push-pull).
+	TArray<int32> Arrival;
+	TArray<int32> BackArrival;
+	struct FStation
+	{
+		int32 PlatformEnd = INDEX_NONE;
+		int32 FarEnd = INDEX_NONE;
+		float Length = 0.f;
+	};
+	TArray<FStation> Stations;
+};
+
+struct FSTTravel::FRoundRows
+{
+	struct FSourceRows
+	{
+		TArray<TPair<int32, float>> Forward;
+		TArray<TPair<int32, float>> Reverse;
+		TArray<TPair<int32, float>> ForwardBack;
+		TArray<TPair<int32, float>> ReverseBack;
+	};
+	TArray<FSourceRows> Sources;
+	int32 Exits = 0;
+	double SearchMs = 0.0;
+};
+
+// A round still running keeps its own copy of the network and its results; nothing here waits for it.
+FSTTravel::~FSTTravel() = default;
+
 void FSTTravel::Reset()
 {
 	mRows.Reset();
 	mOrder.Reset();
-	mNext = 0;
+	mRoundStations.Reset();
+	mPending = TFuture<TSharedPtr<FRoundRows>>();
+	mRoundStartedAt = 0.0;
 }
 
 void FSTTravel::Step(const TArray<AFGTrainStationIdentifier*>& Stations)
 {
+	if (mPending.IsValid())
+	{
+		if (!mPending.IsReady())
+		{
+			return;
+		}
+		if (const TSharedPtr<FRoundRows> Rows = mPending.Get())
+		{
+			TakeRound(*Rows);
+		}
+		mPending = TFuture<TSharedPtr<FRoundRows>>();
+	}
 	bool bChanged = Stations.Num() != mOrder.Num();
 	for (int32 Index = 0; !bChanged && Index < Stations.Num(); ++Index)
 	{
 		bChanged = mOrder[Index].Get() != Stations[Index];
 	}
-	if (bChanged)
-	{
-		mOrder.Reset();
-		for (AFGTrainStationIdentifier* Station : Stations)
-		{
-			mOrder.Add(Station);
-		}
-		mNext = 0;
-		for (auto It = mRows.CreateIterator(); It; ++It)
-		{
-			if (!Stations.Contains(It.Key().Get()))
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-	if (mOrder.Num() == 0)
+	const double Time = FPlatformTime::Seconds();
+	if (Stations.Num() == 0 || (!bChanged && mRoundStartedAt > 0.0 && Time - mRoundStartedAt < RoundSeconds))
 	{
 		return;
 	}
-	mNext = mNext % mOrder.Num();
-	AFGTrainStationIdentifier* Source = mOrder[mNext++].Get();
+	mOrder.Reset();
+	for (AFGTrainStationIdentifier* Station : Stations)
+	{
+		mOrder.Add(Station);
+	}
+	mRoundStartedAt = Time;
+	const TSharedRef<FGraph> Graph = MakeGraph(Stations, mRoundStations);
+	mGraphMs = (FPlatformTime::Seconds() - Time) * 1000.0;
+	mPending = Async(EAsyncExecution::ThreadPool, [Graph]() { return SearchAll(Graph); });
+}
 
-	TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*> Arrivals;
-	TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*> BackArrivals;
-	TMap<AFGTrainStationIdentifier*, float> ArrivalExtra;
+TSharedRef<FSTTravel::FGraph> FSTTravel::MakeGraph(const TArray<AFGTrainStationIdentifier*>& Stations, TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& OutStations)
+{
+	TSharedRef<FGraph> Graph = MakeShared<FGraph>();
+	OutStations.Reset();
+	TArray<UFGRailroadTrackConnectionComponent*> Nodes;
+	TMap<UFGRailroadTrackConnectionComponent*, int32> Index;
+	// Numbers a connection the first time it is seen; numbers are taken in the order they are handled, so the edge
+	// list can be built in that order.
+	auto Find = [&](UFGRailroadTrackConnectionComponent* Connection)
+	{
+		if (const int32* Known = Index.Find(Connection))
+		{
+			return *Known;
+		}
+		const int32 Id = Nodes.Add(Connection);
+		Index.Add(Connection, Id);
+		return Id;
+	};
 	for (AFGTrainStationIdentifier* Station : Stations)
 	{
 		UFGRailroadTrackConnectionComponent* PlatformEnd = nullptr;
@@ -167,108 +242,166 @@ void FSTTravel::Step(const TArray<AFGTrainStationIdentifier*>& Stations)
 		float Length = 0.f;
 		if (GetStationEnds(Station, PlatformEnd, FarEnd, Length))
 		{
-			Arrivals.Add(PlatformEnd, Station);
-			BackArrivals.Add(FarEnd, Station);
-			ArrivalExtra.Add(Station, Length);
+			FGraph::FStation& Each = Graph->Stations.AddDefaulted_GetRef();
+			Each.PlatformEnd = Find(PlatformEnd);
+			Each.FarEnd = Find(FarEnd);
+			Each.Length = Length;
+			OutStations.Add(Station);
 		}
 	}
-
-	UFGRailroadTrackConnectionComponent* PlatformEnd = nullptr;
-	UFGRailroadTrackConnectionComponent* FarEnd = nullptr;
-	float Length = 0.f;
-	if (!Source || !GetStationEnds(Source, PlatformEnd, FarEnd, Length))
+	// Every connection reachable from the stations' ends, in the order numbered.
+	for (int32 Node = 0; Node < Nodes.Num(); ++Node)
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("Travel: station %s has no track ends, skipped"), *STLayout::Name(Source));
-		return;
-	}
-	const double Started = FPlatformTime::Seconds();
-	FRow Row;
-	Search(FarEnd, Arrivals, BackArrivals, ArrivalExtra, Row.Forward, Row.ForwardBack);
-	Search(PlatformEnd, Arrivals, BackArrivals, ArrivalExtra, Row.Reverse, Row.ReverseBack);
-	// Small networks get the stations by name, to check dead ends and shuttles.
-	auto Names = [](const TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& Map)
-	{
-		if (Map.Num() == 0 || Map.Num() > 6)
-		{
-			return FString();
-		}
-		TArray<FString> Parts;
-		for (const TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& Each : Map)
-		{
-			Parts.Add(FString::Printf(TEXT("%s %.0f m"), *STLayout::Name(Each.Key.Get()), Each.Value / 100.f));
-		}
-		return FString::Printf(TEXT(" [%s]"), *FString::Join(Parts, TEXT(", ")));
-	};
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Travel: from %s reaches %d stations forward%s, %d reversing%s; push-pull trains also %d forward%s, %d reversing%s from the far end (%.1f ms)"),
-		*STLayout::Name(Source), Row.Forward.Num(), *Names(Row.Forward), Row.Reverse.Num(), *Names(Row.Reverse), Row.ForwardBack.Num(), *Names(Row.ForwardBack),
-		Row.ReverseBack.Num(), *Names(Row.ReverseBack), (FPlatformTime::Seconds() - Started) * 1000.0);
-	mRows.Add(Source, MoveTemp(Row));
-}
-
-void FSTTravel::Search(UFGRailroadTrackConnectionComponent* Exit, const TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*>& Arrivals,
-	const TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*>& BackArrivals, const TMap<AFGTrainStationIdentifier*, float>& ArrivalExtra,
-	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& Out, TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& OutBack)
-{
-	// Dijkstra over track exits: a node is "about to leave a track through this connection".
-	struct FEntry
-	{
-		float Distance;
-		UFGRailroadTrackConnectionComponent* Exit;
-		bool operator<(const FEntry& Other) const { return Distance < Other.Distance; }
-	};
-	TMap<UFGRailroadTrackConnectionComponent*, float> Best;
-	TArray<FEntry> Heap;
-	Heap.HeapPush({0.f, Exit});
-	Best.Add(Exit, 0.f);
-	int32 Visited = 0;
-	while (Heap.Num() > 0 && Visited < 400000)
-	{
-		FEntry Entry;
-		Heap.HeapPop(Entry);
-		const float* Known = Best.Find(Entry.Exit);
-		if (!Known || *Known < Entry.Distance)
-		{
-			continue;
-		}
-		++Visited;
-		// The game's one-way rule: a connection with a signal trailing it but none facing it can't be driven through.
-		if (Entry.Exit->GetTrailingSignal() && !Entry.Exit->GetFacingSignal())
-		{
-			continue;
-		}
-		for (UFGRailroadTrackConnectionComponent* Entrance : Entry.Exit->GetConnections())
+		UFGRailroadTrackConnectionComponent* Exit = Nodes[Node];
+		Graph->EdgeStart.Add(Graph->Edges.Num());
+		Graph->Blocked.Add(Exit->GetTrailingSignal() && !Exit->GetFacingSignal());
+		for (UFGRailroadTrackConnectionComponent* Entrance : Exit->GetConnections())
 		{
 			if (!Entrance)
 			{
 				continue;
 			}
-			if (AFGTrainStationIdentifier* const* Station = Arrivals.Find(Entrance))
-			{
-				const float Arrival = Entry.Distance + ArrivalExtra.FindRef(*Station);
-				float& Recorded = Out.FindOrAdd(*Station, TNumericLimits<float>::Max());
-				Recorded = FMath::Min(Recorded, Arrival);
-			}
-			if (AFGTrainStationIdentifier* const* Station = BackArrivals.Find(Entrance))
-			{
-				const float Arrival = Entry.Distance + ArrivalExtra.FindRef(*Station);
-				float& Recorded = OutBack.FindOrAdd(*Station, TNumericLimits<float>::Max());
-				Recorded = FMath::Min(Recorded, Arrival);
-			}
+			FGraph::FEdge& Edge = Graph->Edges.AddDefaulted_GetRef();
+			Edge.Entrance = Find(Entrance);
 			AFGBuildableRailroadTrack* Track = Entrance->GetTrack();
 			UFGRailroadTrackConnectionComponent* Next = Entrance->GetOpposite();
-			if (!Track || !Next)
+			if (Track && Next)
 			{
-				continue;
-			}
-			const float Distance = Entry.Distance + Track->GetLength();
-			float& Recorded = Best.FindOrAdd(Next, TNumericLimits<float>::Max());
-			if (Distance < Recorded)
-			{
-				Recorded = Distance;
-				Heap.HeapPush({Distance, Next});
+				Edge.Next = Find(Next);
+				Edge.Length = Track->GetLength();
 			}
 		}
 	}
+	Graph->EdgeStart.Add(Graph->Edges.Num());
+	Graph->Arrival.Init(INDEX_NONE, Nodes.Num());
+	Graph->BackArrival.Init(INDEX_NONE, Nodes.Num());
+	// Two stations on one end: the later one counts, as it did when these were maps.
+	for (int32 Station = 0; Station < Graph->Stations.Num(); ++Station)
+	{
+		Graph->Arrival[Graph->Stations[Station].PlatformEnd] = Station;
+		Graph->BackArrival[Graph->Stations[Station].FarEnd] = Station;
+	}
+	return Graph;
+}
+
+TSharedPtr<FSTTravel::FRoundRows> FSTTravel::SearchAll(const TSharedRef<FGraph>& GraphRef)
+{
+	const double Started = FPlatformTime::Seconds();
+	const FGraph& Graph = *GraphRef;
+	TSharedPtr<FRoundRows> Rows = MakeShared<FRoundRows>();
+	Rows->Exits = Graph.Blocked.Num();
+	const int32 StationCount = Graph.Stations.Num();
+	TArray<float> Best;
+	TArray<float> Out;
+	TArray<float> OutBack;
+	struct FEntry
+	{
+		float Distance;
+		int32 Exit;
+		bool operator<(const FEntry& Other) const { return Distance < Other.Distance; }
+	};
+	TArray<FEntry> Heap;
+	// Dijkstra over track exits from Exit, recording the shortest arrival at each station through its platform end
+	// (Out) and its far end (OutBack), the station's own track included.
+	auto Search = [&](int32 Exit, TArray<TPair<int32, float>>& OutRow, TArray<TPair<int32, float>>& OutBackRow)
+	{
+		Best.Init(TNumericLimits<float>::Max(), Graph.Blocked.Num());
+		Out.Init(TNumericLimits<float>::Max(), StationCount);
+		OutBack.Init(TNumericLimits<float>::Max(), StationCount);
+		Heap.Reset();
+		Heap.HeapPush({0.f, Exit});
+		Best[Exit] = 0.f;
+		int32 Visited = 0;
+		while (Heap.Num() > 0 && Visited < MaxVisited)
+		{
+			FEntry Entry;
+			Heap.HeapPop(Entry);
+			if (Best[Entry.Exit] < Entry.Distance)
+			{
+				continue;
+			}
+			++Visited;
+			if (Graph.Blocked[Entry.Exit])
+			{
+				continue;
+			}
+			for (int32 EdgeIndex = Graph.EdgeStart[Entry.Exit]; EdgeIndex < Graph.EdgeStart[Entry.Exit + 1]; ++EdgeIndex)
+			{
+				const FGraph::FEdge& Edge = Graph.Edges[EdgeIndex];
+				if (const int32 Station = Graph.Arrival[Edge.Entrance]; Station != INDEX_NONE)
+				{
+					Out[Station] = FMath::Min(Out[Station], Entry.Distance + Graph.Stations[Station].Length);
+				}
+				if (const int32 Station = Graph.BackArrival[Edge.Entrance]; Station != INDEX_NONE)
+				{
+					OutBack[Station] = FMath::Min(OutBack[Station], Entry.Distance + Graph.Stations[Station].Length);
+				}
+				if (Edge.Next == INDEX_NONE)
+				{
+					continue;
+				}
+				const float Distance = Entry.Distance + Edge.Length;
+				if (Distance < Best[Edge.Next])
+				{
+					Best[Edge.Next] = Distance;
+					Heap.HeapPush({Distance, Edge.Next});
+				}
+			}
+		}
+		for (int32 Station = 0; Station < StationCount; ++Station)
+		{
+			if (Out[Station] < TNumericLimits<float>::Max())
+			{
+				OutRow.Emplace(Station, Out[Station]);
+			}
+			if (OutBack[Station] < TNumericLimits<float>::Max())
+			{
+				OutBackRow.Emplace(Station, OutBack[Station]);
+			}
+		}
+	};
+	Rows->Sources.SetNum(StationCount);
+	for (int32 Source = 0; Source < StationCount; ++Source)
+	{
+		FRoundRows::FSourceRows& Row = Rows->Sources[Source];
+		// Departing through the far end (any train), and backing out through the platform end (push-pull trains).
+		Search(Graph.Stations[Source].FarEnd, Row.Forward, Row.ForwardBack);
+		Search(Graph.Stations[Source].PlatformEnd, Row.Reverse, Row.ReverseBack);
+	}
+	Rows->SearchMs = (FPlatformTime::Seconds() - Started) * 1000.0;
+	return Rows;
+}
+
+void FSTTravel::TakeRound(const FRoundRows& Rows)
+{
+	auto ToMap = [this](const TArray<TPair<int32, float>>& Row)
+	{
+		TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float> Map;
+		for (const TPair<int32, float>& Each : Row)
+		{
+			if (mRoundStations.IsValidIndex(Each.Key))
+			{
+				Map.Add(mRoundStations[Each.Key], Each.Value);
+			}
+		}
+		return Map;
+	};
+	mRows.Reset();
+	for (int32 Source = 0; Source < Rows.Sources.Num() && Source < mRoundStations.Num(); ++Source)
+	{
+		if (!mRoundStations[Source].IsValid())
+		{
+			continue;
+		}
+		FRow Row;
+		Row.Forward = ToMap(Rows.Sources[Source].Forward);
+		Row.Reverse = ToMap(Rows.Sources[Source].Reverse);
+		Row.ForwardBack = ToMap(Rows.Sources[Source].ForwardBack);
+		Row.ReverseBack = ToMap(Rows.Sources[Source].ReverseBack);
+		mRows.Add(mRoundStations[Source], MoveTemp(Row));
+	}
+	UE_LOG(LogSmartTrains, Verbose, TEXT("Travel: %d stations searched over %d track ends: %.1f ms copying the network (game thread), %.1f ms searching (worker)"),
+		mRows.Num(), Rows.Exits, mGraphMs, Rows.SearchMs);
 }
 
 TArray<const AFGBuildableRailroadTrack*> FSTTravel::FindWay(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool bPushPull)

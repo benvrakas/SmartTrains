@@ -15,6 +15,7 @@
 #include "FGTrainStationIdentifier.h"
 #include "Resources/FGItemDescriptor.h"
 #include "SmartTrains.h"
+#include "STPerf.h"
 #include "STBridges.h"
 #include "STLayout.h"
 #include "STTrace.h"
@@ -80,7 +81,11 @@ void ASTSubsystem::BeginPlay()
 	Timers.SetTimer(mServiceTimer, this, &ASTSubsystem::CheckServices, ServiceCheckSeconds, true, 5.f);
 	Timers.SetTimer(mFirstScanTimer, this, &ASTSubsystem::StepFirstScan, FirstScanStepSeconds, FTimerManagerTimerParameters{.bLoop = true, .bMaxOncePerFrame = true,
 		.FirstDelay = 1.f});
-	Timers.SetTimer(mUnlockTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { STDepots::KeepUnlocked(GetWorld()); }), 5.f, true, 5.f);
+	Timers.SetTimer(mUnlockTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		ST_PERF_SCOPE(KeepUnlocked);
+		STDepots::KeepUnlocked(GetWorld());
+	}), 5.f, true, 5.f);
 	int32 Managed = 0;
 	for (const FSTTrainState& State : mTrains)
 	{
@@ -545,6 +550,7 @@ void ASTSubsystem::SetTrainKeepVanilla(AFGTrain* Train, bool bKeepVanilla, const
 
 void ASTSubsystem::CheckDockLocks()
 {
+	ST_PERF_SCOPE(DockLocks);
 	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
 	if (!Railroad || !HasAuthority())
 	{
@@ -650,6 +656,8 @@ void ASTSubsystem::CheckDockLocks()
 
 void ASTSubsystem::MonitorTrains()
 {
+	STPerf::LogIfDue();
+	ST_PERF_SCOPE(MonitorTrains);
 	const double Time = Now();
 	LogFleet();
 	for (FSTTrainState& State : mTrains)
@@ -958,6 +966,7 @@ bool ASTSubsystem::SetTrainHeld(AFGTrain* Train, bool bHold, const FString& Caus
 
 void ASTSubsystem::ManageNewTrains()
 {
+	ST_PERF_SCOPE(NewTrains);
 	if (!mSettings.bManageNewTrains || mSettings.bObserveOnly || !HasAuthority())
 	{
 		mNewTrains.Reset();
@@ -1564,6 +1573,7 @@ float ASTSubsystem::EstimateStaySeconds(const AFGTrainStationIdentifier* Station
 
 void ASTSubsystem::StepTravel()
 {
+	ST_PERF_SCOPE(Travel);
 	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
 	if (!Railroad || !mTravel)
 	{

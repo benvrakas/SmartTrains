@@ -28,6 +28,7 @@
 #include "TimerManager.h"
 #include "Resources/FGExtractableResourceInterface.h"
 #include "SmartTrains.h"
+#include "STPerf.h"
 #include "STFactoryMath.h"
 #include "STLayout.h"
 #include "STSubsystem.h"
@@ -1815,6 +1816,7 @@ void ASTSubsystem::StartSetupSteps()
 	}
 	Timers.SetTimer(mSetupTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
+		ST_PERF_SCOPE(StationSetup);
 		// Each step takes about this long, at least one station. [ms]
 		constexpr double StepMs = 15.0;
 		const bool bNamesDone = STMigration::StepNaming(this, GetWorld(), StepMs);

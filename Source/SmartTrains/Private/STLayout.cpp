@@ -22,6 +22,7 @@
 #include "Patching/NativeHookManager.h"
 #include "Resources/FGItemDescriptor.h"
 #include "SmartTrains.h"
+#include "STPerf.h"
 #include "STDepotSignal.h"
 #include "STSubsystem.h"
 #include "STTypes.h"
@@ -215,6 +216,7 @@ void FSTPlatformAccess::InstallSignalHook()
 	bInstalled = true;
 	SUBSCRIBE_METHOD_AFTER(AFGBuildableRailroadSignal::UpdateAspect, [](AFGBuildableRailroadSignal* Self)
 	{
+		ST_PERF_SCOPE(SignalHook);
 		if (Self && STDepots::IsHeld(Self))
 		{
 			ShowStop(Self);
@@ -239,6 +241,7 @@ void FSTPlatformAccess::InstallTransferCheck()
 	// finished transfer both read them.
 	SUBSCRIBE_METHOD_AFTER(AFGBuildableTrainPlatformCargo::EvaluateRuleSet, [](AFGBuildableTrainPlatformCargo* Self)
 	{
+		ST_PERF_SCOPE(TransferHook);
 		if (Self && Self->HasAuthority())
 		{
 			LimitTransfer(Self);

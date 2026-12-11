@@ -1,17 +1,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 
 class AFGBuildableRailroadTrack;
 class AFGTrainStationIdentifier;
 class UFGRailroadTrackConnectionComponent;
 
 // Track distances between stations, found by a directed search over the track network from each station's departure
-// end to every station's arrival end (Docs/Architecture.md, "Travel times"). One source station is searched per Step.
+// end to every station's arrival end (Docs/Architecture.md, "Travel times"). A round copies the track network into plain
+// data on the game thread, searches from every station on a worker thread, and its rows replace the old ones when it
+// is done.
 class FSTTravel
 {
 public:
-	// Searches from the next station in Stations; restarts the round when the list changes or a round is done.
+	~FSTTravel();
+
+	// Takes a finished round's rows, and starts the next round when the stations changed or RoundSeconds have passed.
 	void Step(const TArray<AFGTrainStationIdentifier*>& Stations);
 
 	// Track distance in cm a train drives from From to To; -1 if From hasn't been searched yet, -2 if To is unreachable. bReversing is set
@@ -32,6 +37,11 @@ public:
 	// Forgets everything, e.g. when the world changes.
 	void Reset();
 
+	// The track network as plain data for a round's searches (STTravel.cpp).
+	struct FGraph;
+	// A round's result: per station (by index into the round's stations), its four rows as (station index, distance).
+	struct FRoundRows;
+
 private:
 	struct FRow
 	{
@@ -43,13 +53,21 @@ private:
 		TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float> ReverseBack;
 	};
 
-	// Runs the search from a station's departure through Exit, recording arrival distances through the platform ends
-	// into Out and through the far ends into OutBack.
-	static void Search(UFGRailroadTrackConnectionComponent* Exit, const TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*>& Arrivals,
-		const TMap<UFGRailroadTrackConnectionComponent*, AFGTrainStationIdentifier*>& BackArrivals, const TMap<AFGTrainStationIdentifier*, float>& ArrivalExtra,
-		TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& Out, TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, float>& OutBack);
+	// Copies the track network reachable from Stations' ends (game thread). OutStations: the stations with ends, in the
+	// graph's station order.
+	static TSharedRef<FGraph> MakeGraph(const TArray<AFGTrainStationIdentifier*>& Stations, TArray<TWeakObjectPtr<AFGTrainStationIdentifier>>& OutStations);
+	// Every station's searches over Graph (any thread).
+	static TSharedPtr<FRoundRows> SearchAll(const TSharedRef<FGraph>& Graph);
+	// Puts a finished round's rows in place of the old ones (game thread).
+	void TakeRound(const FRoundRows& Rows);
 
 	TMap<TWeakObjectPtr<AFGTrainStationIdentifier>, FRow> mRows;
+	// The stations as the last round started (any order change starts a new round), and that round's stations with ends.
 	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> mOrder;
-	int32 mNext = 0;
+	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> mRoundStations;
+	// The round running on a worker, if any, and when it started (FPlatformTime seconds; 0: none yet).
+	TFuture<TSharedPtr<FRoundRows>> mPending;
+	double mRoundStartedAt = 0.0;
+	// The game-thread part of the round: copying the track network. [ms]
+	double mGraphMs = 0.0;
 };

@@ -16,6 +16,7 @@
 #include "FGTrainStationIdentifier.h"
 #include "Resources/FGItemDescriptor.h"
 #include "SmartTrains.h"
+#include "STPerf.h"
 #include "STBridges.h"
 #include "STLayout.h"
 #include "STTravel.h"
@@ -53,6 +54,7 @@ namespace
 
 void ASTSubsystem::CheckServices()
 {
+	ST_PERF_SCOPE(Services);
 	// No plan until every station's factory has had its first scan (StepFirstScan).
 	if (!bRatesReady)
 	{
@@ -133,6 +135,7 @@ void ASTSubsystem::CheckServices()
 
 void ASTSubsystem::StepFirstScan()
 {
+	ST_PERF_SCOPE(FirstScan);
 	if (mFirstScanStarted < 0.0)
 	{
 		mFirstScanStarted = FPlatformTime::Seconds();
