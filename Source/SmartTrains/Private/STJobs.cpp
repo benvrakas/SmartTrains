@@ -159,6 +159,7 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 		return Added;
 	};
 	TArray<FString> Unused;
+	TMap<AFGFreightWagon*, UClass*> ItemOf;
 	for (AFGFreightWagon* Car : Used)
 	{
 		const TArray<int32>& Mine = SlotsOf[Car];
@@ -236,12 +237,32 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 		}
 		// A full car loaded, and a full car planned at each of its consumers: each takes what it has room for.
 		const int32 Amount = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
+		ItemOf.Add(Car, Item);
 		Leg(From).Work.Add(MakeWork(Car, Item, true, Amount, FromPlatform));
 		for (const int32 Slot : Mine)
 		{
 			if (AFGTrainStationIdentifier* Consumer = Service.Slots[Slot].Station.Get())
 			{
 				Leg(Consumer).Work.Add(MakeWork(Car, Item, false, Amount, Service.Slots[Slot].Platform.Get()));
+			}
+		}
+	}
+	// At every stop, each car also loads its item where the platform beside it supplies that item: the supplier picked
+	// for it only shares the plan's rates, and a car skipped beside a full platform left it to back up its factory.
+	for (AFGTrainStationIdentifier* Station : Stations)
+	{
+		const TArray<TArray<AFGRailroadVehicle*>> Maps = GetDockMaps(Train, Station);
+		const TArray<AFGBuildableTrainPlatform*> Platforms = STLayout::GetPlatforms(Station->GetStation());
+		FSTJobLeg& Here = LegAt[Station];
+		for (const TPair<AFGFreightWagon*, UClass*>& Each : ItemOf)
+		{
+			const int32 Position = Maps.Num() > 0 ? Maps[0].IndexOfByKey(Each.Key) : INDEX_NONE;
+			AFGBuildableTrainPlatformCargo* Cargo = Platforms.IsValidIndex(Position) ? Cast<AFGBuildableTrainPlatformCargo>(Platforms[Position]) : nullptr;
+			const FSTPlatformConfig* Config = FindPlatformConfig(Cargo);
+			if (Config && Config->Role == ESTRole::Supply && Config->FindRule(Each.Value)
+				&& !Here.Work.ContainsByPredicate([&Each](const FSTCarWork& Work) { return Work.Car == Each.Key && Work.bLoad; }))
+			{
+				Here.Work.Add(MakeWork(Each.Key, Each.Value, true, static_cast<int32>(STLayout::GetCarCapacity(Each.Key, Each.Value)), Cargo));
 			}
 		}
 	}
@@ -694,33 +715,38 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		State.bHasJob = false;
 		return;
 	}
-	// A service goes on to a stop the train can drive to from where it stands: not the station it just left (given just
-	// after it left its consumer still holding cargo), nor one the game finds no way to (a push-pull train standing in the
-	// bay beside it); the next stop of its round that is one, instead (Docs/Architecture.md, "No way back").
+	// A service goes on to a stop the train can drive to from where it stands: one the game finds a way to (not a
+	// push-pull train's stop in the bay beside the one it stands in), or the station it stands in, ready to dock; and not
+	// the station it just left (given just after it left its consumer still holding cargo) while another stop of its
+	// round will do. The next stop of its round that is one, instead (Docs/Architecture.md, "No way back").
 	if (State.Job.Kind == ESTJobKind::Loop && !(Train->IsDocked() && State.DockedStation.Get() == State.Job.Legs[State.Job.Leg].Station))
 	{
-		auto WhyNot = [this, &State, Train](const AFGTrainStationIdentifier* Station) -> const TCHAR*
+		auto CanDrive = [Train](const AFGTrainStationIdentifier* Station)
 		{
-			if (State.HasJustLeft(Station))
-			{
-				return TEXT("just left");
-			}
-			return STLayout::IsTrainAt(Train, Station) || CanReachNow(Train, Station) ? nullptr : TEXT("the game finds no way from where it stands to");
+			return (STLayout::IsTrainAt(Train, Station) && Train->GetDockingState() == ETrainDockingState::TDS_ReadyToDock) || CanReachNow(Train, Station);
 		};
 		AFGTrainStationIdentifier* First = State.Job.Legs[State.Job.Leg].Station;
-		if (const TCHAR* Reason = WhyNot(First))
+		const TCHAR* Reason = State.HasJustLeft(First) ? TEXT("just left") : !CanDrive(First) ? TEXT("the game finds no way from where it stands to") : nullptr;
+		for (int32 Pass = 0; Reason && Pass < 2; ++Pass)
 		{
-			for (int32 Step = 1; Step < State.Job.Legs.Num(); ++Step)
+			int32 Pick = INDEX_NONE;
+			for (int32 Step = 1; Step < State.Job.Legs.Num() && Pick == INDEX_NONE; ++Step)
 			{
 				const int32 Next = (State.Job.Leg + Step) % State.Job.Legs.Num();
-				if (State.Job.Legs[Next].Station != First && !WhyNot(State.Job.Legs[Next].Station))
+				const AFGTrainStationIdentifier* Station = State.Job.Legs[Next].Station;
+				if (Station != First && (Pass == 1 || !State.HasJustLeft(Station)) && CanDrive(Station))
 				{
-					UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: %s %s; job %d starts at stop %d of %d, %s (%s)"), *STLayout::Name(Train), Reason,
-						*STLayout::Name(First), State.Job.Id, Next + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Next].Station), Why);
-					State.Job.Leg = Next;
-					State.Job.LegStartedAt = Now();
-					break;
+					Pick = Next;
 				}
+			}
+			if (Pick != INDEX_NONE)
+			{
+				UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: %s %s; job %d starts at stop %d of %d, %s%s (%s)"), *STLayout::Name(Train), Reason,
+					*STLayout::Name(First), State.Job.Id, Pick + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Pick].Station),
+					Pass == 1 ? TEXT(", the station it left, as no other stop of its round can be reached") : TEXT(""), Why);
+				State.Job.Leg = Pick;
+				State.Job.LegStartedAt = Now();
+				Reason = nullptr;
 			}
 		}
 	}

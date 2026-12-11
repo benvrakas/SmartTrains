@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.87.2 (beta)
+
+- **Every car loads at every supplier of its item on its round.** With two suppliers of an item, each car was given one
+  of them, and with Freight Car Control it skipped the other: a train of Encased Uranium Cells loaded only cars 1 and 2
+  at Red Jungle and left cars 3 and 4 empty beside full platforms. Now a car loads wherever the platform beside it
+  supplies its item.
+- **A stuck push-pull train goes back the way it came.** 0.87.1 moved a train whose next stop it can't reach on to the
+  next stop of its round, but never to the station it had left last; on the water line that was the only one it could
+  reach, so it stayed put. Now it goes back there when nothing else of its round can be reached.
+
 ## 0.87.1 (beta)
 
 - **Trains on a single-track line no longer meet head on.** On a line where trains can't pass (like the No Man's Land

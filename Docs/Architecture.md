@@ -197,7 +197,11 @@ several, picked by the train's rank among the service's trains so they share the
 supplier it loads at: its source, else any source of the item where that car stands beside a Supply platform of it.
 The job has a leg per station with every car's loads and unloads there: the car loads at its supplier and unloads at
 each of its slots' consumers, a full car planned at each (the platform takes what it has room for, so a shared car
-serves several consumers and what is left rides on). The anchor is the last leg (see "Leaving the anchor"); the others
+serves several consumers and what is left rides on). At every stop of its round a car also loads its item where the
+platform beside it supplies that item (0.87.2): the supplier picked for a car only shares out the plan's rates. Before,
+with Freight Car Control a car skipped every supplier but its own, so on IB a train of Encased Uranium Cells loaded
+cars 1 and 2 at Red Jungle and cars 3 and 4 only at Swamp, leaving Red Jungle's platforms 3 and 4 full beside two
+empty cars (2026-12-11). The anchor is the last leg (see "Leaving the anchor"); the others
 are ordered for the shortest round from it through all of them and back (`OrderStops`, `STServiceMath::OrderRound`,
 0.65.0): every order is tried up to 8 stops (8! = 40,320 rounds), else each next the nearest. A pair with no known way
 counts as 10^7 s, so an order with a way wins. Travel is `EstimateTravelSeconds`: the learned clear-way time, else Auto
@@ -557,11 +561,14 @@ would mean "everything".
   the train to from where it is (`CanReachNow`). A trip under way is given up once it can't. Sink trips to stations the
   train couldn't reach in its direction stood on a main line with no path.
 - **A service too (0.87.1)**: `WriteJob` starts a service at a stop the game can drive the train to (`CanReachNow`,
-  or it stands in that station); the next stop of its round that is one, else. A self-driving error saying it has no
-  way (`SDLE_StationUnreachable`, `SDLE_NoPath`) has its job written again after 5 s, which moves it on the same way,
-  and a delivery gives up on `SDLE_StationUnreachable` as on the other way errors. Before, nothing moved a service train
-  the game couldn't drive to its next stop: the IB water train standing in In 1 waited for In 2 (the bay beside it) for
-  hours.
+  or it stands in that station ready to dock); the next stop of its round that is one, else. A self-driving error
+  saying it has no way (`SDLE_StationUnreachable`, `SDLE_NoPath`) has its job written again after 5 s, which moves it on
+  the same way, and a delivery gives up on `SDLE_StationUnreachable` as on the other way errors. Before, nothing moved a
+  service train the game couldn't drive to its next stop: the IB water train standing in In 1 waited for In 2 (the bay
+  beside it) for hours.
+  - The station it just left is only passed over while another stop of its round can be reached (0.87.2): it has "just
+    left" until it docks again, however long ago. 0.87.1's rewrite of the water train had no other stop than Out 2, the
+    station it last left, and wrote In 2 again.
 
 A train without a service (it fits no consumer, its consumer went away, or no stop could be made) gets self-driving
 switched off where it stands (`Park`) with the reason kept for readouts (`FSTTrainState::IdleReason`).
