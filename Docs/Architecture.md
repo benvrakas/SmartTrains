@@ -326,6 +326,17 @@ A train left without a service is only stopped (autopilot off, `Park`) where it 
 empty. Otherwise it drives on to its timetable's next station and is stopped when it docks there (`StopAtStation`,
 `bStopAtStation`). 0.54.0's "waits for a free Sink" stopped trains where they stood, out on the line.
 
+### Moving out of the way (0.91.0)
+
+A train without a job parked in a station that another managed train's job stops at (a service's every stop, the rest
+of a one-off job) drives out, so the trains coming for that station don't queue on the main line
+(`MoveOutOfTheWay`, from `UpdateTrainJob` every service check). It goes to a free depot signal (`SendToDepotSignal`,
+with `bDepot` set: it waits there until a service gives it a place, and then counts as that service's spare), else to
+the nearest station by travel time that no job stops at, with no train standing in it and a way there the game finds
+(the nearest 5 checked with `CanReachNow`), with the none filter both ways so it moves no cargo, and parks when it
+docks (`bStopAtStation`). At most once a minute per train (`mMovedOutAt`). Only timetables and the game's own pathing
+are used, so it works with vanilla signals. Logged as `MOVEOUT`.
+
 ### One line
 
 Push-pull lines: stations at the two ends of one track with no place to pass, such as the water line on the IB server
@@ -823,7 +834,12 @@ existed continues from the latest time its trains hold.
 
 ## Travel times
 
-`FSTTravel` searches one source station per 0.5 s. Each search is Dijkstra over track exits: a node is "about to
+`FSTTravel` works in rounds (0.91.0). A round copies the track network reachable from the stations' ends into plain
+data on the game thread (`MakeGraph`: per connection its signal rule and its edges, about one search's cost), searches
+from every station on a worker thread (`SearchAll`), and the next `Step` puts the rows in place of the old ones
+(`TakeRound`). A new round starts once a minute, or when the stations change. Until 0.90.x the game thread searched one
+source station per 0.5 s: 28.6 ms on average on the IB server (5,191 searches in 45 minutes, worst 187 ms), about
+55 ms of every second, most of the server's timer time. Each search is Dijkstra over track exits: a node is "about to
 leave a track through this connection". From connection C, the next nodes are `C->GetConnections()[i]->GetOpposite()`
 at the cost of that track's length.
 
@@ -848,6 +864,21 @@ building first, and dock with its rear locomotive. Each search therefore records
 (`FRow::ForwardBack`, `ReverseBack`). `EstimateTravelSeconds(..., bPushPull)` uses the far-end arrivals only for such
 trains (`IsPushPull`: more than one locomotive that can dock), so a single-locomotive train is never planned onto a
 route it can't drive. A shuttle between two dead-end stations is the usual case.
+
+## Server cost (0.91.0)
+
+`STPerf` times every timer callback and hook on the game thread (`ST_PERF_SCOPE`): MonitorTrains, DockLocks,
+NewTrains, Travel, Services, FirstScan, KeepUnlocked, StationSetup, SignalHook, TransferHook, DockHook. Once a minute a
+`PERF` line gives, per slot, the milliseconds per second, the calls and the slowest call, and the total.
+
+## Logging (0.91.0)
+
+`ST_LOG(Verbosity, ...)` (SmartTrains.h) replaces `UE_LOG` for SmartTrains' category. A line whose level is off isn't
+formatted. Every line goes to `Saved/Logs/SmartTrains/SmartTrains.log` in FactoryGame.log's format
+(`[time][frame]LogSmartTrains: ...`), queued and written by a worker thread (`STLog.cpp`), rolled at 64 MB
+(SmartTrains.log, .1, .2, .3). A line equal to the one before within 5 s is counted and summed up when another
+comes. Display, Warning and Error lines also go to FactoryGame.log, on one line each; start-up lines (module, subsystem
+ready, loaded, Detailed log) are Display. The 2026-12-11 IB log was 1.1 GB in 50 minutes with Detailed log on.
 
 ## Freight Car Control
 

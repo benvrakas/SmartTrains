@@ -1,7 +1,21 @@
 # Changelog
 
-## 0.90.2 (beta)
+## 0.91.0 (beta)
 
+- **Less server time.** The track distances between stations used to be searched on the game thread, one station every
+  half second: on the IB server about 29 ms each time, some 55 ms of every second, most of the time the server spent
+  in timers. Now a copy of the track network is searched on a worker thread once a minute, and the game thread only
+  makes the copy. Same distances, same planning.
+- **Trains waiting in a station move out of the way.** A train without a service that stands in a station another
+  train's service or trip stops at drives out: to a free depot signal, else to the nearest station no train's job uses,
+  where it parks without moving any cargo. The trains coming for that station no longer queue on the main line. At most
+  once a minute per train. Works with vanilla signals.
+- **SmartTrains has its own log**, `Saved/Logs/SmartTrains/SmartTrains.log` (rolled at 64 MB, 4 files kept), written
+  off the game thread. FactoryGame.log keeps only SmartTrains' warnings, errors and start-up lines. A line repeated
+  within a few seconds is counted instead of written again, and detailed-log lines aren't even put together while
+  Detailed log is off.
+- **Performance line:** once a minute the log says how much game-thread time each SmartTrains timer and hook used
+  (`PERF`).
 - **A new train joins the nearest station's service, nothing else.** A train you manage joins the service of the
   nearest station within the join radius (50 m) whose pattern its cars fit, whichever way it faces and whether or
   not that station needs more trains. Before, the shortest rail route decided, measured ahead of the locomotive, so a
