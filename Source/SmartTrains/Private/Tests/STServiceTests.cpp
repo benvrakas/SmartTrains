@@ -144,6 +144,18 @@ bool FSTServiceSupplierTest::RunTest(const FString& Parameters)
 		const TArray<double> Taken = STServiceMath::Allocate(4.0, Offers);
 		TestEqual(TEXT("not enough anywhere: the lowest score takes the rest"), Taken[1], 3.0);
 	}
+	{
+		// A consumer using all its supplier makes, short by a rounding hair: the next supplier doesn't become a stop.
+		TArray<STServiceMath::FOffer> Offers = {{100.0, 1.4995}, {200.0, 5.0}};
+		const TArray<double> Taken = STServiceMath::Allocate(1.5, Offers);
+		TestEqual(TEXT("a sliver left stays with the supplier giving"), Taken[0], 1.5);
+		TestEqual(TEXT("the next supplier gives nothing"), Taken[1], 0.0);
+	}
+	{
+		TArray<STServiceMath::FOffer> Offers = {{100.0, 1.4}, {200.0, 5.0}};
+		const TArray<double> Taken = STServiceMath::Allocate(1.5, Offers);
+		TestTrue(TEXT("more than a sliver comes from the next supplier"), FMath::IsNearlyEqual(Taken[1], 0.1));
+	}
 	return true;
 }
 

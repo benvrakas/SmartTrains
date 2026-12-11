@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.87.1 (beta)
+
+- **Trains on a single-track line no longer meet head on.** On a line where trains can't pass (like the No Man's Land
+  water line, two stations at each end of one track), a train now also waits while another comes the other way. Two
+  trains leaving opposite ends a few seconds apart used to meet on the track; on 2026-12-10 one of them ended up in the
+  wrong bay and both water lines stopped.
+- **A train the game can't drive to its next stop moves on.** When the game says a service train's next stop is
+  unreachable (or has no path), its timetable is written again from the next stop of its round it can reach. Before, it
+  waited for good. A new job also starts only at a stop the train can reach from where it stands.
+- **No stop for a sliver.** When a consumer uses all its nearest supplier makes, the rounding leftover no longer makes a
+  second supplier a stop on its route (No Man's Land Water In 1 had Out 2 on its route for "0.00 car loads/min").
+
 ## 0.87.0 (beta)
 
 - **A stalled supplier's consumers go elsewhere.** The plan now counts what a supplier's machines can make right now,

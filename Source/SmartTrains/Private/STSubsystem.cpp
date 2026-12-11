@@ -745,7 +745,8 @@ void ASTSubsystem::MonitorTrains()
 			}
 		}
 		// The game's self-driving error (no path, station unreachable, ...), logged once it has lasted a while and when it
-		// clears. An invalid next stop gets the timetable written again.
+		// clears. An invalid next stop gets the timetable written again; with no way there, the job goes on from a stop the
+		// game can drive it to (WriteJob).
 		const uint8 Error = Train->IsSelfDrivingEnabled() ? static_cast<uint8>(Train->GetSelfDrivingError()) : 0;
 		if (Error != State.SelfDrivingError)
 		{
@@ -754,12 +755,15 @@ void ASTSubsystem::MonitorTrains()
 			State.bInvalidStopHandled = false;
 		}
 		const bool bLasting = Error == 0 || Time - State.SelfDrivingErrorSince >= SelfDrivingErrorLogSeconds;
-		if (Error == static_cast<uint8>(ESelfDrivingLocomotiveError::SDLE_InvalidNextStop) && !State.bInvalidStopHandled && State.bHasJob && bLasting)
+		const bool bNoWay = Error == static_cast<uint8>(ESelfDrivingLocomotiveError::SDLE_StationUnreachable)
+			|| Error == static_cast<uint8>(ESelfDrivingLocomotiveError::SDLE_NoPath);
+		if ((Error == static_cast<uint8>(ESelfDrivingLocomotiveError::SDLE_InvalidNextStop) || bNoWay) && !State.bInvalidStopHandled && State.bHasJob && bLasting)
 		{
 			State.bInvalidStopHandled = true;
-			UE_LOG(LogSmartTrains, Warning, TEXT("%s: the game says its next stop is invalid (job %d); its timetable is written again"), *STLayout::Name(Train), State.Job.Id);
+			UE_LOG(LogSmartTrains, Warning, TEXT("%s: the game says %s (job %d); its timetable is written again"), *STLayout::Name(Train),
+				bNoWay ? TEXT("it finds no way to its next stop") : TEXT("its next stop is invalid"), State.Job.Id);
 			State.WrittenStopKeys.Reset();
-			WriteJob(State, TEXT("its next stop was invalid"));
+			WriteJob(State, bNoWay ? TEXT("no way to its next stop") : TEXT("its next stop was invalid"));
 		}
 		if (Error != State.LastSelfDrivingError && bLasting)
 		{

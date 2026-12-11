@@ -963,6 +963,14 @@ bool ASTSubsystem::IsOneLine(const AFGTrain* Train, const AFGTrainStationIdentif
 	const bool bWas = Check.At > 0.0 && Check.bOneLine;
 	Check.bOneLine = STServiceMath::IsOneLine(There, Back, Own);
 	Check.At = Time;
+	Check.Between.Reset();
+	for (const void* Track : There)
+	{
+		if (!Own.Contains(Track))
+		{
+			Check.Between.Add(static_cast<const AFGBuildableRailroadTrack*>(Track));
+		}
+	}
 	if (Check.bOneLine && !bWas)
 	{
 		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s and %s are on one line (%d tracks between, no place to pass)%s"), *STLayout::Name(From), *STLayout::Name(To),
@@ -1090,8 +1098,51 @@ TArray<AFGTrainStationIdentifier*> ASTSubsystem::GetLineStops(const FSTTrainStat
 	return Stops;
 }
 
-AFGTrainStationIdentifier* ASTSubsystem::PickLineStop(const FSTTrainState& State, const TArray<AFGTrainStationIdentifier*>& Stops, FString& OutWhy) const
+const AFGTrain* ASTSubsystem::FindOncoming(const AFGTrain* Train, const AFGTrainStationIdentifier* From, const TArray<AFGTrainStationIdentifier*>& Stops)
 {
+	if (Stops.Num() == 0 || !IsOneLine(Train, From, Stops[0]))
+	{
+		return nullptr;
+	}
+	const FLineCheck* Check = mLineChecks.Find(FString::Printf(TEXT("%p>%p:%d"), From, Stops[0], IsPushPull(Train) ? 1 : 0));
+	TSet<const AFGBuildableRailroadTrack*> Watched = Check ? Check->Between : TSet<const AFGBuildableRailroadTrack*>();
+	for (const AFGTrainStationIdentifier* Stop : Stops)
+	{
+		Watched.Append(GetStationTracks(Stop));
+	}
+	for (TActorIterator<AFGTrain> It(GetWorld()); It; ++It)
+	{
+		const AFGTrain* Each = *It;
+		if (!IsValid(Each) || Each == Train || !Each->IsSelfDrivingEnabled() || Each->IsDocked())
+		{
+			continue;
+		}
+		const AFGRailroadTimeTable* TimeTable = Each->GetTimeTable();
+		const AFGTrainStationIdentifier* Next = TimeTable && TimeTable->IsValidStop(TimeTable->GetCurrentStop())
+			? TimeTable->GetStop(TimeTable->GetCurrentStop()).Station.Get() : nullptr;
+		if (!Next || Next == From || Stops.Contains(Next))
+		{
+			continue;
+		}
+		for (const AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Each))
+		{
+			if (Vehicle && Watched.Contains(Vehicle->GetTrackPosition().Track.Get()))
+			{
+				return Each;
+			}
+		}
+	}
+	return nullptr;
+}
+
+AFGTrainStationIdentifier* ASTSubsystem::PickLineStop(const FSTTrainState& State, const AFGTrainStationIdentifier* From, const TArray<AFGTrainStationIdentifier*>& Stops,
+	FString& OutWhy)
+{
+	if (const AFGTrain* Oncoming = FindOncoming(State.Train, From, Stops))
+	{
+		OutWhy = FString::Printf(TEXT("%s comes the other way along the line"), *STLayout::Name(Oncoming));
+		return nullptr;
+	}
 	TArray<bool> Free;
 	TArray<bool> WantedEarlier;
 	TArray<FString> Taken;
@@ -1135,7 +1186,7 @@ bool ASTSubsystem::BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIde
 		return false;
 	}
 	FString Why;
-	AFGTrainStationIdentifier* Pick = PickLineStop(State, Stops, Why);
+	AFGTrainStationIdentifier* Pick = PickLineStop(State, From, Stops, Why);
 	if (Pick && Pick == State.Job.Legs[Leg].Station)
 	{
 		return false;
@@ -1216,7 +1267,7 @@ void ASTSubsystem::CheckLineWait(FSTTrainState& State)
 		State.LineWaitFor.Add(Stop);
 	}
 	FString Why;
-	AFGTrainStationIdentifier* Pick = PickLineStop(State, Stops, Why);
+	AFGTrainStationIdentifier* Pick = PickLineStop(State, From, Stops, Why);
 	const double Waited = Now() - State.LineWaitSince;
 	if (!Pick)
 	{

@@ -443,6 +443,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		const bool bNoWay = Travel < 0.f || !CanReachNow(Train, Target);
 		const ESelfDrivingLocomotiveError Error = static_cast<ESelfDrivingLocomotiveError>(State.SelfDrivingError);
 		const bool bWayError = Error == ESelfDrivingLocomotiveError::SDLE_NoPath || Error == ESelfDrivingLocomotiveError::SDLE_InvalidNextStop
+			|| Error == ESelfDrivingLocomotiveError::SDLE_StationUnreachable
 			|| Error == ESelfDrivingLocomotiveError::SDLE_InvalidLocomotivePlacement;
 		const bool bCantDrive = bWayError && Now() - State.SelfDrivingErrorSince >= 60.0;
 		const double Age = Now() - State.Job.StartedAt;
@@ -693,21 +694,33 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		State.bHasJob = false;
 		return;
 	}
-	// A service whose current stop is the station the train just left (given just after it left its consumer still holding
-	// cargo, it starts at that consumer) starts at the next stop at another station instead.
-	if (State.Job.Kind == ESTJobKind::Loop && State.HasJustLeft(State.Job.Legs[State.Job.Leg].Station))
+	// A service goes on to a stop the train can drive to from where it stands: not the station it just left (given just
+	// after it left its consumer still holding cargo), nor one the game finds no way to (a push-pull train standing in the
+	// bay beside it); the next stop of its round that is one, instead (Docs/Architecture.md, "No way back").
+	if (State.Job.Kind == ESTJobKind::Loop && !(Train->IsDocked() && State.DockedStation.Get() == State.Job.Legs[State.Job.Leg].Station))
 	{
-		AFGTrainStationIdentifier* Behind = State.Job.Legs[State.Job.Leg].Station;
-		for (int32 Step = 1; Step < State.Job.Legs.Num(); ++Step)
+		auto WhyNot = [this, &State, Train](const AFGTrainStationIdentifier* Station) -> const TCHAR*
 		{
-			const int32 Next = (State.Job.Leg + Step) % State.Job.Legs.Num();
-			if (State.Job.Legs[Next].Station != Behind)
+			if (State.HasJustLeft(Station))
 			{
-				UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: just left %s; job %d starts at stop %d of %d, %s (%s)"),
-					*STLayout::Name(Train), *STLayout::Name(Behind), State.Job.Id, Next + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Next].Station), Why);
-				State.Job.Leg = Next;
-				State.Job.LegStartedAt = Now();
-				break;
+				return TEXT("just left");
+			}
+			return STLayout::IsTrainAt(Train, Station) || CanReachNow(Train, Station) ? nullptr : TEXT("the game finds no way from where it stands to");
+		};
+		AFGTrainStationIdentifier* First = State.Job.Legs[State.Job.Leg].Station;
+		if (const TCHAR* Reason = WhyNot(First))
+		{
+			for (int32 Step = 1; Step < State.Job.Legs.Num(); ++Step)
+			{
+				const int32 Next = (State.Job.Leg + Step) % State.Job.Legs.Num();
+				if (State.Job.Legs[Next].Station != First && !WhyNot(State.Job.Legs[Next].Station))
+				{
+					UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: %s %s; job %d starts at stop %d of %d, %s (%s)"), *STLayout::Name(Train), Reason,
+						*STLayout::Name(First), State.Job.Id, Next + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Next].Station), Why);
+					State.Job.Leg = Next;
+					State.Job.LegStartedAt = Now();
+					break;
+				}
 			}
 		}
 	}

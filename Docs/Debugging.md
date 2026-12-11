@@ -30,7 +30,9 @@ the console.
 | `SERVICE <train>: round n done` | A service came round to its first stop again. |
 | `JOB n ... DONE` | A Deliver or Sink job ended. |
 | `TRIP A -> B took x s (estimate was y s ...)` | Travel time learning; big differences mean the speed estimate is off. |
-| `LINE ...` | One line (push-pull): two stations with no place to pass, a train waiting in its station for a free one, going to another doing the same work, going on. A warning after 10 min of waiting means the line has as many trains as stations. |
+| `LINE ...` | One line (push-pull): two stations with no place to pass, a train waiting in its station for a free one (or while another "comes the other way along the line", 0.87.1), going to another doing the same work, going on. A warning after 10 min of waiting means the line has as many trains as stations. |
+| `SERVICE <train>: the game finds no way from where it stands to X; job n starts at stop m` / `just left X; ...` | A service started at the next stop it can drive to (0.87.1 for no way). |
+| `<train>: the game says it finds no way to its next stop (job n)` (Warning) | The game's self-driving found no path for 5 s; the job is written again from a stop it can reach. |
 | `PARK` | A train without a service got its autopilot switched off where it stands, with the reason. |
 | `WOULD JOB` | Observe-only mode: the job it would have given. |
 | `FLEET ...` | Once a minute: managed trains moving loaded or empty, docked, standing, switching patterns, without a service. |

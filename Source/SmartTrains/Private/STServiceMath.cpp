@@ -199,9 +199,10 @@ TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 		return Offers[A].Distance != Offers[B].Distance ? Offers[A].Distance < Offers[B].Distance : A < B;
 	});
 	double Left = FMath::Max(0.0, Need);
+	const double Sliver = Left * SliverShare;
 	for (const int32 Index : Order)
 	{
-		if (Left <= 0.0)
+		if (Left <= Sliver)
 		{
 			break;
 		}
@@ -220,7 +221,12 @@ TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 	}
 	if (Left > 0.0 && Order.Num() > 0)
 	{
-		Taken[Order[0]] += Left;
+		int32 To = Order[0];
+		for (int32 Index = 0; Left <= Sliver && Index < Taken.Num(); ++Index)
+		{
+			To = Taken[Index] > Taken[To] ? Index : To;
+		}
+		Taken[To] += Left;
 	}
 	return Taken;
 }

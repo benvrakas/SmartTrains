@@ -28,8 +28,11 @@ namespace STServiceMath
 
 	// Takes Need from the offers in order of score, then distance: the first with spare rate, then the next for the
 	// rest; an offer whose spare isn't known takes all that is left. What no offer has room for goes to the first offer
-	// anyway. Returns the amount taken from each offer, in Offers' order, and lowers their Spare.
+	// anyway; a sliver left (at most SliverShare of Need) to the offer already giving most, so it adds no stop. Returns
+	// the amount taken from each offer, in Offers' order, and lowers their Spare.
 	TArray<double> Allocate(double Need, TArray<FOffer>& Offers);
+	// Share of a need too small to make another supplier a stop (rounding, a supplier making a hair less).
+	constexpr double SliverShare = 0.01;
 
 	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a service train standing at its anchor goes
 	// now. Stay; Needed: another train needs the station; Short: a consumer runs short of what its round brings; Round:

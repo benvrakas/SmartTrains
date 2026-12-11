@@ -272,9 +272,14 @@ private:
 	// The stations leg Leg may be done at, leaving From: its own first, then by travel time the others on one line with
 	// From doing the same work, about as far. Empty when its own isn't on one line with From.
 	TArray<AFGTrainStationIdentifier*> GetLineStops(const FSTTrainState& State, const AFGTrainStationIdentifier* From, int32 Leg);
-	// Of Stops, the one to go to now: the first free one no train waiting longer wants; null to wait. OutWhy says what
-	// takes the others.
-	AFGTrainStationIdentifier* PickLineStop(const FSTTrainState& State, const TArray<AFGTrainStationIdentifier*>& Stops, FString& OutWhy) const;
+	// Of Stops, the one to go to now leaving From: the first free one no train waiting longer wants; null to wait, also
+	// while another train comes the other way along the line (FindOncoming). OutWhy says what takes the others.
+	AFGTrainStationIdentifier* PickLineStop(const FSTTrainState& State, const AFGTrainStationIdentifier* From, const TArray<AFGTrainStationIdentifier*>& Stops,
+		FString& OutWhy);
+	// A train coming the other way along the line from From to Stops: self-driving and not docked, on the tracks between
+	// or in a station of Stops, its next stop none of Stops. The two would meet head on (Docs/Architecture.md, "One
+	// line").
+	const AFGTrain* FindOncoming(const AFGTrain* Train, const AFGTrainStationIdentifier* From, const TArray<AFGTrainStationIdentifier*>& Stops);
 	// A service train about to drive on from From toward leg Leg: true if it must first wait for a free station (it then
 	// stands with its autopilot off, bLineWait), or go to another station than the leg names.
 	bool BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIdentifier* From, int32 Leg);
@@ -286,6 +291,8 @@ private:
 	{
 		bool bOneLine = false;
 		double At = 0.0;
+		// The tracks between the two stations (theirs left out).
+		TSet<const AFGBuildableRailroadTrack*> Between;
 	};
 	TMap<FString, FLineCheck> mLineChecks;
 	// The tracks of the game pathfinder's route from Train to Station, from the locomotive with the shortest one, as

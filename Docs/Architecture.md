@@ -333,6 +333,12 @@ walks round the line, like the teeth of a harmonic drive.
   self-driving train that isn't docked has it as its next stop (on its way there, or held back by Auto Trains or a
   signal). A train docked elsewhere with it as its next stop hasn't taken it yet. A train standing with its autopilot
   off hasn't taken it either.
+- **Nothing coming the other way** (`FindOncoming`, 0.87.1): no other self-driving train that isn't docked stands on
+  the tracks between (`FLineCheck::Between`) or in a station at the far end, with its next stop not there (so it comes
+  this way). Free stations at both ends weren't enough: on the IB water line on 2026-12-10 the Out 2 train left for In 2
+  four seconds before the In 1 train left for Out 1, the two met on the 100 m track, Auto Trains let one pass through
+  the other, and the Out 2 train ended up standing in In 1, from where In 2 (the bay beside it) can't be reached. Both
+  trains stood from then on.
 - **The same work** (`MakeSameWork`, `GetLineStops`): another supplier (for a pickup) or consumer (for its delivery)
   on one line with the station it leaves, where every car working at the stop stands beside a Supply (or Demand)
   platform of its item, no more than twice as far as its own plus 60 s. Its own comes first, the others by travel
@@ -550,6 +556,12 @@ would mean "everything".
 - **Only where it can get to (0.64.0)**: a delivery or Sink trip goes only to a station the game's pathfinder can drive
   the train to from where it is (`CanReachNow`). A trip under way is given up once it can't. Sink trips to stations the
   train couldn't reach in its direction stood on a main line with no path.
+- **A service too (0.87.1)**: `WriteJob` starts a service at a stop the game can drive the train to (`CanReachNow`,
+  or it stands in that station); the next stop of its round that is one, else. A self-driving error saying it has no
+  way (`SDLE_StationUnreachable`, `SDLE_NoPath`) has its job written again after 5 s, which moves it on the same way,
+  and a delivery gives up on `SDLE_StationUnreachable` as on the other way errors. Before, nothing moved a service train
+  the game couldn't drive to its next stop: the IB water train standing in In 1 waited for In 2 (the bay beside it) for
+  hours.
 
 A train without a service (it fits no consumer, its consumer went away, or no stop could be made) gets self-driving
 switched off where it stands (`Park`) with the reason kept for readouts (`FSTTrainState::IdleReason`).
