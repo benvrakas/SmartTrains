@@ -277,7 +277,10 @@ A train given another consumer first gets rid of cargo its new service doesn't c
 loads nothing meanwhile. `FSTTrainState::ClearingSince` marks when it started. Deliveries and Sink trips unload only
 that cargo (`MakeUnloadJob`'s `Keep`, 0.59.0): before, they also unloaded cargo the new service carries in that car, at
 whatever consumer took it. A station the train stands in past the stop point isn't picked (0.59.0, "Behind its
-stop").
+stop"). The check runs against the service planned as if its cars were empty (`MakeServiceJob`'s `bAsEmpty`, 0.90.1):
+a car holding other cargo loads nothing (0.88.0), so a train whose every car held some had no service job and stood
+idle with "no car can load" instead of clearing (IB, 2026-12-11: a water train given the Rocky Desert Encased Uranium
+Cell service, still counted as one of its 2 trains).
 - **Deliver** (`ESTJobKind::Deliver`, `MakeUnloadJob`), one stop each, unloading once: its old consumer (its service's
   `AnchorStation`) first, then the nearest other consumer whose platforms take some of it. Each consumer gets one try
   per clearing (`FSTTrainState::ClearTried`), and one it can't finish at is given up (0.58.0: no way there from its last

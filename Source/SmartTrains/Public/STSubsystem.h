@@ -356,9 +356,9 @@ private:
 	// the kind of job it just finished (ESTJobKind::Loop: none): after a Deliver whatever it still holds goes to a Sink, after a
 	// Sink it starts its service with what is left.
 	void UpdateTrainJob(FSTTrainState& State, ESTJobKind After = ESTJobKind::Loop);
-	// State's job on Service: its slots' cars, the supplier each car loads at, and the stops. False with OutWhy if no stop
-	// could be made.
-	bool MakeServiceJob(const FSTTrainState& State, const FSTService& Service, FSTJob& OutJob, FString& OutWhy) const;
+	// State's job on Service: its slots' cars, the supplier each car loads at, and the stops. bAsEmpty: planned as if its
+	// cars held nothing (what switching patterns compares against). False with OutWhy if no stop could be made.
+	bool MakeServiceJob(const FSTTrainState& State, const FSTService& Service, FSTJob& OutJob, FString& OutWhy, bool bAsEmpty = false) const;
 	// What State's train holds that its new service doesn't carry in that car: false if nothing.
 	bool HoldsOtherCargo(const FSTTrainState& State, const FSTJob& Service) const;
 	// Unloads (once) what State's train holds at Station's unloading platforms of the right items (Deliver), or at its

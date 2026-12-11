@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.1 (beta)
+
+- **Fix: a train moved to another station's service with every car holding its old cargo stood idle.** Since 0.88.0
+  it said "no car can load ... it holds Water" and did nothing, while still counting as one of the new station's
+  trains, so that station got fewer deliveries. It now unloads the old cargo first (at a station that uses it, else
+  at a Sink), like any train switching patterns.
+
 ## 0.90.0 (beta)
 
 - **A new train joins a station's service only when it stands beside that station.** A train you manage starts on a

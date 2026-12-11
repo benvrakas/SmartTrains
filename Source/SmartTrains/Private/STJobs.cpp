@@ -122,7 +122,7 @@ namespace
 
 //~ Jobs
 
-bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& Service, FSTJob& OutJob, FString& OutWhy) const
+bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& Service, FSTJob& OutJob, FString& OutWhy, bool bAsEmpty) const
 {
 	OutJob = FSTJob();
 	AFGTrain* Train = State.Train;
@@ -162,8 +162,12 @@ bool ASTSubsystem::MakeServiceJob(const FSTTrainState& State, const FSTService& 
 	TMap<AFGFreightWagon*, UClass*> ItemOf;
 	// Whether Car may load at a platform set as Config: not while it holds an item the platform isn't set to, as cars
 	// never mix items but for those one platform is set to together (Docs/Architecture.md, "Transfer check").
-	auto LoadsHere = [](AFGFreightWagon* Car, const FSTPlatformConfig* Config)
+	auto LoadsHere = [bAsEmpty](AFGFreightWagon* Car, const FSTPlatformConfig* Config)
 	{
+		if (bAsEmpty)
+		{
+			return true;
+		}
 		for (const TPair<UClass*, int32>& Held : STLayout::GetCarCargo(Car))
 		{
 			if (!Config->FindRule(Held.Key))
@@ -524,7 +528,11 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	}
 	FSTJob Service;
 	FString Why;
-	if (!Assigned || !MakeServiceJob(State, *Assigned, Service, Why))
+	// A car holding cargo its pattern doesn't carry loads nothing, so a train whose every car does has no service job:
+	// planned as if empty, it clears that cargo first like any train switching patterns.
+	FString EmptyWhy;
+	if (!Assigned || (!MakeServiceJob(State, *Assigned, Service, Why)
+		&& (After == ESTJobKind::Sink || !MakeServiceJob(State, *Assigned, Service, EmptyWhy, true) || !HoldsOtherCargo(State, Service))))
 	{
 		const FString Reason = Assigned ? Why : State.IdleReason;
 		if (State.bHasJob)
