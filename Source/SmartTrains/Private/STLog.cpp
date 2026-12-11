@@ -17,7 +17,7 @@ namespace
 	// The writer wakes at least this often to write what has queued up. [s]
 	constexpr float WriteSeconds = 0.25f;
 
-	FString LogPath(int32 Index)
+	FString SmartTrainsLogPath(int32 Index)
 	{
 		const FString Folder = FPaths::ProjectLogDir() / TEXT("SmartTrains");
 		return Index == 0 ? Folder / TEXT("SmartTrains.log") : Folder / FString::Printf(TEXT("SmartTrains.%d.log"), Index);
@@ -84,8 +84,8 @@ namespace
 			}
 			if (!File)
 			{
-				IFileManager::Get().MakeDirectory(*FPaths::GetPath(LogPath(0)), true);
-				File = IFileManager::Get().CreateFileWriter(*LogPath(0), FILEWRITE_Append | FILEWRITE_AllowRead);
+				IFileManager::Get().MakeDirectory(*FPaths::GetPath(SmartTrainsLogPath(0)), true);
+				File = IFileManager::Get().CreateFileWriter(*SmartTrainsLogPath(0), FILEWRITE_Append | FILEWRITE_AllowRead);
 				if (!File)
 				{
 					return;
@@ -103,10 +103,10 @@ namespace
 				delete File;
 				File = nullptr;
 				IFileManager& Files = IFileManager::Get();
-				Files.Delete(*LogPath(KeptFiles - 1), false, true, true);
+				Files.Delete(*SmartTrainsLogPath(KeptFiles - 1), false, true, true);
 				for (int32 Index = KeptFiles - 2; Index >= 0; --Index)
 				{
-					Files.Move(*LogPath(Index + 1), *LogPath(Index), true, true, false, true);
+					Files.Move(*SmartTrainsLogPath(Index + 1), *SmartTrainsLogPath(Index), true, true, false, true);
 				}
 			}
 		}
@@ -191,7 +191,7 @@ void STLog::Start()
 	}
 	GWriter = new FWriter();
 	UE_LOG(LogSmartTrains, Display, TEXT("SmartTrains writes its log to %s (warnings and errors also here)"),
-		*FPaths::ConvertRelativePathToFull(LogPath(0)));
+		*FPaths::ConvertRelativePathToFull(SmartTrainsLogPath(0)));
 }
 
 void STLog::Stop()
