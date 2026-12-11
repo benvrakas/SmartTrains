@@ -423,27 +423,34 @@ How it works:
      (`FindTrainNeeding`, `FindGameRoute`). So a train Auto Trains or a signal holds back still counts, and it works
      the same with signals and without Auto Trains. Routes are kept per train while it drives along them, at most
      4 searches per monitor pass. Trains waiting at their anchors don't count.
-   - **Nothing more moves at the anchor** (`HasAnchorWork` false), **its cars loading there are full** (`IsServiceFull`
-     for that stop: every car at 98 %; none loading there counts as full) **and its round moves half a full load**
-     (`SupplyShare`). `GetRoundMoves` follows its stops before the anchor, leaving now: a load takes what the platform
-     will hold when the train gets there, less what trains heading there first will take; an unload what the platform
-     will have room for then (its room plus what its factory takes at most until then, up to the whole platform). Each
-     car counts its loads or its unloads, whichever is more, against the cars working on the round, full. Since 0.69.2
-     a supply platform counts what it holds plus what its machines make until the train gets there, up to its
-     capacity. A machine makes its recipe rate times its current productivity (`GetSupplyRateNow`; one shared by
-     several supply platforms of the station counts in equal parts), so a stalled factory counts as making nothing.
-     Before, on a 1 h 9 min round an empty Encased Uranium Cell train waited about 33 min for half a load, then drove
-     35 min to it. So a gathering train facing a full consumer stays and docks again as room appears, and once emptied
-     waits for its suppliers to hold half a load; a distributing train waits to be full, then for its consumers to take
-     half a load; a merged one counts its loading and its unloading cars together. Before 0.86.0 a consumer counted
-     only its round's loads (`GetRoundSupply`) and a push supplier only its unloads (`GetRoundDemand`).
-   - **A consumer on its round runs short of an item the round brings** (`FindShortItems`) **and the round moves half a
-     full load of those items** (`GetRoundMoves` over those items). The round brings an item the anchor unloads that
-     its car holds none of, or one another stop unloads that its car holds. Running short means the item's platform
-     runs dry before the train could unload there, leaving now: it holds less than the factory's top rate from it times
-     the time until then (`GetArrivals`: the trips and stays of its round; the service's round trip when a trip isn't
-     known), or nothing at all when the rate isn't known (`STServiceMath::IsRunningShort`). This goes before the
-     anchor's own work, so a train still unloading other cargo leaves with it. Since 0.65.2.
+   - **A consumer on its round is due** (`FindDueItems`) **and its round brings it something** (`GetRoundShare` over
+     those items above 0), since 0.89.0 with no minimum. Due means the item's platform would run out less than
+     `DueMarginSeconds` (60 s) after the train got there leaving now: it lasts what it holds over the factory's top rate
+     from it, past the time until then (`GetArrivals`: the trips and stays of its round; the service's round trip when a
+     trip isn't known), or it is empty when the rate isn't known (`STServiceMath::SecondsToSpare`). The round brings an
+     item the anchor unloads that its car holds none of, or one another stop unloads that its car holds. This goes before
+     the anchor's own work, so a train still unloading other cargo leaves with it. Since 0.65.2; until 0.89.0 it went
+     only with half a load of those items, so a slow item kept a factory waiting.
+   - **Nothing more moves at the anchor** (`HasAnchorWork` false) **and its round moves a full load**
+     (`STServiceMath::FullRound`, 98 %), car by car. `GetRoundShare` follows its stops before the anchor, leaving now: a
+     load takes what the platform will hold when the train gets there, less what trains heading there first will take;
+     an unload what the platform will have room for then (its room plus what its factory takes at most until then, up
+     to the whole platform). Each car counts its loads or its unloads, whichever is more, as a share of the car full,
+     and the round's share is their average, so every car counts alike whatever it carries. A supply platform counts
+     what it holds plus what its machines make until the train gets there (`GetSupplyRateNow`: recipe rate times
+     current productivity, so a stalled factory counts as making nothing).
+     - So a train waits for full cars as long as no consumer on its round needs it, and its most urgent consumer
+       sets when it goes: a merged train of Sulfuric Acid and Pressure Conversion Cubes leaves on the acid consumer's
+       clock with what cubes it has, and a train of a slow item alone waits as long as its consumer's stock lasts.
+       Throughput is what each stop loads and unloads, which full cars do best. A consumer that isn't using its item
+       never comes due, so a train facing it waits for room for a full load, or for another train to need the
+       station.
+     - Before 0.89.0 the round had to move half a load (`SupplyShare`), counted in inventory units, so litres outweighed
+       items 1,500 to 1 on a mixed train, and the cars loading at the anchor had to be full first (`IsServiceFull`),
+       however long that took: on IB on 2026-12-10 the Sulfuric Acid and Pressure Conversion Cube trains stood at
+       their acid supplier until the other train needed the station, with their rounds at 55 to 96 % of a load.
+       Before 0.86.0 a consumer counted only its round's loads (`GetRoundSupply`) and a push supplier only its unloads
+       (`GetRoundDemand`).
    - Its service changed, it was held, a player switched its autopilot on, or a player drove it out of the station.
 
    A player sitting in the driver's seat (autopilot off) doesn't end the wait: it holds while the train is in the

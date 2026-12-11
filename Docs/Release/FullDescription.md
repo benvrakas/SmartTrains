@@ -57,10 +57,12 @@ gets follows how much it needs compared with the rest of your network. You don't
   and drop each consumer its share; a car carrying the same item for two consumers unloads at each. No setting: it
   happens where it saves at least a quarter of a train, and the station menu shows the route.
 - **Where a train waits:** between rounds a train waits at a station only its own service uses, so it blocks no one:
-  usually its consumer, or the supplier it alone loads at. At a consumer an emptied train waits until its round will
-  bring at least half a load; a full one whose consumer has no room docks again as the factory makes room. At a
-  supplier it waits to be full, then until its consumers will take half a load. It leaves sooner when a consumer is
-  running short, and at once if another train needs the station. It waits standing in the station with its autopilot
+  usually its consumer, or the supplier it alone loads at. It goes when its round will move full cars (each car
+  counted by how full it is, whatever it carries), or as soon as a consumer on its round would otherwise run out before
+  it got there, with whatever it has for it, and at once if another train needs the station. So slow items like
+  Pressure Conversion Cubes ride along on their consumer's clock instead of holding a train for half a car, and a
+  train of several items leaves when its most urgent consumer needs it. While it waits it docks again as cargo can
+  move. It waits standing in the station with its autopilot
   off, not docked, so you can open the train and the platforms. The Mods menu setting **Wait for full cars** (off by
   default) makes it wait at loading stops until its cars are full and at its waiting station until they are full or
   empty.

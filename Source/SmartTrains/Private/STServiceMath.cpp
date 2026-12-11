@@ -231,22 +231,21 @@ TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 	return Taken;
 }
 
-STServiceMath::EAnchorExit STServiceMath::DecideAnchorExit(bool bNeeded, bool bShort, int64 ShortMoves, int64 ShortFull, bool bAnchorWork, bool bLoadsFull,
-	int64 Moves, int64 Full, double Share)
+STServiceMath::EAnchorExit STServiceMath::DecideAnchorExit(bool bNeeded, bool bDue, bool bAnchorWork, double RoundShare)
 {
 	if (bNeeded)
 	{
 		return EAnchorExit::Needed;
 	}
-	if (bShort && ShortFull > 0 && ShortMoves >= ShortFull * Share)
+	if (bDue)
 	{
-		return EAnchorExit::Short;
+		return EAnchorExit::Due;
 	}
-	if (bAnchorWork || !bLoadsFull)
+	if (bAnchorWork)
 	{
 		return EAnchorExit::Stay;
 	}
-	return Full <= 0 || Moves >= Full * Share ? EAnchorExit::Round : EAnchorExit::Stay;
+	return RoundShare < 0.0 || RoundShare >= FullRound ? EAnchorExit::Full : EAnchorExit::Stay;
 }
 
 double STServiceMath::TrainsFor(double Need)
@@ -393,9 +392,13 @@ TArray<TArray<int32>> STServiceMath::MergeParts(const TArray<FMergePart>& Parts,
 	return Result;
 }
 
-bool STServiceMath::IsRunningShort(double OnPlatform, double PerSecond, double Seconds)
+double STServiceMath::SecondsToSpare(double OnPlatform, double PerSecond, double Seconds)
 {
-	return OnPlatform <= 0.0 || (PerSecond > 0.0 && OnPlatform < PerSecond * FMath::Max(0.0, Seconds));
+	if (OnPlatform <= 0.0)
+	{
+		return -FMath::Max(0.0, Seconds);
+	}
+	return PerSecond > 0.0 ? OnPlatform / PerSecond - FMath::Max(0.0, Seconds) : TNumericLimits<double>::Max();
 }
 
 double STServiceMath::RoundSeconds(const TArray<TArray<double>>& Seconds, const TArray<int32>& Order)

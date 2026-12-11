@@ -35,21 +35,21 @@ namespace STServiceMath
 	constexpr double SliverShare = 0.01;
 
 	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a service train standing at its anchor goes
-	// now. Stay; Needed: another train needs the station; Short: a consumer runs short of what its round brings; Round:
-	// its round has enough to do.
+	// now. Stay; Needed: another train needs the station; Due: a consumer on its round would run out before it got there
+	// waiting longer; Full: its round moves a full load.
 	enum class EAnchorExit : uint8
 	{
 		Stay,
 		Needed,
-		Short,
-		Round,
+		Due,
+		Full,
 	};
-	// Another train needing the station sends it at once. A consumer on its round running short (bShort) sends it once
-	// the round moves Share of a full load of the short items (ShortMoves of ShortFull). Otherwise it stays while cargo
-	// can still move at the anchor (bAnchorWork) and until the cars loading there are full (bLoadsFull), then goes once
-	// the round moves Share of a full load (Moves of Full).
-	EAnchorExit DecideAnchorExit(bool bNeeded, bool bShort, int64 ShortMoves, int64 ShortFull, bool bAnchorWork, bool bLoadsFull, int64 Moves, int64 Full,
-		double Share);
+	// Another train needing the station sends it at once, then a consumer due (bDue, the round bringing it something).
+	// Otherwise it stays while cargo can still move at the anchor (bAnchorWork), and goes once its round moves a full load:
+	// RoundShare, each working car's share of a full car (below 0: no car works on the round).
+	EAnchorExit DecideAnchorExit(bool bNeeded, bool bDue, bool bAnchorWork, double RoundShare);
+	// A round moving this share of a full load, car by car, counts as full (fluids and stacks rarely end at the top).
+	constexpr double FullRound = 0.98;
 
 	// Merging services (Docs/Architecture.md, "Merging services"). A service's car: the platform position it stands at
 	// (from its consumer station), its items (an id: cars at one position with the same id are one shared car) and what
@@ -90,9 +90,9 @@ namespace STServiceMath
 	TArray<TArray<int32>> MergeParts(const TArray<FMergePart>& Parts, TFunctionRef<double(const FMergePart& Part)> RoundSeconds,
 		TFunctionRef<bool(const TArray<int32>& Group)> Kept, TFunctionRef<bool(const TArray<int32>& Group)> Fits);
 
-	// Whether a consumer platform holding OnPlatform runs dry before a train leaving now is back in Seconds; its factory
-	// takes at most PerSecond from it (below 0: not known). An empty platform always runs short.
-	bool IsRunningShort(double OnPlatform, double PerSecond, double Seconds);
+	// How long a consumer platform holding OnPlatform lasts after a train leaving now gets there in Seconds; its factory
+	// takes at most PerSecond from it (below 0: not known, it lasts until empty). Below 0: it runs out first.
+	double SecondsToSpare(double OnPlatform, double PerSecond, double Seconds);
 
 	// The order of a service's pickups (Docs/Architecture.md, "A train's service"). Seconds[From][To] is the travel time
 	// between two of its stations, index 0 the consumer and 1 to N the pickups; below 0 means no known way. Returns the

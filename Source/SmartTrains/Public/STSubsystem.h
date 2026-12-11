@@ -228,18 +228,20 @@ private:
 	// When the train would reach each stop of its job leaving its anchor (the last stop) now, its anchor last: travel and
 	// the stays before. [s] -1 from the first trip with no known way.
 	TArray<double> GetArrivals(const FSTTrainState& State) const;
-	// What its round before the anchor would move leaving now: each car's loads or unloads, whichever is more (OutMoves),
-	// and the cars working on it full (OutFull); a fluid in inventory units. A load takes what its platform will hold when
-	// the train gets there, less what trains heading there first take; an unload what its platform will have room for
-	// then. With Items, only the work on those items counts.
-	void GetRoundMoves(const FSTTrainState& State, int64& OutMoves, int64& OutFull, const TSet<UClass*>* Items = nullptr) const;
+	// What its round before the anchor would move leaving now, as a share of a full load car by car: each working car's
+	// loads or unloads, whichever is more, of what it holds full, averaged over the cars (every car counts alike, any item
+	// or fluid). A load takes what its platform will hold when the train gets there, less what trains heading there first
+	// take; an unload what its platform will have room for then. With Items, only the work on those items counts. -1 when
+	// no car works on the round.
+	double GetRoundShare(const FSTTrainState& State, const TSet<UClass*>* Items = nullptr) const;
 	// What the machines behind supply platform Platform make of Item per second now (recipe rate times productivity),
 	// a machine shared by several of the station's supply platforms counted in equal parts.
 	double GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;
-	// The items a consumer platform the train unloads at runs short of before the train could unload there, leaving its
-	// anchor now (STServiceMath::IsRunningShort): at its anchor what it loads again (its car holds none left), elsewhere
-	// what its car holds. OutWhy says how much each platform holds.
-	TSet<UClass*> FindShortItems(const FSTTrainState& State, FString& OutWhy) const;
+	// The items a consumer platform the train unloads at is due for: it would run out less than DueMarginSeconds after the
+	// train got there leaving its anchor now (STServiceMath::SecondsToSpare): at its anchor what it loads again (its car
+	// holds none left), elsewhere what its car holds. OutWhy says how much each such platform holds; OutNext names the
+	// consumer that runs out soonest and when, for readouts.
+	TSet<UClass*> FindDueItems(const FSTTrainState& State, FString& OutWhy, FString& OutNext) const;
 	// The most per second the factory behind the Demand platform Platform takes of Item (its demand's slot); below 0 if
 	// not known.
 	double GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const;

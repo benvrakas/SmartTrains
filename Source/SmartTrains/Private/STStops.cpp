@@ -27,9 +27,9 @@
 
 namespace
 {
-	// A round is worth driving once it moves this share of a full load: its suppliers hold it for the train, or its
-	// consumers take it.
-	constexpr double SupplyShare = 0.5;
+	// A consumer counts as due this long before it would run out, so the train gets there before its platform is empty.
+	// [s]
+	constexpr double DueMarginSeconds = 60.0;
 	// How often a train waiting at its anchor is looked at again. [s]
 	constexpr double ConsumerCheckSeconds = 2.0;
 	// A train set to dock again where it stands that isn't docked after this long goes on. [s]
@@ -152,14 +152,12 @@ namespace
 	}
 }
 
-void ASTSubsystem::GetRoundMoves(const FSTTrainState& State, int64& OutMoves, int64& OutFull, const TSet<UClass*>* Items) const
+double ASTSubsystem::GetRoundShare(const FSTTrainState& State, const TSet<UClass*>* Items) const
 {
-	OutMoves = 0;
-	OutFull = 0;
 	const int32 Count = State.Job.Legs.Num();
 	if (Count < 2)
 	{
-		return;
+		return -1.0;
 	}
 	// What other trains heading for a station (or docked there) will load first, by platform and item. Trains waiting at
 	// their anchors aren't heading anywhere yet.
@@ -233,11 +231,18 @@ void ASTSubsystem::GetRoundMoves(const FSTTrainState& State, int64& OutMoves, in
 			InCar += Work.bLoad ? Moves : -Moves;
 		}
 	}
+	double Sum = 0.0;
+	int32 Cars = 0;
 	for (const TPair<const AFGRailroadVehicle*, TPair<int64, int64>>& Each : Moved)
 	{
-		OutMoves += FMath::Max(Each.Value.Key, Each.Value.Value);
-		OutFull += Capacity.FindRef(Each.Key);
+		const int64 Most = Capacity.FindRef(Each.Key);
+		if (Most > 0)
+		{
+			Sum += FMath::Min(1.0, static_cast<double>(FMath::Max(Each.Value.Key, Each.Value.Value)) / Most);
+			++Cars;
+		}
 	}
+	return Cars > 0 ? Sum / Cars : -1.0;
 }
 
 double ASTSubsystem::GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
@@ -268,9 +273,11 @@ double ASTSubsystem::GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Plat
 	return PerMinute / 60.0;
 }
 
-TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& OutWhy) const
+TSet<UClass*> ASTSubsystem::FindDueItems(const FSTTrainState& State, FString& OutWhy, FString& OutNext) const
 {
 	OutWhy.Reset();
+	OutNext.Reset();
+	double Soonest = TNumericLimits<double>::Max();
 	TSet<UClass*> Items;
 	if (!State.bHasJob || State.Job.Legs.Num() == 0)
 	{
@@ -295,7 +302,15 @@ TSet<UClass*> ASTSubsystem::FindShortItems(const FSTTrainState& State, FString& 
 			const double OnPlatform = CountOnPlatform(Platform, Work.Item);
 			const double PerSecond = GetConsumerRate(Platform, Work.Item.Get());
 			const double Seconds = Arrive[LegIndex] >= 0.0 ? Arrive[LegIndex] : Pattern ? Pattern->RoundTrip : 0.0;
-			if (STServiceMath::IsRunningShort(OnPlatform, PerSecond, Seconds))
+			const double Spare = STServiceMath::SecondsToSpare(OnPlatform, PerSecond, Seconds);
+			if (Spare < Soonest && Spare < TNumericLimits<double>::Max())
+			{
+				Soonest = Spare;
+				const double Wait = FMath::Max(0.0, Spare - DueMarginSeconds);
+				OutNext = FString::Printf(TEXT("before %s runs out of %s (in %s)"), *STLayout::Name(State.Job.Legs[LegIndex].Station.Get()), *STNames::Item(Work.Item),
+					*(Wait < 120.0 ? FString::Printf(TEXT("%.0f s"), Wait) : FString::Printf(TEXT("%.0f min"), Wait / 60.0)));
+			}
+			if (Spare <= DueMarginSeconds)
 			{
 				Items.Add(Work.Item.Get());
 				Short.Add(FString::Printf(TEXT("%s at %s (platform %.0f, %s, there in %.0f s)"), *STNames::Item(Work.Item), *STLayout::Name(State.Job.Legs[LegIndex].Station.Get()),
@@ -629,54 +644,32 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	const AFGTrain* Needing = FindTrainNeeding(Station, Train);
 	FString Work;
 	const bool bWork = !Needing && HasAnchorWork(State, Work);
-	FString Short;
-	const TSet<UClass*> ShortItems = Needing ? TSet<UClass*>() : FindShortItems(State, Short);
-	// The cars loading here: how full they are.
-	int64 Loaded = 0;
-	int64 Loads = 0;
-	for (const FSTCarWork& Each : State.Job.Legs.Last().Work)
-	{
-		if (Each.bLoad)
-		{
-			Loaded += FMath::Min(CountInCar(Each.Car, Each.Item), Each.PlannedAmount);
-			Loads += Each.PlannedAmount;
-		}
-	}
-	const bool bLoadsFull = Loads == 0 || IsServiceFull(State, State.Job.Legs.Num() - 1);
-	// What its round would move leaving now, of everything and of the items a consumer runs short of.
-	int64 Moves = 0;
-	int64 Full = 0;
-	if (!Needing)
-	{
-		GetRoundMoves(State, Moves, Full);
-	}
-	int64 ShortMoves = 0;
-	int64 ShortFull = 0;
-	if (ShortItems.Num() > 0)
-	{
-		GetRoundMoves(State, ShortMoves, ShortFull, &ShortItems);
-	}
-	const STServiceMath::EAnchorExit Exit = STServiceMath::DecideAnchorExit(Needing != nullptr, ShortItems.Num() > 0, ShortMoves, ShortFull, bWork, bLoadsFull, Moves, Full,
-		SupplyShare);
-	// What its round would do now, the shortage, why it stands and why it waits (for readouts).
-	const FString RoundWhy = FString::Printf(TEXT("its round would move %lld of a full load of %lld by the time it gets to each stop"), Moves, Full);
-	const FString ShortWhy = FString::Printf(TEXT("a consumer on its round runs short of %s; its round would move %lld of a full load of %lld of it"), *Short, ShortMoves, ShortFull);
-	const FString StandWhy = bWork ? Work : !bLoadsFull ? FString(TEXT("its cars loading here aren't full and the platforms have nothing more for them now"))
-		: FString(TEXT("nothing more moves here now"));
+	// A consumer on its round due (it would run out before the train got there waiting longer), and its round bringing
+	// something of those items; what its round would move leaving now, car by car (Docs/Architecture.md, "Leaving the
+	// anchor").
+	FString Due;
+	FString Next;
+	const TSet<UClass*> DueItems = Needing ? TSet<UClass*>() : FindDueItems(State, Due, Next);
+	const bool bDue = DueItems.Num() > 0 && GetRoundShare(State, &DueItems) > 0.0;
+	const double RoundShare = Needing ? -1.0 : GetRoundShare(State);
+	const STServiceMath::EAnchorExit Exit = STServiceMath::DecideAnchorExit(Needing != nullptr, bDue, bWork, RoundShare);
+	// What its round would do now, why it stands and what it waits for (for readouts).
+	const FString RoundWhy = FString::Printf(TEXT("its round would move %.0f %% of a full load, car by car, by the time it gets to each stop"),
+		100.0 * FMath::Max(0.0, RoundShare));
+	const FString DueWhy = FString::Printf(TEXT("a consumer on its round would run out before it got there waiting longer: %s"), *Due);
+	const FString StandWhy = bWork ? Work : FString(TEXT("nothing more moves here now"));
 	const FString WaitWhy = bWork ? FString(TEXT("cargo can move here again, so it docks again"))
-		: !bLoadsFull ? FString::Printf(TEXT("%.0f %% full; it goes when full, when a consumer on its round runs short, or when another train needs the station"),
-			100.0 * Loaded / Loads)
-		: FString::Printf(TEXT("it goes when its round would move %.0f %% of a load (now %.0f %%), when a consumer on its round runs short, or when another train needs the station"),
-			SupplyShare * 100.0, Full > 0 ? 100.0 * Moves / Full : 0.0);
+		: FString::Printf(TEXT("it goes when its round would move a full load (now %.0f %%)%s, or when another train needs the station"),
+			100.0 * FMath::Max(0.0, RoundShare), Next.IsEmpty() ? TEXT("") : *(TEXT(", ") + Next));
 	switch (Exit)
 	{
 	case STServiceMath::EAnchorExit::Needed:
 		EndAnchorWait(State, FString::Printf(TEXT("%s needs the station"), *STLayout::Name(Needing)), true);
 		return;
-	case STServiceMath::EAnchorExit::Short:
-		EndAnchorWait(State, ShortWhy, true);
+	case STServiceMath::EAnchorExit::Due:
+		EndAnchorWait(State, DueWhy, true);
 		return;
-	case STServiceMath::EAnchorExit::Round:
+	case STServiceMath::EAnchorExit::Full:
 		EndAnchorWait(State, RoundWhy, true);
 		return;
 	case STServiceMath::EAnchorExit::Stay:
@@ -694,8 +687,8 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	if (!State.bConsumerWaitLogged)
 	{
 		State.bConsumerWaitLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s waits at %s, standing with its autopilot off: %s, %s%s; %s"), *STLayout::Name(Train), *STLayout::Name(Station),
-			*StandWhy, *RoundWhy, ShortItems.Num() > 0 ? *(TEXT("; ") + ShortWhy) : TEXT(""), *WaitWhy);
+		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s waits at %s, standing with its autopilot off: %s, %s; %s"), *STLayout::Name(Train), *STLayout::Name(Station),
+			*StandWhy, *RoundWhy, *WaitWhy);
 	}
 	// Cargo can move again (room for what it holds, or stock for its room): it docks again where it stands and moves it;
 	// a train that can't goes on. Not as its dock ends: the station frees itself only after that.

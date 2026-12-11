@@ -159,29 +159,25 @@ bool FSTServiceSupplierTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Leaving the anchor: a train another needs goes at once, then a consumer running short sends it with half a load of
-// the short items; otherwise it stays while cargo moves at the anchor and until the cars loading there are full, then
-// goes once its round moves half a load.
+// Leaving the anchor: a train another needs goes at once, then one a consumer on its round is due for; otherwise it
+// stays while cargo moves at the anchor, and goes once its round moves a full load, car by car.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceAnchorExitTest, "SmartTrains.Services.AnchorExit", ServiceTestFlags)
 bool FSTServiceAnchorExitTest::RunTest(const FString& Parameters)
 {
 	using STServiceMath::EAnchorExit;
-	auto Decide = [](bool bWork, bool bLoadsFull, int64 Moves) { return STServiceMath::DecideAnchorExit(false, false, 0, 0, bWork, bLoadsFull, Moves, 100, 0.5); };
-	auto DecideShort = [](bool bWork, int64 ShortMoves) { return STServiceMath::DecideAnchorExit(false, true, ShortMoves, 100, bWork, false, 0, 100, 0.5); };
-	// Gathering, standing at its consumer (nothing loads there, so its loads count as full).
-	TestTrue(TEXT("an emptied train stays while its round would load under half a load"), Decide(false, true, 49) == EAnchorExit::Stay);
-	TestTrue(TEXT("an emptied train goes once its round loads half a load"), Decide(false, true, 50) == EAnchorExit::Round);
-	TestTrue(TEXT("a train the consumer still takes from stays, however much its round would move"), Decide(true, true, 100) == EAnchorExit::Stay);
-	// Distributing, standing at its supplier.
-	TestTrue(TEXT("a train not yet full stays while the supplier has nothing for it"), Decide(false, false, 100) == EAnchorExit::Stay);
-	TestTrue(TEXT("a full train stays while its consumers take under half a load"), Decide(false, true, 49) == EAnchorExit::Stay);
-	TestTrue(TEXT("a full train goes once its consumers take half a load"), Decide(false, true, 50) == EAnchorExit::Round);
-	// Either way.
-	TestTrue(TEXT("a consumer running short sends it once its round moves half a load of that item"), DecideShort(true, 50) == EAnchorExit::Short);
-	TestTrue(TEXT("a consumer running short keeps it while its round moves under half a load of that item"), DecideShort(true, 49) == EAnchorExit::Stay);
-	TestTrue(TEXT("a train another needs goes first, even mid-transfer and with a consumer short"),
-		STServiceMath::DecideAnchorExit(true, true, 100, 100, true, false, 0, 100, 0.5) == EAnchorExit::Needed);
-	TestTrue(TEXT("a service whose round moves nothing doesn't wait"), STServiceMath::DecideAnchorExit(false, false, 0, 0, false, true, 0, 0, 0.5) == EAnchorExit::Round);
+	auto Decide = [](bool bWork, double Round) { return STServiceMath::DecideAnchorExit(false, false, bWork, Round); };
+	TestTrue(TEXT("a train whose round would move under a full load stays"), Decide(false, 0.97) == EAnchorExit::Stay);
+	TestTrue(TEXT("half a load is no longer enough"), Decide(false, 0.5) == EAnchorExit::Stay);
+	TestTrue(TEXT("a train goes once its round moves a full load"), Decide(false, 0.98) == EAnchorExit::Full);
+	TestTrue(TEXT("a train cargo still moves for stays, however much its round would move"), Decide(true, 1.0) == EAnchorExit::Stay);
+	TestTrue(TEXT("a consumer due sends it with whatever its round brings, even mid-transfer"), STServiceMath::DecideAnchorExit(false, true, true, 0.1) == EAnchorExit::Due);
+	TestTrue(TEXT("a train another needs goes first"), STServiceMath::DecideAnchorExit(true, true, true, 0.0) == EAnchorExit::Needed);
+	TestTrue(TEXT("a service whose round moves nothing doesn't wait"), Decide(false, -1.0) == EAnchorExit::Full);
+	// How long a consumer's platform lasts past the train's arrival.
+	TestEqual(TEXT("1000 at 1/s, there in 300 s: 700 s to spare"), STServiceMath::SecondsToSpare(1000.0, 1.0, 300.0), 700.0);
+	TestTrue(TEXT("one that runs out first has less than none"), STServiceMath::SecondsToSpare(100.0, 1.0, 300.0) < 0.0);
+	TestTrue(TEXT("an empty platform is already out"), STServiceMath::SecondsToSpare(0.0, -1.0, 300.0) < 0.0);
+	TestTrue(TEXT("a stocked platform with no known rate lasts"), STServiceMath::SecondsToSpare(10.0, -1.0, 300.0) > 1.0e9);
 	return true;
 }
 
@@ -266,11 +262,11 @@ bool FSTServiceMergeTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceRunningShortTest, "SmartTrains.Services.RunningShort", ServiceTestFlags)
 bool FSTServiceRunningShortTest::RunTest(const FString& Parameters)
 {
-	TestTrue(TEXT("an empty platform runs short"), STServiceMath::IsRunningShort(0.0, -1.0, 600.0));
-	TestFalse(TEXT("a stocked platform at an unknown rate doesn't"), STServiceMath::IsRunningShort(100.0, -1.0, 600.0));
-	TestTrue(TEXT("a platform lasting 500 s runs short of a 600 s round trip"), STServiceMath::IsRunningShort(500.0, 1.0, 600.0));
-	TestFalse(TEXT("a platform lasting 600 s doesn't"), STServiceMath::IsRunningShort(600.0, 1.0, 600.0));
-	TestFalse(TEXT("a platform the factory doesn't draw from doesn't"), STServiceMath::IsRunningShort(1.0, 0.0, 600.0));
+	TestTrue(TEXT("an empty platform runs short"), STServiceMath::SecondsToSpare(0.0, -1.0, 600.0) < 0.0);
+	TestFalse(TEXT("a stocked platform at an unknown rate doesn't"), STServiceMath::SecondsToSpare(100.0, -1.0, 600.0) < 0.0);
+	TestTrue(TEXT("a platform lasting 500 s runs short of a 600 s round trip"), STServiceMath::SecondsToSpare(500.0, 1.0, 600.0) < 0.0);
+	TestFalse(TEXT("a platform lasting 600 s doesn't"), STServiceMath::SecondsToSpare(600.0, 1.0, 600.0) < 0.0);
+	TestFalse(TEXT("a platform the factory doesn't draw from doesn't"), STServiceMath::SecondsToSpare(1.0, 0.0, 600.0) < 0.0);
 	return true;
 }
 

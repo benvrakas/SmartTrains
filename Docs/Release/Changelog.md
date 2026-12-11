@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.89.0 (beta)
+
+- **Trains leave by time, not by half a load.** A train waiting between rounds now goes when its round would move full
+  cars, or as soon as a consumer on its round would otherwise run out before it got there, with whatever it has for it,
+  or when another train needs the station. The fixed 50 % is gone: a slow item like Pressure Conversion Cubes no longer
+  holds a train until half a car is ready, and a train of several items leaves on its most urgent consumer's clock.
+  The locomotive menu says how long it can still wait ("before X runs out of Sulfuric Acid (in 9 min)").
+- Round loads count each car by how full it is: a car of cubes counts as much as a car of acid (litres used to
+  outweigh items 1,500 to 1).
+
 ## 0.88.0 (beta)
 
 - **Cars never mix items.** A car still holding something (leftovers from its last service) loads nothing until that
