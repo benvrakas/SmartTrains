@@ -34,6 +34,72 @@ public:
 	}
 };
 
+// More solids for a seven-item sushi group, with stacks of 50, 200, 1000, 100 and 100.
+UCLASS(Abstract, NotBlueprintable, HideDropdown)
+class USTTestSolidC : public UFGItemDescriptor
+{
+	GENERATED_BODY()
+
+public:
+	USTTestSolidC()
+	{
+		mForm = EResourceForm::RF_SOLID;
+		mCachedStackSize = 50;
+	}
+};
+
+UCLASS(Abstract, NotBlueprintable, HideDropdown)
+class USTTestSolidD : public UFGItemDescriptor
+{
+	GENERATED_BODY()
+
+public:
+	USTTestSolidD()
+	{
+		mForm = EResourceForm::RF_SOLID;
+		mCachedStackSize = 200;
+	}
+};
+
+UCLASS(Abstract, NotBlueprintable, HideDropdown)
+class USTTestSolidE : public UFGItemDescriptor
+{
+	GENERATED_BODY()
+
+public:
+	USTTestSolidE()
+	{
+		mForm = EResourceForm::RF_SOLID;
+		mCachedStackSize = 1000;
+	}
+};
+
+UCLASS(Abstract, NotBlueprintable, HideDropdown)
+class USTTestSolidF : public UFGItemDescriptor
+{
+	GENERATED_BODY()
+
+public:
+	USTTestSolidF()
+	{
+		mForm = EResourceForm::RF_SOLID;
+		mCachedStackSize = 100;
+	}
+};
+
+UCLASS(Abstract, NotBlueprintable, HideDropdown)
+class USTTestSolidG : public UFGItemDescriptor
+{
+	GENERATED_BODY()
+
+public:
+	USTTestSolidG()
+	{
+		mForm = EResourceForm::RF_SOLID;
+		mCachedStackSize = 100;
+	}
+};
+
 // A fluid whose stack stands in for a whole fluid platform or car (2,400 m3), since the editor's inventories don't
 // report slot sizes.
 UCLASS(Abstract, NotBlueprintable, HideDropdown)

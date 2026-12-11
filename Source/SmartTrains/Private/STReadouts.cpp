@@ -76,7 +76,7 @@ FSTServiceView ASTSubsystem::MakeServiceView(const FSTService& Service, double T
 	Cars.StableSort([](const FSTServiceSlot& A, const FSTServiceSlot& B) { return A.Index < B.Index; });
 	for (const FSTServiceSlot* Slot : Cars)
 	{
-		View.Cars.Add(Slot->Items.Num() > 0 ? Slot->Items[0].Get() : nullptr);
+		View.Cars.Add(Slot->Cargo.GetFirst());
 	}
 	View.Trains = Service.Trains.Num();
 	View.Target = Service.Target;
@@ -120,6 +120,17 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	const FSTDemand* Demand = FindDemand(Identifier);
 	const FSTServiceSlot* Slot = Demand ? Demand->Slots.FindByPredicate([Platform](const FSTServiceSlot& Each) { return Each.Platform.Get() == Platform; }) : nullptr;
 	View.PriorityNote = Slot ? Slot->DescribeRaise() : FString();
+	// Its cargo's supplier here (Supply).
+	const FSTCargo Cargo = FSTCargo::Of(Config->Items);
+	const FSTSupplier* Supplier = Config->Role != ESTRole::Supply ? nullptr : mSuppliers.FindByPredicate([&](const FSTSupplier& Each)
+	{
+		return Each.Station.Get() == Identifier && Each.Cargo == Cargo;
+	});
+	if (Cargo.IsGroup())
+	{
+		View.ItemLines.Add(FString::Printf(TEXT("%s: a car of it loads only at Supply platforms set to exactly these %d items, and unloads only at Demand platforms set to them"),
+			*STNames::Cargo(Cargo), Cargo.Items.Num()));
+	}
 	for (const FSTItemRule& Rule : Config->Items)
 	{
 		if (!Rule.Item)
@@ -129,24 +140,24 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		}
 		const int32 Stock = Inventory ? Inventory->GetNumItems(Rule.Item) : 0;
 		const int32 Capacity = STLayout::GetCapacity(Inventory, Rule.Item);
+		const int32 ItemIndex = Cargo.Items.IndexOfByKey(Rule.Item.Get());
 		FString Rate;
 		if (Config->Role == ESTRole::Demand && Slot)
 		{
-			const int32 ItemIndex = Slot->Items.IndexOfByKey(Rule.Item.Get());
 			Rate = Slot->ItemRates.IsValidIndex(ItemIndex) && Slot->ItemRates[ItemIndex] > 0.0
 				? FString::Printf(TEXT(", uses at most %.2f car loads/min"), Slot->ItemRates[ItemIndex]) : FString(TEXT(", rate not known"));
 		}
 		else if (Config->Role == ESTRole::Supply)
 		{
-			const FSTSupplier* Supplier = mSuppliers.FindByPredicate([&](const FSTSupplier& Each)
-			{
-				return Each.Station.Get() == Identifier && Each.Item.Get() == Rule.Item.Get();
-			});
-			Rate = Supplier && Supplier->Most >= 0.0
-				? FString::Printf(TEXT(", makes at most %.2f car loads/min%s, services take %.2f"), Supplier->Most, *STNames::Now(Supplier->Running), Supplier->Taken)
-				: FString(TEXT(", rate not known"));
+			Rate = Supplier && Supplier->ItemMost.IsValidIndex(ItemIndex) && Supplier->ItemMost[ItemIndex] > 0.0
+				? FString::Printf(TEXT(", makes at most %.2f car loads/min"), Supplier->ItemMost[ItemIndex]) : FString(TEXT(", rate not known"));
 		}
 		View.ItemLines.Add(FString::Printf(TEXT("%s / %s%s"), *STNames::Amount(Rule.Item, Stock), *STNames::Amount(Rule.Item, Capacity), *Rate));
+	}
+	if (Supplier && Supplier->Most >= 0.0)
+	{
+		View.ItemLines.Add(FString::Printf(TEXT("%s: makes at most %.2f car loads/min%s, services take %.2f"), *STNames::Cargo(Cargo), Supplier->Most,
+			*STNames::Now(Supplier->Running), Supplier->Taken));
 	}
 	if (Config->Role == ESTRole::Off)
 	{
@@ -159,14 +170,6 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		const double* Rate = (Config->Role == ESTRole::Supply ? Rates->Out : Rates->In).Find(First);
 		View.RatePerMinute = Rate ? static_cast<float>(*Rate / (STNames::IsFluid(First) ? 1000.0 : 1.0)) : -1.f;
 	}
-	TArray<UClass*> PlatformItems;
-	for (const FSTItemRule& Rule : Config->Items)
-	{
-		if (Rule.Item)
-		{
-			PlatformItems.AddUnique(Rule.Item.Get());
-		}
-	}
 	// The service bringing a Demand platform its items: its station's.
 	const FSTService* Bringing = nullptr;
 	if (Config->Role == ESTRole::Demand)
@@ -178,7 +181,7 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 	}
 	else if (Config->Role == ESTRole::Supply)
 	{
-		View.Links = FindServicesTaking(Identifier, &PlatformItems);
+		View.Links = FindServicesTaking(Identifier, &Cargo);
 		TSet<FString> Consumers;
 		for (const FSTSourceView& Link : View.Links)
 		{
@@ -316,12 +319,9 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 		{
 			Chip.Role = Config->Role;
 			Chip.Priority = Config->Priority;
-			for (const FSTItemRule& Rule : Config->Items)
+			for (const TWeakObjectPtr<UClass>& Item : FSTCargo::Of(Config->Items).Items)
 			{
-				if (Rule.Item)
-				{
-					Chip.Items.Add(Rule.Item);
-				}
+				Chip.Items.Add(Item.Get());
 			}
 		}
 		const FSTServiceSlot* Slot = Demand ? Demand->Slots.FindByPredicate([Cargo](const FSTServiceSlot& Each) { return Each.Platform.Get() == Cargo; }) : nullptr;
@@ -344,13 +344,13 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 	TArray<FSTServiceView> Cards;
 	for (const FSTService& Each : mServices)
 	{
-		TArray<TSubclassOf<UFGItemDescriptor>> Items;
+		TArray<FString> Items;
 		float Taken = 0.f;
 		for (const FSTServiceSource& Source : Each.Sources)
 		{
 			if (mSuppliers.IsValidIndex(Source.Supplier) && mSuppliers[Source.Supplier].Station.Get() == Station)
 			{
-				Items.AddUnique(Source.Item.Get());
+				Items.AddUnique(STNames::Cargo(Source.Cargo));
 				Taken += static_cast<float>(Source.Taken);
 			}
 		}
@@ -364,24 +364,20 @@ FSTStationView ASTSubsystem::MakeStationView(const AFGTrainStationIdentifier* St
 	Cards.Sort([](const FSTServiceView& A, const FSTServiceView& B) { return A.Taken > B.Taken; });
 	View.Services.Append(MoveTemp(Cards));
 	View.Arrivals = FindArrivals(Station, nullptr);
-	// One row per item.
+	// One row per cargo (a supplier is one station's cargo).
 	for (const FSTSupplier& Supplier : mSuppliers)
 	{
 		if (Supplier.Station.Get() != Station)
 		{
 			continue;
 		}
-		FSTSourceView* Each = View.Supplies.FindByPredicate([&Supplier](const FSTSourceView& Row) { return Row.Item.Get() == Supplier.Item.Get(); });
-		if (!Each)
-		{
-			Each = &View.Supplies.AddDefaulted_GetRef();
-			Each->Station = STLayout::Name(Station);
-			Each->Item = Supplier.Item.Get();
-			Each->Rate = 0.f;
-		}
-		Each->Rate = Each->Rate < 0.f || Supplier.Most < 0.0 ? -1.f : Each->Rate + static_cast<float>(Supplier.Most);
-		Each->Running = static_cast<float>(Supplier.Running);
-		Each->Taken += static_cast<float>(Supplier.Taken);
+		FSTSourceView& Each = View.Supplies.AddDefaulted_GetRef();
+		Each.Station = STLayout::Name(Station);
+		Each.Item = Supplier.Cargo.GetFirst();
+		Each.ItemCount = Supplier.Cargo.Items.Num();
+		Each.Rate = Supplier.Most < 0.0 ? -1.f : static_cast<float>(Supplier.Most);
+		Each.Running = static_cast<float>(Supplier.Running);
+		Each.Taken = static_cast<float>(Supplier.Taken);
 	}
 	return View;
 }
@@ -559,41 +555,40 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 	return Sorted;
 }
 
-TArray<FSTSourceView> ASTSubsystem::FindServicesTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const
+TArray<FSTSourceView> ASTSubsystem::FindServicesTaking(const AFGTrainStationIdentifier* Station, const FSTCargo* Cargo) const
 {
 	TArray<FSTSourceView> Services;
 	for (const FSTService& Each : mServices)
 	{
-		// One row per item: the service's slots taking the same item here together.
-		TMap<UClass*, int32> Rows;
+		// One row per cargo: the service's slots taking the same cargo here together.
+		TMap<FSTCargo, int32> Rows;
 		for (const FSTServiceSource& Source : Each.Sources)
 		{
-			UClass* Item = Source.Item.Get();
 			const FSTSupplier* Supplier = mSuppliers.IsValidIndex(Source.Supplier) ? &mSuppliers[Source.Supplier] : nullptr;
-			if (!Supplier || Supplier->Station.Get() != Station || !Item || (Items && !Items->Contains(Item)))
+			if (!Supplier || Supplier->Station.Get() != Station || !Source.Cargo.IsSet() || (Cargo && *Cargo != Source.Cargo))
 			{
 				continue;
 			}
-			if (const int32* Row = Rows.Find(Item))
+			if (const int32* Row = Rows.Find(Source.Cargo))
 			{
 				Services[*Row].Taken += static_cast<float>(Source.Taken);
 				continue;
 			}
-			Rows.Add(Item, Services.Num());
+			Rows.Add(Source.Cargo, Services.Num());
 			FSTSourceView& Service = Services.AddDefaulted_GetRef();
 			Service.Station = Each.GetName();
-			Service.Item = Item;
+			Service.Item = Source.Cargo.GetFirst();
+			Service.ItemCount = Source.Cargo.Items.Num();
 			Service.Seconds = EstimateTravelSeconds(Station, Each.GetAnchor(), Each.bPushPullOnly);
 			Service.Taken = static_cast<float>(Source.Taken);
 			Service.Trains = Each.Trains.Num();
 			Service.AtDepot = Each.AtDepot;
-			// What the service carries of the item over all its slots.
+			// What the service carries of the cargo over all its slots.
 			for (const FSTServiceSlot& Slot : Each.Slots)
 			{
-				const int32 ItemIndex = Slot.Items.IndexOfByKey(Source.Item);
-				if (ItemIndex != INDEX_NONE && Slot.ItemRates.IsValidIndex(ItemIndex) && Slot.ItemRates[ItemIndex] > 0.0)
+				if (Slot.Cargo == Source.Cargo && Slot.Rate > 0.0)
 				{
-					Service.Rate = FMath::Max(Service.Rate, 0.f) + static_cast<float>(Slot.ItemRates[ItemIndex]);
+					Service.Rate = FMath::Max(Service.Rate, 0.f) + static_cast<float>(Slot.Rate);
 				}
 			}
 		}
@@ -605,8 +600,8 @@ TArray<FSTSourceView> ASTSubsystem::FindServicesTaking(const AFGTrainStationIden
 TArray<FSTSourceView> ASTSubsystem::FindSuppliersOf(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const
 {
 	TArray<FSTSourceView> Rows;
-	// One row per supplier and item: the slots taking the same item from it together.
-	TMap<TPair<int32, UClass*>, int32> RowOf;
+	// One row per supplier (a supplier is one cargo): the slots taking it from there together.
+	TMap<int32, int32> RowOf;
 	for (const FSTFlow& Flow : mFlows)
 	{
 		const FSTDemand& Demand = mDemands[Flow.Demand];
@@ -614,7 +609,7 @@ TArray<FSTSourceView> ASTSubsystem::FindSuppliersOf(const AFGTrainStationIdentif
 		{
 			continue;
 		}
-		const TPair<int32, UClass*> Key(Flow.Supplier, Flow.Item.Get());
+		const int32 Key = Flow.Supplier;
 		if (const int32* Row = RowOf.Find(Key))
 		{
 			Rows[*Row].Taken += static_cast<float>(Flow.Taken);
@@ -624,7 +619,8 @@ TArray<FSTSourceView> ASTSubsystem::FindSuppliersOf(const AFGTrainStationIdentif
 		const FSTSupplier& Supplier = mSuppliers[Flow.Supplier];
 		FSTSourceView& Each = Rows.AddDefaulted_GetRef();
 		Each.Station = STLayout::Name(Supplier.Station.Get());
-		Each.Item = Flow.Item.Get();
+		Each.Item = Flow.Cargo.GetFirst();
+		Each.ItemCount = Flow.Cargo.Items.Num();
 		Each.Seconds = EstimateTravelSeconds(Supplier.Station.Get(), Station, Flow.bPushPull);
 		Each.Rate = static_cast<float>(Supplier.Most);
 		Each.Running = static_cast<float>(Supplier.Running);
@@ -670,7 +666,8 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 			continue;
 		}
 		Each.Number = ++CarNumber;
-		UClass* Item = nullptr;
+		// Its cargo: the items its works move.
+		TArray<FSTItemRule> Moves;
 		TArray<FString> Loads;
 		TArray<FString> Unloads;
 		for (int32 Leg = 0; State->bHasJob && Leg < Job.Legs.Num(); ++Leg)
@@ -679,11 +676,14 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 			{
 				if (Work.Car == Car)
 				{
-					Item = Work.Item.Get();
+					Moves.AddDefaulted_GetRef().Item = Work.Item;
 					(Work.bLoad ? Loads : Unloads).AddUnique(FString::FromInt(Leg + 1));
 				}
 			}
 		}
+		const FSTCargo Carried = FSTCargo::Of(Moves);
+		UClass* Item = Carried.GetFirst();
+		Each.ItemCount = FMath::Max(1, Carried.Items.Num());
 		TArray<FString> Parts;
 		if (Loads.Num() > 0)
 		{
@@ -706,9 +706,10 @@ void ASTSubsystem::FillTrainLayout(const FSTTrainState* State, FSTTrainView& Vie
 		{
 			continue;
 		}
+		// A sushi car counts in slots: what it holds and holds at most, by its items' stacks.
 		Each.Item = Item;
-		Each.Amount = CountInCar(Car, Item);
-		Each.Capacity = static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
+		Each.Amount = Carried.IsGroup() ? FMath::RoundToInt(STLayout::GetCarFill(Car) * STLayout::GetWagonSlots(Car)) : CountInCar(Car, Item);
+		Each.Capacity = Carried.IsGroup() ? STLayout::GetWagonSlots(Car) : static_cast<int32>(STLayout::GetCarCapacity(Car, Item));
 		Each.bActive = bDocked && Here && State->DockedStation.Get() == Here->Station.Get()
 			&& Here->Work.ContainsByPredicate([Car](const FSTCarWork& Work) { return Work.Car == Car; });
 	}

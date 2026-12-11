@@ -589,20 +589,29 @@ double STLayout::GetFillShare(const AFGTrain* Train)
 	int32 Cars = 0;
 	for (const AFGFreightWagon* Car : GetCars(Train))
 	{
-		if (!Car->GetFreightInventory())
+		if (Car->GetFreightInventory())
 		{
-			continue;
+			++Cars;
+			Sum += GetCarFill(Car);
 		}
-		++Cars;
-		double Share = 0.0;
-		for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
-		{
-			const double Capacity = GetCarCapacity(Car, Held.Key);
-			Share += Capacity > 0.0 ? Held.Value / Capacity : 0.0;
-		}
-		Sum += FMath::Min(1.0, Share);
 	}
 	return Cars > 0 ? Sum / Cars : 0.0;
+}
+
+double STLayout::GetCarFill(const AFGFreightWagon* Car)
+{
+	double Share = 0.0;
+	for (const TPair<UClass*, int32>& Held : GetCarCargo(Car))
+	{
+		const double Capacity = GetCarCapacity(Car, Held.Key);
+		Share += Capacity > 0.0 ? Held.Value / Capacity : 0.0;
+	}
+	return FMath::Min(1.0, Share);
+}
+
+double STLayout::GetCarRoom(const AFGFreightWagon* Car, TSubclassOf<UFGItemDescriptor> Item)
+{
+	return FMath::Max(0.0, 1.0 - GetCarFill(Car)) * GetCarCapacity(Car, Item);
 }
 
 TArray<AFGRailroadVehicle*> STLayout::GetVehiclesBehind(const AFGLocomotive* Locomotive)

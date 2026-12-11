@@ -285,12 +285,9 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	TArray<FString> Unloads;
 	for (const FSTPlatformChip& Chip : View->Platforms)
 	{
-		for (const TSubclassOf<UFGItemDescriptor>& Item : Chip.Items)
+		if (Chip.Items.Num() > 0 && (Chip.Role == ESTRole::Supply || Chip.Role == ESTRole::Demand))
 		{
-			if (Chip.Role == ESTRole::Supply || Chip.Role == ESTRole::Demand)
-			{
-				(Chip.Role == ESTRole::Supply ? Loads : Unloads).AddUnique(STNames::Item(Item));
-			}
+			(Chip.Role == ESTRole::Supply ? Loads : Unloads).AddUnique(STNames::Cargo(Chip.Items[0], Chip.Items.Num()));
 		}
 	}
 	TArray<FString> Summary;
@@ -389,7 +386,7 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		const FSTSourceView& Source = View->Supplies[Index];
 		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f%s, services take %.2f"), Source.Rate, *STNames::Now(Source.Running), Source.Taken)
 			: FString::Printf(TEXT("services take %.2f"), Source.Taken);
-		SetCardRow(mSourceCards[Index], Source.Item.Get(), STNames::Item(Source.Item), Right, STStyle::Muted, false, FString());
+		SetCardRow(mSourceCards[Index], Source.Item.Get(), STNames::Cargo(Source.Item, Source.ItemCount), Right, STStyle::Muted, false, FString());
 	}
 	const bool bOffers = View->Supplies.Num() > 0;
 	mSourcesLabel->SetVisibility(bOffers ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -462,12 +459,7 @@ void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 			Service.AtDepot > 0 ? *FString::Printf(TEXT(", %d at a depot"), Service.AtDepot) : TEXT(""));
 		Card.Trains->SetText(FText::FromString(Trains));
 		Tint(Card.Trains, Service.Trains == 0 && !Service.bIdle ? STStyle::Orange : STStyle::Muted);
-		TArray<FString> Items;
-		for (const TSubclassOf<UFGItemDescriptor>& Item : Service.Items)
-		{
-			Items.Add(STNames::Item(Item));
-		}
-		FString Detail = FString::Printf(TEXT("Loads %s here: %.2f car loads/min"), *FString::Join(Items, TEXT(", ")), Service.Taken);
+		FString Detail = FString::Printf(TEXT("Loads %s here: %.2f car loads/min"), *FString::Join(Service.Items, TEXT(", ")), Service.Taken);
 		if (Service.RoundTrip > 0.f)
 		{
 			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Service.RoundTrip));
@@ -510,7 +502,8 @@ void USTStationPanel::SetTile(FTile& Tile, const FSTPlatformChip& Chip)
 	Tile.Empty->SetText(Chip.Role == ESTRole::Sink ? LOCTEXT("SinkAny", "Any cargo") : LOCTEXT("NotUsed", "Not used"));
 	Tile.Empty->SetVisibility(Chip.Items.Num() == 0 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	UVerticalBox* Lines = Tile.Lines;
-	SyncRows<FTileLine>(Tile.Items, Chip.Items.Num(), [this, Lines]()
+	// Its cargo on one line (a sushi group as one).
+	SyncRows<FTileLine>(Tile.Items, FMath::Min(Chip.Items.Num(), 1), [this, Lines]()
 	{
 		FTileLine Line;
 		UHorizontalBox* Box = MakeHBox(Lines, FMargin(0.f, 3.f, 0.f, 0.f));
@@ -521,10 +514,10 @@ void USTStationPanel::SetTile(FTile& Tile, const FSTPlatformChip& Chip)
 		SetVAlignCenter(Line.Name);
 		return Line;
 	});
-	for (int32 Index = 0; Index < Chip.Items.Num(); ++Index)
+	if (Chip.Items.Num() > 0)
 	{
-		SetIcon(Tile.Items[Index].Icon, Chip.Items[Index].Get());
-		Tile.Items[Index].Name->SetText(FText::FromString(STNames::Item(Chip.Items[Index])));
+		SetIcon(Tile.Items[0].Icon, Chip.Items[0].Get());
+		Tile.Items[0].Name->SetText(FText::FromString(STNames::Cargo(Chip.Items[0], Chip.Items.Num())));
 	}
 	// A Demand platform's priority when not the default, or the one it runs at when raised.
 	const bool bRaised = Chip.Effective > Chip.Priority;

@@ -85,14 +85,9 @@ FString FSTService::DescribePattern() const
 	TArray<FString> Parts;
 	for (const FSTServiceSlot& Slot : Slots)
 	{
-		TArray<FString> Names;
-		for (const TWeakObjectPtr<UClass>& Item : Slot.Items)
-		{
-			Names.Add(STNames::Item(Item.Get()));
-		}
 		// A merged service's slots are named with their consumer.
 		const FString At = Pulls.Num() > 1 ? STLayout::Name(Slot.Station.Get()) + TEXT(" ") : FString();
-		Parts.Add(FString::Printf(TEXT("%sP%d %s"), *At, Slot.Index + 1, *FString::Join(Names, TEXT(" + "))));
+		Parts.Add(FString::Printf(TEXT("%sP%d %s"), *At, Slot.Index + 1, *STNames::Cargo(Slot.Cargo)));
 	}
 	return FString::Join(Parts, TEXT(" | "));
 }

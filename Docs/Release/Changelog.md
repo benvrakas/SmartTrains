@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.92.0 (beta)
+
+- **Sushi groups.** Several items on one platform are now one cargo of their own, as if they were an item not in the
+  game: a car carries them mixed, loads them only at Supply platforms set to exactly those items and unloads them only
+  at Demand platforms set to exactly them. A platform with six of the seven, or one of them alone, is another cargo.
+  For hubs fed by sushi belts: before, a Demand platform with several items was an item group whose car brought only
+  one of them, so a platform holding all of them refused most of what was in it and its belt backed up.
+- **Changes for existing saves:** a Supply platform set to several items now supplies only that mix (before, each item
+  on its own), and a Demand platform set to several items now needs a Supply platform set to the same items somewhere
+  on its rail network. Set platforms to one item each where trains should carry the items apart.
+- A group's rate is its items' use together, filling a car slot by slot by their stack sizes, and never more than the
+  platform's belts or pipes carry (seven items on one belt no longer count as seven belts). Its supply is what the
+  matching platforms' machines make together; a stopped machine lowers only its own item's share.
+- Menus, the monitor and the log show a group as one: "Sushi: Fused Modular Frame + 6". A sushi car's fill shows in
+  slots.
+- Every slot's and supplier's rate is now capped by its own platform's belts or pipes, single items too.
+
 ## 0.91.0 (beta)
 
 - **Less server time.** The track distances between stations used to be searched on the game thread, one station every

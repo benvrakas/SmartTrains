@@ -103,11 +103,11 @@ public:
 	// Trains whose jobs load or unload at Station (only at Platform, when given), each at its next visit there; docked
 	// first, then soonest first, those with no time last.
 	TArray<FSTArrivalView> FindArrivals(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
-	// The services taking Items from Station, one row per service and item, most taken first (FSTPlatformView::Links).
-	// Null Items: any item.
-	TArray<FSTSourceView> FindServicesTaking(const AFGTrainStationIdentifier* Station, const TArray<UClass*>* Items) const;
-	// The suppliers bringing Station's Demand platforms their items (only Platform's, if given), one row per supplier and
-	// item, most taken first (FSTStationView::Suppliers).
+	// The services taking Cargo from Station, one row per service and cargo, most taken first (FSTPlatformView::Links).
+	// Null Cargo: any cargo.
+	TArray<FSTSourceView> FindServicesTaking(const AFGTrainStationIdentifier* Station, const FSTCargo* Cargo) const;
+	// The suppliers bringing Station's Demand platforms their cargo (only Platform's, if given), one row per supplier,
+	// most taken first (FSTStationView::Suppliers).
 	TArray<FSTSourceView> FindSuppliersOf(const AFGTrainStationIdentifier* Station, const AFGBuildableTrainPlatformCargo* Platform) const;
 	// A service's card for the station menu; TotalNeed: GetTotalNeed.
 	FSTServiceView MakeServiceView(const FSTService& Service, double TotalNeed) const;

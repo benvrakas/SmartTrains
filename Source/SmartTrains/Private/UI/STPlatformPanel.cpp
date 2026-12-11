@@ -34,8 +34,8 @@ namespace
 	{
 		switch (Role)
 		{
-		case ESTRole::Supply: return LOCTEXT("HintSupply", "Managed trains pick up these items here. The platform is set to load.");
-		case ESTRole::Demand: return LOCTEXT("HintDemand", "Managed trains deliver these items here: the car beside this platform carries one of them on every train of this station's service. Several items make a group. The platform is set to unload.");
+		case ESTRole::Supply: return LOCTEXT("HintSupply", "Managed trains pick up these items here. Several items make a sushi group: loaded mixed into one car, taken only by Demand platforms set to exactly the same items. The platform is set to load.");
+		case ESTRole::Demand: return LOCTEXT("HintDemand", "Managed trains deliver these items here: the car beside this platform brings them on every train of this station's service. Several items make a sushi group: brought mixed in one car, only from Supply platforms set to exactly the same items. The platform is set to unload.");
 		case ESTRole::Sink: return LOCTEXT("HintSink", "Cargo a train no longer needs (left over after switching services, any item or fluid) is deleted from the car beside this platform as soon as it docks and counts for AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the platform.");
 		default: return LOCTEXT("HintOff", "Off: the platform keeps its own load/unload setting and SmartTrains leaves it alone.");
 		}

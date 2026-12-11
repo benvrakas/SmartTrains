@@ -92,8 +92,13 @@ namespace STLayout
 	TMap<UClass*, int32> GetHeld(const class UFGInventoryComponent* Inventory);
 	// The items held in Car, by class.
 	TMap<UClass*, int32> GetCarCargo(const AFGFreightWagon* Car);
-	// Share of the freight cars' room Train's cargo fills, 0..1 (each car by its own item).
+	// Share of the freight cars' room Train's cargo fills, 0..1 (each car by GetCarFill).
 	double GetFillShare(const AFGTrain* Train);
+	// Share of Car's room its cargo fills, 0..1: each item it holds over a car full of that item, so a sushi car's items
+	// share its slots.
+	double GetCarFill(const AFGFreightWagon* Car);
+	// How much more of Item Car takes on top of what it holds: its free share in Item's units.
+	double GetCarRoom(const AFGFreightWagon* Car, TSubclassOf<UFGItemDescriptor> Item);
 	// Length of Train's vehicles together. [cm]
 	float GetTrainLength(const AFGTrain* Train);
 	// Train's car layout: its vehicle classes in order, read from whichever end gives the smaller text, so trains built

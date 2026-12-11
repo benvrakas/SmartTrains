@@ -181,6 +181,25 @@ TArray<int32> STServiceMath::Split(const TArray<double>& Weights, int32 Trains)
 	return Out;
 }
 
+double STServiceMath::CarLoadsOfMix(const TArray<double>& PerMinute, const TArray<double>& CarCapacity, double Belts, TArray<double>& OutItems)
+{
+	double Sum = 0.0;
+	for (const double Each : PerMinute)
+	{
+		Sum += FMath::Max(0.0, Each);
+	}
+	const double Share = Belts > 0.0 && Sum > Belts ? Belts / Sum : 1.0;
+	OutItems.Reset();
+	double CarLoads = 0.0;
+	for (int32 Item = 0; Item < PerMinute.Num(); ++Item)
+	{
+		const double Capacity = CarCapacity.IsValidIndex(Item) ? CarCapacity[Item] : 0.0;
+		OutItems.Add(Capacity > 0.0 ? FMath::Max(0.0, PerMinute[Item]) * Share / Capacity : 0.0);
+		CarLoads += OutItems.Last();
+	}
+	return CarLoads;
+}
+
 TArray<double> STServiceMath::Allocate(double Need, TArray<FOffer>& Offers)
 {
 	TArray<double> Taken;

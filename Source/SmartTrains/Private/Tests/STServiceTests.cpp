@@ -5,8 +5,11 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Reverse.h"
 #include "Misc/AutomationTest.h"
 #include "STServiceMath.h"
+#include "STTypes.h"
+#include "Tests/STTestItems.h"
 
 namespace
 {
@@ -308,6 +311,88 @@ bool FSTServicePickupCoveredTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("rate not known: the platform may be empty"), IsPickupCovered(1999, 2000, 1600, -1, 60));
 	TestTrue(TEXT("rate not known, but the car fills the whole platform"), IsPickupCovered(2000, 2000, 1600, -1, 60));
 	TestFalse(TEXT("an empty car is never enough"), IsPickupCovered(0, 2000, 2000, 0, 60));
+	return true;
+}
+
+// Sushi groups (Docs/Architecture.md, "Cargo"): a set of items is one cargo whatever order its platforms list them in,
+// so a hub's out platform supplies its in platform's seven items; a set with one item more or less, or one of its items
+// alone, is another cargo.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceSushiCargoTest, "SmartTrains.Services.SushiCargo", ServiceTestFlags)
+bool FSTServiceSushiCargoTest::RunTest(const FString& Parameters)
+{
+	const TArray<UClass*> Seven = {USTTestSolid::StaticClass(), USTTestSolidB::StaticClass(), USTTestSolidC::StaticClass(), USTTestSolidD::StaticClass(),
+		USTTestSolidE::StaticClass(), USTTestSolidF::StaticClass(), USTTestSolidG::StaticClass()};
+	auto Rules = [](const TArray<UClass*>& Items)
+	{
+		TArray<FSTItemRule> Each;
+		for (UClass* Item : Items)
+		{
+			FSTItemRule& Rule = Each.AddDefaulted_GetRef();
+			Rule.Item = Item;
+		}
+		return Each;
+	};
+	TArray<UClass*> Reversed = Seven;
+	Algo::Reverse(Reversed);
+	const FSTCargo HubOut = FSTCargo::Of(Rules(Seven));
+	const FSTCargo HubIn = FSTCargo::Of(Rules(Reversed));
+	TestTrue(TEXT("seven items make a group"), HubOut.IsGroup() && HubOut.Items.Num() == 7);
+	TestTrue(TEXT("the hub's out platform supplies its in platform's group, listed the other way round"), HubOut == HubIn);
+	TestTrue(TEXT("the same group hashes alike"), GetTypeHash(HubOut) == GetTypeHash(HubIn));
+
+	TArray<UClass*> Six = Seven;
+	Six.Pop();
+	TestTrue(TEXT("six of its items are another cargo"), FSTCargo::Of(Rules(Six)) != HubOut);
+	TArray<UClass*> Eight = Seven;
+	Eight.Add(USTTestFluid::StaticClass());
+	TestTrue(TEXT("one item more is another cargo"), FSTCargo::Of(Rules(Eight)) != HubOut);
+	const FSTCargo Alone = FSTCargo::Of(Seven[0]);
+	TestTrue(TEXT("one of its items alone is another cargo"), Alone != HubOut && !Alone.IsGroup() && HubOut.Contains(Seven[0]));
+	TestTrue(TEXT("one item set once is that item's cargo"), FSTCargo::Of(Rules({Seven[0]})) == Alone);
+	TArray<FSTItemRule> WithAny = Rules(Seven);
+	WithAny.Add(FSTItemRule());
+	TestTrue(TEXT("an any-item rule adds nothing"), FSTCargo::Of(WithAny) == HubOut);
+	TestTrue(TEXT("a doubled item counts once"), FSTCargo::Of(Rules({Seven[1], Seven[1]})) == FSTCargo::Of(Seven[1]));
+
+	TestTrue(TEXT("a group is shown as one: Sushi, its first item, and how many more"), STNames::Cargo(HubOut).StartsWith(TEXT("Sushi: "))
+		&& STNames::Cargo(HubOut).EndsWith(TEXT(" + 6")));
+	TestEqual(TEXT("one item is shown by its name"), STNames::Cargo(Alone), STNames::Item(Seven[0]));
+	TestEqual(TEXT("the client's name from the first item and the count is the same"), STNames::Cargo(HubOut.GetFirst(), 7), STNames::Cargo(HubOut));
+	return true;
+}
+
+// A sushi group's rate in car loads: its items' use together, each over a car full of it (its stack size), within what
+// the platform's belt carries.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceSushiRateTest, "SmartTrains.Services.SushiRate", ServiceTestFlags)
+bool FSTServiceSushiRateTest::RunTest(const FString& Parameters)
+{
+	// Seven items in 32-slot cars, stacks 100, 500, 50, 200, 1000, 100 and 100.
+	const TArray<double> Capacity = {3200.0, 16000.0, 1600.0, 6400.0, 32000.0, 3200.0, 3200.0};
+	TArray<double> Each;
+	{
+		// A hub's factories could take 780/min of each (each item's own belt limit), but one 780/min belt feeds the platform.
+		const TArray<double> Use = {780.0, 780.0, 780.0, 780.0, 780.0, 780.0, 780.0};
+		const double CarLoads = STServiceMath::CarLoadsOfMix(Use, Capacity, 780.0, Each);
+		double Expected = 0.0;
+		for (const double Full : Capacity)
+		{
+			Expected += 780.0 / 7.0 / Full;
+		}
+		TestTrue(FString::Printf(TEXT("capped at the belt: %.4f car loads/min, expected %.4f"), CarLoads, Expected), FMath::IsNearlyEqual(CarLoads, Expected, 1e-9));
+		TestTrue(TEXT("each item's share of the belt over a car full of it"), FMath::IsNearlyEqual(Each[2], 780.0 / 7.0 / 1600.0, 1e-12));
+		const double Summed = 780.0 / 3200.0 + 780.0 / 16000.0 + 780.0 / 1600.0 + 780.0 / 6400.0 + 780.0 / 32000.0 + 780.0 / 3200.0 + 780.0 / 3200.0;
+		TestTrue(TEXT("seven belts' worth summed would be far more"), CarLoads < Summed / 6.0);
+	}
+	{
+		const TArray<double> Use = {60.0, 30.0, 0.0, 10.0, 0.0, 0.0, 20.0};
+		const double CarLoads = STServiceMath::CarLoadsOfMix(Use, Capacity, 780.0, Each);
+		TestTrue(TEXT("under the belt: the items' use as it is"), FMath::IsNearlyEqual(CarLoads, 60.0 / 3200.0 + 30.0 / 16000.0 + 10.0 / 6400.0 + 20.0 / 3200.0, 1e-12));
+		TestEqual(TEXT("an item not used adds nothing"), Each[4], 0.0);
+	}
+	{
+		const TArray<double> Use = {3200.0};
+		TestTrue(TEXT("no belt known: not capped"), FMath::IsNearlyEqual(STServiceMath::CarLoadsOfMix(Use, {3200.0}, 0.0, Each), 1.0));
+	}
 	return true;
 }
 

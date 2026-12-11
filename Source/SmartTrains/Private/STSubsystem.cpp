@@ -1707,11 +1707,11 @@ TArray<FString> ASTSubsystem::DescribeStation(const AFGTrainStationIdentifier* S
 	}
 	for (const FSTSourceView& Each : FindServicesTaking(Station, nullptr))
 	{
-		Lines.Add(FString::Printf(TEXT("  Service of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Item(Each.Item.Get()), Each.Taken, Each.Trains));
+		Lines.Add(FString::Printf(TEXT("  Service of %s loads %s here: %.2f car loads/min, %d trains"), *Each.Station, *STNames::Cargo(Each.Item, Each.ItemCount), Each.Taken, Each.Trains));
 	}
 	for (const FSTSourceView& Each : FindSuppliersOf(Station, nullptr))
 	{
-		Lines.Add(FString::Printf(TEXT("  Supplied from %s: %.2f car loads/min of %s"), *Each.Station, Each.Taken, *STNames::Item(Each.Item.Get())));
+		Lines.Add(FString::Printf(TEXT("  Supplied from %s: %.2f car loads/min of %s"), *Each.Station, Each.Taken, *STNames::Cargo(Each.Item, Each.ItemCount)));
 	}
 	FString Layout;
 	for (const AFGBuildableTrainPlatform* Platform : STLayout::GetPlatforms(Building))

@@ -85,6 +85,10 @@ namespace STSetup
 	// What Machines' recipes make (bProducts) or use of Item per minute at their clock speed. [/min]
 	double GetRecipeRate(const TSet<AActor*>& Machines, UClass* Item, bool bProducts);
 
+	// What Platform's belts or pipes carry per minute out of it (bOut) or into it, in inventory units (litres for fluids);
+	// 0 when none is attached. [/min]
+	double GetPlatformThroughput(const AFGBuildableTrainPlatformCargo* Platform, bool bOut);
+
 	// Station-menu and chat lines for a proposal.
 	TArray<FString> Describe(const STMigration::FStationProposal& Proposal);
 }

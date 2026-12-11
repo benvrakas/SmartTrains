@@ -33,7 +33,8 @@ namespace
 		const double Scale = Car.bFluid ? 1000.0 : 1.0;
 		const FText Amount = FText::AsNumber(FMath::RoundToInt(Car.Amount / Scale));
 		const FText Capacity = FText::AsNumber(FMath::RoundToInt(Car.Capacity / Scale));
-		return FString::Printf(TEXT("%s / %s%s"), *Amount.ToString(), *Capacity.ToString(), Car.bFluid ? TEXT(" m³") : TEXT(""));
+		// A sushi car counts slots.
+		return FString::Printf(TEXT("%s / %s%s"), *Amount.ToString(), *Capacity.ToString(), Car.bFluid ? TEXT(" m³") : Car.ItemCount > 1 ? TEXT(" slots") : TEXT(""));
 	}
 }
 
@@ -164,7 +165,7 @@ void USTTrainDisplay::ShowTrain(const FSTTrainView& View)
 		Widgets.Label->SetText(Car.bLocomotive ? LOCTEXT("TileLocomotive", "Locomotive") : FText::Format(LOCTEXT("TileCar", "Car {0}"), Car.Number));
 		Widgets.Top->SetVisibility(Car.bLocomotive ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 		SetIcon(Widgets.Icon, Car.Item.Get());
-		Widgets.Name->SetText(bCargo ? FText::FromString(STNames::Item(Car.Item)) : LOCTEXT("TileNotUsed", "Not used"));
+		Widgets.Name->SetText(bCargo ? FText::FromString(STNames::Cargo(Car.Item, Car.ItemCount)) : LOCTEXT("TileNotUsed", "Not used"));
 		Tint(Widgets.Name, bCargo ? STStyle::Text : STStyle::Muted);
 		Widgets.Bar->GetParent()->SetVisibility(bCargo ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		Widgets.Bar->SetValue(Car.Capacity > 0 ? static_cast<float>(Car.Amount) / Car.Capacity : 0.f);

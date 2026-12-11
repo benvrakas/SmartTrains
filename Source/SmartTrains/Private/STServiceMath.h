@@ -34,6 +34,12 @@ namespace STServiceMath
 	// Share of a need too small to make another supplier a stop (rounding, a supplier making a hair less).
 	constexpr double SliverShare = 0.01;
 
+	// A cargo's rate in car loads per minute (Docs/Architecture.md, "Cargo"): each item's PerMinute over a car full of it
+	// (CarCapacity), so a sushi group fills a car by its items' stack sizes. When Belts (what its platforms' belts or pipes
+	// carry per minute) is above 0 and below the items together, every item is scaled down alike to fit. Each item's car
+	// loads per minute go in OutItems, in order.
+	double CarLoadsOfMix(const TArray<double>& PerMinute, const TArray<double>& CarCapacity, double Belts, TArray<double>& OutItems);
+
 	// Leaving the anchor (Docs/Architecture.md, "Leaving the anchor"): whether a service train standing at its anchor goes
 	// now. Stay; Needed: another train needs the station; Due: a consumer on its round would run out before it got there
 	// waiting longer; Full: its round moves a full load.

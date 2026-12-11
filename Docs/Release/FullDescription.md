@@ -15,8 +15,10 @@ gets follows how much it needs compared with the rest of your network. You don't
   train docked there and the next one due, with when it arrives; **Settings** opens the editor, which also lists the
   services taking from a supply platform and where a demand platform's items come from.
   - **Supply:** managed trains pick items up here.
-  - **Demand:** managed trains deliver here. Several items on one platform make an item group: the car beside it
-    carries one of them.
+  - **Demand:** managed trains deliver here.
+  - Several items on one platform make a **sushi group**: a cargo of its own, carried mixed in one car, loaded only at
+    Supply platforms set to exactly those items and unloaded only at Demand platforms set to exactly them. Shown as
+    "Sushi: Fused Modular Frame + 6". For hubs fed by sushi belts.
   - **Sink:** cargo a train no longer needs after switching services (any item or fluid) that no station took within
     **Send leftovers to a Sink after** (Mods menu, 10 minutes) is deleted from the car beside it as soon as the train
     docks and earns its AWESOME Sink points (fluids as their packaged item). Nothing needs to be connected to the
@@ -90,7 +92,7 @@ gets follows how much it needs compared with the rest of your network. You don't
   unloads what it holds at stations that use it, its old one first, loading nothing; only what no station took within
   **Send leftovers to a Sink after** goes to a Sink platform, one train per Sink at a time, so no train queues for
   one. Then it starts its new service, empty. A car still holding something loads nothing until that is gone: cars
-  never mix items, unless a platform is set to several items together.
+  never mix items, unless they are a sushi group.
 
 ### Highly recommended mods
 

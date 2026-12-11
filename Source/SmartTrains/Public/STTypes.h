@@ -96,10 +96,42 @@ struct SMARTTRAINS_API FSTItemRule
 	TSubclassOf<UFGItemDescriptor> Item;
 };
 
+// What a car carries (Docs/Architecture.md, "Cargo"): one item, or a sushi group, the items one platform is set to
+// together. A group is a cargo of its own, as if it were an item not in the game: only platforms set to exactly its items
+// supply or take it.
+struct SMARTTRAINS_API FSTCargo
+{
+	// Sorted by class name, each once.
+	TArray<TWeakObjectPtr<UClass>> Items;
+
+	// The cargo of a platform's rules (an any-item rule adds nothing).
+	static FSTCargo Of(const TArray<FSTItemRule>& Rules);
+	static FSTCargo Of(UClass* Item);
+	bool IsSet() const { return Items.Num() > 0; }
+	bool IsGroup() const { return Items.Num() > 1; }
+	bool Contains(const UClass* Item) const;
+	// The item shown for it (its icon): its first item.
+	UClass* GetFirst() const { return Items.Num() > 0 ? Items[0].Get() : nullptr; }
+	bool operator==(const FSTCargo& Other) const { return Items == Other.Items; }
+	bool operator!=(const FSTCargo& Other) const { return !(*this == Other); }
+	friend uint32 GetTypeHash(const FSTCargo& Cargo)
+	{
+		uint32 Hash = 0;
+		for (const TWeakObjectPtr<UClass>& Item : Cargo.Items)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Item));
+		}
+		return Hash;
+	}
+};
+
 namespace STNames
 {
-	// Returns a one-line summary such as "Supply: Iron Plate, Copper Sheet", or "Off".
+	// Returns a one-line summary such as "Supply: Iron Plate", "Demand: Sushi: Fused Modular Frame + 6", or "Off".
 	SMARTTRAINS_API FString Settings(ESTRole InRole, const TArray<FSTItemRule>& InItems);
+	// A cargo's name: its item's, or for a sushi group of Count items whose first is First "Sushi: First + (Count - 1)".
+	SMARTTRAINS_API FString Cargo(TSubclassOf<UFGItemDescriptor> First, int32 Count);
+	SMARTTRAINS_API FString Cargo(const FSTCargo& Cargo);
 }
 
 // A platform's SmartTrains settings.
@@ -114,7 +146,7 @@ struct SMARTTRAINS_API FSTPlatformConfig
 	UPROPERTY(SaveGame)
 	ESTRole Role = ESTRole::Off;
 
-	// Several items on a Demand platform make its car's slot an item group: the car carries any one of them.
+	// Several items make a sushi group: one cargo, carried mixed (FSTCargo).
 	UPROPERTY(SaveGame)
 	TArray<FSTItemRule> Items;
 

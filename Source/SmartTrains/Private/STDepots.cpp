@@ -133,17 +133,26 @@ void ASTSubsystem::UpdateSupplyNow(double Blend)
 			}
 		}
 	}
+	// Each item the suppliers' cargos hold, once per station.
+	TSet<TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<UClass>>> Keys;
 	for (const FSTSupplier& Supplier : mSuppliers)
 	{
-		const AFGTrainStationIdentifier* Station = Supplier.Station.Get();
-		UClass* Item = Supplier.Item.Get();
+		for (const TWeakObjectPtr<UClass>& Item : Supplier.Cargo.Items)
+		{
+			Keys.Add(MakeTuple(Supplier.Station, Item));
+		}
+	}
+	for (const TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<UClass>>& Key : Keys)
+	{
+		const AFGTrainStationIdentifier* Station = Key.Key.Get();
+		UClass* Item = Key.Value.Get();
 		const TArray<const FSTPlatformConfig*>* Platforms = Station && Item ? SupplyAt.Find(Station) : nullptr;
 		if (!Platforms)
 		{
 			continue;
 		}
 		// A factory trains bring inputs to isn't judged by its inputs: the plan works out what it gets (Relays).
-		const FStationRates* Rates = mStationRates.Find(Supplier.Station);
+		const FStationRates* Rates = mStationRates.Find(Key.Key);
 		const bool bByTrain = Rates && Rates->Links.Inputs.Num() > 0;
 		int32 Machines = 0;
 		int32 Stands[static_cast<int32>(EStand::Count)] = {};
@@ -169,7 +178,6 @@ void ASTSubsystem::UpdateSupplyNow(double Blend)
 		// Without traced machines what it can make now isn't known: it counts as making its rate.
 		const int32 Can = Stands[static_cast<int32>(EStand::None)];
 		const double Raw = Machines > 0 ? static_cast<double>(Can) / Machines : 1.0;
-		const TPair<TWeakObjectPtr<AFGTrainStationIdentifier>, TWeakObjectPtr<UClass>> Key(Supplier.Station, Supplier.Item);
 		// A supplier first seen counts as making its rate until its average says otherwise.
 		FSupplyNow* Measured = &mSupplyNow.FindOrAdd(Key);
 		Measured->Average += (Raw - Measured->Average) * Blend;
@@ -296,8 +304,8 @@ bool ASTSubsystem::IsServiceFull(const FSTTrainState& State, int32 OnlyLeg) cons
 				continue;
 			}
 			bAny = true;
-			const double Capacity = STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Work.Car.Get()), Work.Item);
-			if (Capacity <= 0.0 || CountInCar(Work.Car, Work.Item) < Capacity * FullShare)
+			const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Work.Car.Get());
+			if (!Car || STLayout::GetCarFill(Car) < FullShare)
 			{
 				return false;
 			}

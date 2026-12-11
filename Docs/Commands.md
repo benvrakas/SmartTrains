@@ -22,9 +22,10 @@ Who may use which command is in [Admin-only commands](#admin-only-commands) belo
 
 - `/st platform`: shows the platform's role, its items with stock and traced rate, the trains due there, the services
   taking from it (supply) or its suppliers (demand), and recent stops.
-- `/st platform supply Iron Plate`: picked up by managed trains. Several items: `supply Iron Plate, Screw`.
-- `/st platform demand Coal`: managed trains deliver it here. Several items make an item group: the car beside the
-  platform carries one of them.
+- `/st platform supply Iron Plate`: picked up by managed trains. Several items make a sushi group (`supply Iron Plate,
+  Screw`): a car loads them mixed, and only Demand platforms set to exactly the same items take it.
+- `/st platform demand Coal`: managed trains deliver it here. Several items make a sushi group: the car beside the
+  platform brings them mixed, only from Supply platforms set to exactly the same items.
 - `/st platform sink`: trains switching patterns unload cargo here that their old consumer had no room for.
 - `/st platform off`: back to vanilla. The platform gets its own load/unload setting back.
 - `/st platform copy`: copies this platform's settings to the other platforms of its station of the same kind.

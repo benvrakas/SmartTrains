@@ -48,18 +48,21 @@ notes are in the git history of this file.
      known yet (2026-12-10).
 2. **The model** (`BuildServiceModel`, at most every 30 s or when something changed), in steps:
    - **Supply and demand** (`BuildSupplyAndDemand`), platforms grouped by station:
-     - A **supplier** (`FSTSupplier`) per station and Supply item: the scan's rate for its product, else what the
-       machines behind its platforms make by their recipes (each machine once), in car loads per minute
-       (`GetCarCapacity`), as `Most`; unknown (-1) counts as enough. Flows take at most `Rate`, `Most` times the share
-       of its machines that can make the item now (`Running`, see Supply now).
+     - A **supplier** (`FSTSupplier`) per station and cargo (see Cargo): its Supply platforms set to exactly that
+       cargo. Each item's rate is the scan's for its product, else what the machines behind those platforms make by
+       their recipes (each machine once), together within the belts or pipes into those platforms
+       (`STSetup::GetPlatformThroughput`), in car loads per minute (`STServiceMath::CarLoadsOfMix`), as `Most`
+       (`ItemMost` per item); any item's rate unknown makes it -1, which counts as enough. Flows take at most `Rate`,
+       `Most` times the share of its machines that can make its items now (`Running`, the items' steps by their
+       rates, see Supply now).
      - A **demand** (`FSTDemand`) per station with Demand platforms: a slot (`FSTServiceSlot`) per Demand platform in
-       platform order, its items (several: an item group), each item's rate (the scan's use, else the machines'
-       recipes, shared over the station's slots taking it) and the slot's rate (their sum). The demand's rate is its
-       busiest slot's: a train brings one car per slot per round.
+       platform order, its cargo, each item's rate (the scan's use, else the machines' recipes, shared over the
+       station's slots taking it) and the slot's rate: the items together within the platform's belts or pipes, in car
+       loads (`CarLoadsOfMix`). The demand's rate is its busiest slot's: a train brings one car per slot per round.
    - **Scores** (`ScoreSuppliers`), see Relays.
-   - **Flows** (`AllocateFlows`, `FSTFlow`: one item from a supplier to a demand's slot, and how much): biggest demands
-     first, each slot item takes its rate (times the demand's run level, see Relays) from the suppliers of the item on
-     the same rail network, lowest score first, then nearest, within their spare rate (`STServiceMath::Allocate`). The
+   - **Flows** (`AllocateFlows`, `FSTFlow`: a slot's cargo from a supplier, and how much): biggest demands first, each
+     slot takes its rate (times the demand's run level, see Relays) from the suppliers of its cargo on the same rail
+     network, lowest score first, then nearest, within their spare rate (`STServiceMath::Allocate`). The
      suppliers are those a train with one locomotive can drive from; if an item has none, those a push-pull train can
      (backing out, arriving from the far end): such flows are marked `bPushPull`. Before 0.70.5 the model looked only
      at one-locomotive routes, so a line of dead-end stations (the IB water line) had no suppliers and its push-pull
@@ -74,7 +77,7 @@ notes are in the git history of this file.
      trains and `FitsService` turns away trains with one locomotive.
    - **Round trip:** from the anchor through its other stations (consumers and suppliers) in the order of the shortest
      round (`OrderStops`) and back, plus the stays (`EstimateTravelSeconds`, `EstimateStaySeconds`).
-   - **Flow and need:** a slot's flow (`FSTServiceSlot::Flow`) is what its items' suppliers can give of its rate at its
+   - **Flow and need:** a slot's flow (`FSTServiceSlot::Flow`) is what its suppliers can give of its rate at its
      demand's run level, a supplier taken beyond its rate sharing its rate out in proportion. A service's flow
      (`FSTService::Flow`) is its busiest car's, a shared car's slots together. **Need** = flow x round trip. So no
      service gets trains that would run near empty for want of supply. Before 0.86.0 the need was the busiest slot's
@@ -192,13 +195,14 @@ where free trains go. A train whose consumer changes logs a `SERVICE` line; each
 ### A train's service
 
 `MakeServiceJob`: the car beside each slot's platform (`FitsService`, the first dock map at the slot's station; slots
-taking the same items may share one car), the item it carries (a group's item, and the supplier where there are
-several, picked by the train's rank among the service's trains so they share them by rate, `PickByRank`), and the
-supplier it loads at: its source, else any source of the item where that car stands beside a Supply platform of it.
-The job has a leg per station with every car's loads and unloads there: the car loads at its supplier and unloads at
-each of its slots' consumers, a full car planned at each (the platform takes what it has room for, so a shared car
-serves several consumers and what is left rides on). At every stop of its round a car also loads its item where the
-platform beside it supplies that item (0.87.2): the supplier picked for a car only shares out the plan's rates. Before,
+taking the same cargo may share one car), the slot's cargo, which it carries whole (see Cargo), and the supplier it
+loads at: where there are several, picked by the train's rank among the service's trains so they share them by rate
+(`PickByRank`), else any source of the cargo where that car stands beside a Supply platform set to exactly it. The job
+has a leg per station with every car's loads and unloads there, one entry per item of its cargo: the car loads at its
+supplier and unloads at each of its slots' consumers, a full car planned at each (a sushi car's items by their shares
+of its slots' use; the platform takes what it has room for, so a shared car serves several consumers and what is left
+rides on). At every stop of its round a car also loads its cargo where the platform beside it supplies that cargo
+(0.87.2): the supplier picked for a car only shares out the plan's rates. Before,
 with Freight Car Control a car skipped every supplier but its own, so on IB a train of Encased Uranium Cells loaded
 cars 1 and 2 at Red Jungle and cars 3 and 4 only at Swamp, leaving Red Jungle's platforms 3 and 4 full beside two
 empty cars (2026-12-11). The anchor is the last leg (see "Leaving the anchor"); the others
@@ -601,13 +605,40 @@ switched off where it stands (`Park`) with the reason kept for readouts (`FSTTra
 
 ## Car patterns
 
-A consumer station's Demand platforms, in order from the station, are its pattern: platform *i* gives the item (or
-item group) of the car beside it when the train docks. A train fits a consumer when, in its first dock map there, a
+A consumer station's Demand platforms, in order from the station, are its pattern: platform *i* gives the cargo (an
+item or a sushi group, see Cargo) of the car beside it when the train docks. A train fits a consumer when, in its first dock map there, a
 freight car stands beside every Demand platform, fluid platforms included: a freight car carries items or fluid,
 whichever it is given, and cargo its new service doesn't carry is unloaded first (`HoldsOtherCargo`), so the fit
 ignores what a car holds (it would otherwise change every time a car empties, and split the trains again). Its service
-gives each of those cars one item, and only those cars carry anything; the others skip every stop. `/st patterns` and
+gives each of those cars its slot's cargo, and only those cars carry anything; the others skip every stop. `/st patterns` and
 the monitor's Consumers tab show every consumer's pattern and its trains.
+
+## Cargo (0.92.0)
+
+What a car carries is a cargo (`FSTCargo`): one item, or a **sushi group**, the items one platform is set to together
+(several items on a Supply or Demand platform). A group is a cargo of its own, as if it were an item not in the game,
+keyed by its exact set of items in any order: {A, B, C} is one cargo, {A, B} and {A, B, C, D} are others, and so is A
+alone. So only Supply platforms set to exactly a group's items supply it, only Demand platforms set to exactly them take
+it, and everything that matches an item matches a cargo the same way: suppliers, flows, service sources, shared cars,
+relays' run levels and the cars' loads. A sushi car loads and unloads all its items at each of those stops (one job
+entry per item, so the stop filters and the transfer check cover them).
+
+- **Rate:** a slot's or supplier's items together, each over a car full of it (its stack size: a car of mixed items
+  fills slot by slot), and no more than its platforms' belts or pipes carry, every item scaled down alike
+  (`STServiceMath::CarLoadsOfMix`, also for single items). The scan or the recipes give each item's rate as before;
+  summed over seven items fed by one belt they would claim seven belts.
+- **Supply now:** each item's share of machines that can make it now (`mSupplyNow`, per station and item), weighted by
+  the items' rates; a stopped maker lowers only its own item's share.
+- **A car's room:** its items share it (`STLayout::GetCarFill`, `GetCarRoom`): a round's loads, the anchor's work and a
+  full car count shares of the car, not one item's units.
+- **Shown as one:** `STNames::Cargo`, "Sushi: Fused Modular Frame + 6" (the first item by class name), in the station
+  and platform menus, the train's cars, the monitor and the log. Views carry the first item (its icon) and `ItemCount`.
+- **Why (0.92.0):** players feed hubs with sushi belts. Before, a Demand platform with several items was an item group
+  whose car carried one of them, picked by the train's rank; a platform holding all seven refused six in every car, so
+  the platform filled, the belt backed up and even the picked item stopped coming (a player's 7-item platforms,
+  2026-12-11).
+- Skipping a pickup and a consumer coming due still go item by item: a sushi car passes its pickup only once every one
+  of its items is covered.
 
 ## Saves
 
@@ -1242,7 +1273,8 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   narrows to the platform's items.
 - **Cars never mix items (0.88.0):** a Supply platform loads nothing into a car holding an item the platform isn't set
   to (`LimitTransfer`), and `MakeServiceJob` plans no load for such a car (`LoadsHere`), so a stop that waits for full
-  cars doesn't wait for it. Items one platform is set to together may share a car (the player's choice). The car loads
+  cars doesn't wait for it. Items one platform is set to together share a car: a sushi group (see Cargo), which loads
+  only at platforms set to exactly its items. The car loads
   again once the leftover procedure (Switching patterns: a consumer that takes it, a Sink, after each round) has
   emptied it. Throughput is what each stop loads and unloads, which full single-item cars do best. Before, a train
   moved with cargo its consumer had no room for (0.62.0 lets it move; see Rebalancing) loaded its new items beside it:

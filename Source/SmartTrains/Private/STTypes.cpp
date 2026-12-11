@@ -136,12 +136,48 @@ FString STNames::Settings(ESTRole InRole, const TArray<FSTItemRule>& InItems)
 	{
 		return TEXT("Off");
 	}
-	TArray<FString> Names;
-	for (const FSTItemRule& Rule : InItems)
+	const FSTCargo Of = FSTCargo::Of(InItems);
+	const bool bAny = InItems.ContainsByPredicate([](const FSTItemRule& Rule) { return !Rule.Item; });
+	return FString::Printf(TEXT("%s: %s"), Role(InRole), Of.IsSet() ? *Cargo(Of) : bAny ? TEXT("any item") : TEXT("no items"));
+}
+
+FString STNames::Cargo(TSubclassOf<UFGItemDescriptor> First, int32 Count)
+{
+	return Count > 1 ? FString::Printf(TEXT("Sushi: %s + %d"), *Item(First), Count - 1) : Item(First);
+}
+
+FString STNames::Cargo(const FSTCargo& Of)
+{
+	return Cargo(Of.GetFirst(), Of.Items.Num());
+}
+
+FSTCargo FSTCargo::Of(const TArray<FSTItemRule>& Rules)
+{
+	FSTCargo Cargo;
+	for (const FSTItemRule& Rule : Rules)
 	{
-		Names.Add(Item(Rule.Item));
+		if (Rule.Item)
+		{
+			Cargo.Items.AddUnique(Rule.Item.Get());
+		}
 	}
-	return FString::Printf(TEXT("%s: %s"), Role(InRole), Names.Num() > 0 ? *FString::Join(Names, TEXT(", ")) : TEXT("no items"));
+	Cargo.Items.Sort([](const TWeakObjectPtr<UClass>& A, const TWeakObjectPtr<UClass>& B) { return GetNameSafe(A.Get()) < GetNameSafe(B.Get()); });
+	return Cargo;
+}
+
+FSTCargo FSTCargo::Of(UClass* Item)
+{
+	FSTCargo Cargo;
+	if (Item)
+	{
+		Cargo.Items.Add(Item);
+	}
+	return Cargo;
+}
+
+bool FSTCargo::Contains(const UClass* Item) const
+{
+	return Item && Items.ContainsByPredicate([Item](const TWeakObjectPtr<UClass>& Each) { return Each.Get() == Item; });
 }
 
 AFGTrainStationIdentifier* FSTJobLeg::GetPlannedStation() const

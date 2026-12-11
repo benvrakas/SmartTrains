@@ -23,9 +23,13 @@ struct SMARTTRAINS_API FSTCarView
 	UPROPERTY()
 	int32 Number = 0;
 
-	// None: a car its service doesn't use that holds nothing.
+	// None: a car its service doesn't use that holds nothing. A sushi car shows its cargo's first item, and ItemCount its
+	// items (STNames::Cargo).
 	UPROPERTY()
 	TSubclassOf<UFGItemDescriptor> Item;
+
+	UPROPERTY()
+	int32 ItemCount = 1;
 
 	UPROPERTY()
 	int32 Amount = 0;
@@ -80,6 +84,7 @@ struct SMARTTRAINS_API FSTPlatformChip
 	UPROPERTY()
 	ESTRole Role = ESTRole::Off;
 
+	// Its cargo's items (FSTCargo order): several are a sushi group, shown as one (STNames::Cargo).
 	UPROPERTY()
 	TArray<TSubclassOf<UFGItemDescriptor>> Items;
 
@@ -94,7 +99,7 @@ struct SMARTTRAINS_API FSTPlatformChip
 	ESTPriority Effective = ESTPriority::Medium;
 };
 
-// Where a consumer's item comes from, or what a supplier station offers of one item.
+// Where a consumer's cargo comes from, or what a supplier station offers of one cargo.
 USTRUCT()
 struct SMARTTRAINS_API FSTSourceView
 {
@@ -103,8 +108,12 @@ struct SMARTTRAINS_API FSTSourceView
 	UPROPERTY()
 	FString Station;
 
+	// Its cargo's first item, and ItemCount its items (STNames::Cargo).
 	UPROPERTY()
 	TSubclassOf<UFGItemDescriptor> Item;
+
+	UPROPERTY()
+	int32 ItemCount = 1;
 
 	// Travel from there to the consumer, -1 if not known. [s]
 	UPROPERTY()
@@ -331,8 +340,9 @@ struct SMARTTRAINS_API FSTServiceView
 	UPROPERTY()
 	bool bOwn = false;
 
+	// The cargos' names.
 	UPROPERTY()
-	TArray<TSubclassOf<UFGItemDescriptor>> Items;
+	TArray<FString> Items;
 
 	UPROPERTY()
 	float Taken = 0.f;
@@ -341,7 +351,7 @@ struct SMARTTRAINS_API FSTServiceView
 	UPROPERTY()
 	TArray<FString> Route;
 
-	// A car per platform position (a shared car once), by its first item.
+	// A car per platform position (a shared car once), by its cargo's first item.
 	UPROPERTY()
 	TArray<TSubclassOf<UFGItemDescriptor>> Cars;
 

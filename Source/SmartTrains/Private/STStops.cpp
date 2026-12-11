@@ -177,72 +177,68 @@ double ASTSubsystem::GetRoundShare(const FSTTrainState& State, const TSet<UClass
 		}
 	}
 	// The round's stops before the anchor in order, leaving now (a stop not known to be reachable counts as at once): what
-	// each car holds of its item as it goes, what each supply platform has left for it and each consumer platform has room
-	// for, and what each car loads (Key) and unloads (Value).
+	// each car holds of each item and how full it is as it goes, what each supply platform has left for it and each
+	// consumer platform has room for, and the shares of a full car each car loads (Key) and unloads (Value). A car's items
+	// share its room (a sushi car).
 	const TArray<double> Arrive = GetArrivals(State);
 	TMap<TPair<const AFGRailroadVehicle*, UClass*>, int64> Held;
+	TMap<const AFGRailroadVehicle*, double> Filled;
 	TMap<TPair<const AFGBuildableTrainPlatformCargo*, UClass*>, int64> Left;
-	TMap<const AFGRailroadVehicle*, TPair<int64, int64>> Moved;
-	TMap<const AFGRailroadVehicle*, int64> Capacity;
+	TMap<const AFGRailroadVehicle*, TPair<double, double>> Moved;
 	for (int32 LegIndex = 0; LegIndex < Count - 1; ++LegIndex)
 	{
 		const double Seconds = FMath::Max(0.0, Arrive[LegIndex]);
 		for (const FSTCarWork& Work : State.Job.Legs[LegIndex].Work)
 		{
-			if (!Work.Item || (Items && !Items->Contains(Work.Item.Get())))
+			const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Work.Car.Get());
+			const double Full = Car && Work.Item ? STLayout::GetCarCapacity(Car, Work.Item) : 0.0;
+			if (Full <= 0.0 || (Items && !Items->Contains(Work.Item.Get())))
 			{
 				continue;
 			}
-			const TPair<const AFGRailroadVehicle*, UClass*> CarKey(Work.Car.Get(), Work.Item.Get());
+			const TPair<const AFGRailroadVehicle*, UClass*> CarKey(Car, Work.Item.Get());
 			if (!Held.Contains(CarKey))
 			{
 				Held.Add(CarKey, CountInCar(Work.Car, Work.Item));
 			}
-			const int64 Full = static_cast<int64>(STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Work.Car.Get()), Work.Item));
-			int64& Most = Capacity.FindOrAdd(Work.Car.Get(), 0);
-			Most = FMath::Max(Most, Full);
+			if (!Filled.Contains(Car))
+			{
+				Filled.Add(Car, STLayout::GetCarFill(Car));
+			}
 			int64& InCar = Held[CarKey];
-			TPair<int64, int64>& Each = Moved.FindOrAdd(Work.Car.Get(), TPair<int64, int64>(0, 0));
-			const UFGInventoryComponent* Inventory = Work.Platform ? Work.Platform->GetInventory() : nullptr;
+			double& Fill = Filled[Car];
+			TPair<double, double>& Each = Moved.FindOrAdd(Car, TPair<double, double>(0.0, 0.0));
+			int64 Moves = Work.bLoad ? static_cast<int64>(FMath::Max(0.0, 1.0 - Fill) * Full) : InCar;
 			// Which platform it works at isn't known yet: counted as moving all, so it goes as before.
-			if (!Inventory)
+			if (const UFGInventoryComponent* Inventory = Work.Platform ? Work.Platform->GetInventory() : nullptr)
 			{
-				const int64 Moves = Work.bLoad ? FMath::Max<int64>(Full - InCar, 0) : InCar;
-				(Work.bLoad ? Each.Key : Each.Value) += Moves;
-				InCar += Work.bLoad ? Moves : -Moves;
-				continue;
+				const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform.Get(), Work.Item.Get());
+				if (!Left.Contains(Key))
+				{
+					// Loading, what the platform holds then: what it holds now and what its machines make until then, less what
+					// trains heading there first take. Unloading, its room then: its room now and what its factory takes until
+					// then. Up to the whole platform.
+					const double Holds = STLayout::GetCapacity(Inventory, Work.Item);
+					const double OnPlatform = CountOnPlatform(Work.Platform, Work.Item);
+					const double There = Work.bLoad ? FMath::Min(OnPlatform + GetSupplyRateNow(Work.Platform, Work.Item.Get()) * Seconds, FMath::Max(Holds, OnPlatform))
+						: FMath::Min(Holds, FMath::Max(0.0, Holds - OnPlatform) + FMath::Max(0.0, GetConsumerRate(Work.Platform, Work.Item.Get())) * Seconds);
+					Left.Add(Key, FMath::Max<int64>(static_cast<int64>(There) - (Work.bLoad ? Claimed.FindRef(Key) : 0), 0));
+				}
+				int64& Free = Left[Key];
+				Moves = FMath::Min(Free, Moves);
+				Free -= Moves;
 			}
-			const TPair<const AFGBuildableTrainPlatformCargo*, UClass*> Key(Work.Platform.Get(), Work.Item.Get());
-			if (!Left.Contains(Key))
-			{
-				// Loading, what the platform holds then: what it holds now and what its machines make until then, less what
-				// trains heading there first take. Unloading, its room then: its room now and what its factory takes until
-				// then. Up to the whole platform.
-				const double Holds = STLayout::GetCapacity(Inventory, Work.Item);
-				const double OnPlatform = CountOnPlatform(Work.Platform, Work.Item);
-				const double There = Work.bLoad ? FMath::Min(OnPlatform + GetSupplyRateNow(Work.Platform, Work.Item.Get()) * Seconds, FMath::Max(Holds, OnPlatform))
-					: FMath::Min(Holds, FMath::Max(0.0, Holds - OnPlatform) + FMath::Max(0.0, GetConsumerRate(Work.Platform, Work.Item.Get())) * Seconds);
-				Left.Add(Key, FMath::Max<int64>(static_cast<int64>(There) - (Work.bLoad ? Claimed.FindRef(Key) : 0), 0));
-			}
-			int64& Free = Left[Key];
-			const int64 Moves = FMath::Min(Free, Work.bLoad ? FMath::Max<int64>(Full - InCar, 0) : InCar);
-			Free -= Moves;
-			(Work.bLoad ? Each.Key : Each.Value) += Moves;
+			(Work.bLoad ? Each.Key : Each.Value) += Moves / Full;
 			InCar += Work.bLoad ? Moves : -Moves;
+			Fill = FMath::Clamp(Fill + (Work.bLoad ? Moves : -Moves) / Full, 0.0, 1.0);
 		}
 	}
 	double Sum = 0.0;
-	int32 Cars = 0;
-	for (const TPair<const AFGRailroadVehicle*, TPair<int64, int64>>& Each : Moved)
+	for (const TPair<const AFGRailroadVehicle*, TPair<double, double>>& Each : Moved)
 	{
-		const int64 Most = Capacity.FindRef(Each.Key);
-		if (Most > 0)
-		{
-			Sum += FMath::Min(1.0, static_cast<double>(FMath::Max(Each.Value.Key, Each.Value.Value)) / Most);
-			++Cars;
-		}
+		Sum += FMath::Min(1.0, FMath::Max(Each.Value.Key, Each.Value.Value));
 	}
-	return Cars > 0 ? Sum / Cars : -1.0;
+	return Moved.Num() > 0 ? Sum / Moved.Num() : -1.0;
 }
 
 double ASTSubsystem::GetSupplyRateNow(const AFGBuildableTrainPlatformCargo* Platform, UClass* Item) const
@@ -355,7 +351,7 @@ double ASTSubsystem::GetConsumerRate(const AFGBuildableTrainPlatformCargo* Platf
 	{
 		for (const FSTServiceSlot& Slot : Demand.Slots)
 		{
-			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
+			const int32 Index = Slot.Platform.Get() == Platform ? Slot.Cargo.Items.IndexOfByKey(TWeakObjectPtr<UClass>(Item)) : INDEX_NONE;
 			if (Index != INDEX_NONE && Slot.ItemRates.IsValidIndex(Index) && Slot.ItemRates[Index] > 0.0)
 			{
 				return Slot.ItemRates[Index] * STLayout::GetCarCapacity(nullptr, Item) / 60.0;
@@ -553,25 +549,39 @@ bool ASTSubsystem::HasAnchorWork(const FSTTrainState& State, FString& OutWhy) co
 	{
 		return false;
 	}
+	// Per car and way, the shares of a full car that can move now (Key) and that are left to move (Value), and what moves.
+	TMap<TPair<const AFGFreightWagon*, bool>, TPair<double, double>> Can;
+	TMap<TPair<const AFGFreightWagon*, bool>, TArray<FString>> Texts;
 	for (const FSTCarWork& Work : State.Job.Legs.Last().Work)
 	{
 		const AFGBuildableTrainPlatformCargo* Platform = Work.Platform;
 		const UFGInventoryComponent* Inventory = Platform ? Platform->GetInventory() : nullptr;
-		if (!Inventory || !Work.Item || Platform->GetIsInLoadMode() != Work.bLoad)
+		const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Work.Car.Get());
+		const double Full = Car && Work.Item ? STLayout::GetCarCapacity(Car, Work.Item) : 0.0;
+		if (!Inventory || Full <= 0.0 || Platform->GetIsInLoadMode() != Work.bLoad)
 		{
 			continue;
 		}
-		const double Car = STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Work.Car.Get()), Work.Item);
 		const double Held = CountInCar(Work.Car, Work.Item);
 		const double OnPlatform = CountOnPlatform(Platform, Work.Item);
 		// What can move now: loading, the car's room from the platform's stock; unloading, what the car holds into the
 		// platform's room.
-		const double Left = Work.bLoad ? Car - Held : Held;
-		const double Moves = FMath::Min(Left, Work.bLoad ? OnPlatform : STLayout::GetCapacity(Inventory, Work.Item) - OnPlatform);
-		if (Moves > 0.0 && Moves >= FMath::Min(Left, Car * 0.5))
+		const double Left = Work.bLoad ? STLayout::GetCarRoom(Car, Work.Item) : Held;
+		const double Moves = FMath::Max(0.0, FMath::Min(Left, Work.bLoad ? OnPlatform : STLayout::GetCapacity(Inventory, Work.Item) - OnPlatform));
+		const TPair<const AFGFreightWagon*, bool> Key(Car, Work.bLoad);
+		TPair<double, double>& Each = Can.FindOrAdd(Key, TPair<double, double>(0.0, Work.bLoad ? FMath::Max(0.0, 1.0 - STLayout::GetCarFill(Car)) : 0.0));
+		Each.Key += Moves / Full;
+		Each.Value += Work.bLoad ? 0.0 : Held / Full;
+		Texts.FindOrAdd(Key).Add(Work.bLoad ? FString::Printf(TEXT("%s holds %.0f %s for the %.0f its car has room for"), *GetNameSafe(Platform), OnPlatform, *STNames::Item(Work.Item), Left)
+			: FString::Printf(TEXT("%s has room for %.0f of the %.0f %s its car holds"), *GetNameSafe(Platform), Moves, Held, *STNames::Item(Work.Item)));
+	}
+	// A car moves on when half a car or all it has left can move.
+	for (const TPair<TPair<const AFGFreightWagon*, bool>, TPair<double, double>>& Each : Can)
+	{
+		const double Moves = FMath::Min(Each.Value.Key, Each.Value.Value);
+		if (Moves > 0.0 && Moves >= FMath::Min(Each.Value.Value, 0.5) - KINDA_SMALL_NUMBER)
 		{
-			OutWhy = Work.bLoad ? FString::Printf(TEXT("%s holds %.0f %s for the %.0f its car has room for"), *GetNameSafe(Platform), OnPlatform, *STNames::Item(Work.Item), Left)
-				: FString::Printf(TEXT("%s has room for %.0f of the %.0f %s its car holds"), *GetNameSafe(Platform), Moves, Held, *STNames::Item(Work.Item));
+			OutWhy = FString::Join(Texts[Each.Key], TEXT("; "));
 			return true;
 		}
 	}
@@ -775,9 +785,10 @@ bool ASTSubsystem::IsPickupCovered(const FSTTrainState& State, const FSTCarWork&
 	if (mSettings.bWaitForFullCars)
 	{
 		// Waiting for full cars, only a full car passes its pickup.
-		const double Full = STLayout::GetCarCapacity(Cast<AFGFreightWagon>(Load.Car.Get()), Load.Item);
-		OutWhy = FString::Printf(TEXT("holds %d of a full %.0f"), Held, Full);
-		return Full > 0.0 && Held >= Full;
+		const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Load.Car.Get());
+		const double Fill = Car ? STLayout::GetCarFill(Car) : 0.0;
+		OutWhy = FString::Printf(TEXT("its car is %.0f %% full"), 100.0 * Fill);
+		return Fill >= 1.0 - KINDA_SMALL_NUMBER;
 	}
 	// The factory's top rate from this platform; not known, the platform may be empty by then.
 	const double PerSecond = GetConsumerRate(Platform, Load.Item.Get());

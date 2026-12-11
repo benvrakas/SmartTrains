@@ -10,17 +10,18 @@ class AFGTrainStationIdentifier;
 // The service plan's model (Docs/Architecture.md, "Services"): what stations supply and demand, the flows of items
 // between them, and the services that carry the flows. Rates are in car loads per minute.
 
-// One platform a service gives a car: a Demand platform of one of its consumers, with the items it takes (several: an
-// item group) and how much of each its factory uses at most.
+// One platform a service gives a car: a Demand platform of one of its consumers, with the cargo it takes (several items:
+// a sushi group) and how much of each item its factory uses at most.
 struct FSTServiceSlot
 {
 	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
 	// Its platform's position from the station (0 = next to it).
 	int32 Index = INDEX_NONE;
 	TWeakObjectPtr<AFGBuildableTrainPlatformCargo> Platform;
-	TArray<TWeakObjectPtr<UClass>> Items;
+	FSTCargo Cargo;
+	// Per item of Cargo, in its order.
 	TArray<double> ItemRates;
-	// The items' rates together.
+	// The items' rates together, at most what its platform's belts or pipes carry.
 	double Rate = 0.0;
 	bool bFluid = false;
 	// Its platform's priority, and the one it runs at: at least that of every slot the factory it feeds supplies by train
@@ -53,15 +54,18 @@ struct FSTFactoryLinks
 	bool bDemandSure = false;
 };
 
-// What a station supplies of one item from its Supply platforms, and how much of it the flows take.
+// What a station supplies of one cargo from its Supply platforms set to exactly it, and how much of it the flows take.
 struct FSTSupplier
 {
 	TWeakObjectPtr<AFGTrainStationIdentifier> Station;
-	TWeakObjectPtr<UClass> Item;
-	// What its factory makes at most; below 0 when not known (it counts as having enough).
+	FSTCargo Cargo;
+	// What its factory makes at most, its items together within its platforms' belts or pipes; below 0 when any item's
+	// rate isn't known (it counts as having enough).
 	double Most = -1.0;
-	// Share of its machines that can make the item now, in steps of a quarter (Docs/Architecture.md, "Supply now"), and
-	// why the others stand.
+	// Per item of Cargo, in its order; 0 when not known.
+	TArray<double> ItemMost;
+	// Share of its machines that can make its items now, in steps of a quarter, by the items' rates (Docs/Architecture.md,
+	// "Supply now"), and why the others stand.
 	double Running = 1.0;
 	FString StopWhy;
 	// What the flows may take: Most times Running; below 0 when not known.
@@ -88,16 +92,16 @@ struct FSTDemand
 	// only that share. RunWhy says why when below 1.
 	double RunLevel = 1.0;
 	FString RunWhy;
-	// Names of its items no supplier on its rail network gives.
+	// Names of its cargos no supplier on its rail network gives.
 	TArray<FString> Missing;
 	// Share of its machines that want input now (powered, running, output not backed up), averaged over a few minutes.
 	double Use = 1.0;
 };
 
-// One item of a demand's slot taken from a supplier, and how much.
+// A demand's slot's cargo taken from a supplier, and how much.
 struct FSTFlow
 {
-	TWeakObjectPtr<UClass> Item;
+	FSTCargo Cargo;
 	// Indexes into the plan's suppliers and demands, and the slot of that demand it is for.
 	int32 Supplier = INDEX_NONE;
 	int32 Demand = INDEX_NONE;
@@ -107,11 +111,11 @@ struct FSTFlow
 	bool bPushPull = false;
 };
 
-// Where a service takes one of its items: the flow (index into the plan's flows), its supplier and rate, and the slot
+// Where a service takes one of its cargos: the flow (index into the plan's flows), its supplier and rate, and the slot
 // (index into the service's Slots) it is for.
 struct FSTServiceSource
 {
-	TWeakObjectPtr<UClass> Item;
+	FSTCargo Cargo;
 	int32 Supplier = INDEX_NONE;
 	double Taken = 0.0;
 	int32 Slot = INDEX_NONE;
@@ -126,9 +130,9 @@ struct FSTService
 	// Its consumer stations, one unless merged (FSTLoopKey).
 	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Pulls;
 	// A slot per Demand platform of its consumers: a car each, and one car for slots at one position that take the
-	// same items (a shared car, which unloads at each of them).
+	// same cargo (a shared car, which unloads at each of them).
 	TArray<FSTServiceSlot> Slots;
-	// The flows it carries: the suppliers each slot's items are loaded at, nearest with spare rate first.
+	// The flows it carries: the suppliers each slot's cargo is loaded at, nearest with spare rate first.
 	TArray<FSTServiceSource> Sources;
 	// Its busiest car's rate: one train brings each car once per round.
 	double Rate = 0.0;
@@ -141,7 +145,7 @@ struct FSTService
 	TWeakObjectPtr<AFGTrainStationIdentifier> Anchor;
 	TArray<TWeakObjectPtr<AFGTrainStationIdentifier>> Round;
 	double RoundTrip = 0.0;
-	// Some item's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
+	// Some cargo's suppliers are reached only by backing out of a station or arriving from its far end, so only push-pull
 	// trains serve it.
 	bool bPushPullOnly = false;
 	// Its busiest car's flow (FSTServiceSlot::Flow, a shared car's slots together), and that times the round trip: its
@@ -155,7 +159,7 @@ struct FSTService
 	// Trains it should have, and the trains on it now.
 	int32 Target = 0;
 	TArray<TWeakObjectPtr<AFGTrain>> Trains;
-	// Names of its items no supplier on its rail network gives, so their cars run empty.
+	// Names of its cargos no supplier on its rail network gives, so their cars run empty.
 	TArray<FString> Missing;
 	// Why it gets no train, empty when it has trains or nothing is wrong; Cause the same in a few words for the monitor's
 	// row ("no train fits its cars"). ModelProblem and ModelCause: as the model found them, before the split adds its own.
@@ -188,7 +192,7 @@ struct FSTService
 	FString GetName() const;
 	// Stays the same for the same consumers while they exist, in any order (the split's inputs and rates).
 	FString GetId() const;
-	// Its slots, "P1 Iron Plate | P2 Wire + Screw" (merged: "A P1 Iron Plate | B P2 Wire").
+	// Its slots, "P1 Iron Plate | P2 Sushi: Screw + 1" (merged: "A P1 Iron Plate | B P2 Wire").
 	FString DescribePattern() const;
 	// Why it runs above its platforms' own priorities (FSTServiceSlot::DescribeRaise), or empty.
 	FString DescribeRaise() const;

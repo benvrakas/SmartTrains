@@ -1350,6 +1350,18 @@ double STSetup::GetRecipeRate(const TSet<AActor*>& Machines, UClass* Item, bool 
 	return PerMinute;
 }
 
+double STSetup::GetPlatformThroughput(const AFGBuildableTrainPlatformCargo* Platform, bool bOut)
+{
+	if (!Platform)
+	{
+		return 0.0;
+	}
+	FString Unused;
+	// The throughput counts pipes in m³; inventories count fluids in litres.
+	const bool bFluid = STLayout::GetPlatformCargoType(Platform) == EFreightCargoType::FCT_Liquid;
+	return SetupThroughput(Platform, bOut, Unused) * (bFluid ? 1000.0 : 1.0);
+}
+
 FString STSetup::WithFor(const FString& Format, const FString& For)
 {
 	return Format.Replace(TEXT("{for}"), *For, ESearchCase::IgnoreCase);
