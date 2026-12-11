@@ -251,18 +251,26 @@ void FSTPlatformAccess::InstallTransferCheck()
 void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 {
 	const ASTSubsystem* Subsystem = ASTSubsystem::Get(Platform);
-	const FSTPlatformConfig* Config = Subsystem && !Subsystem->GetSettings().bObserveOnly ? Subsystem->FindPlatformConfig(Platform) : nullptr;
-	if (!Config)
+	if (!Subsystem || Subsystem->GetSettings().bObserveOnly)
 	{
 		return;
 	}
-	if (Config->Role == ESTRole::Off)
+	const FSTPlatformConfig* Config = Subsystem->FindPlatformConfig(Platform);
+	const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Platform->mDockedRailroadVehicle);
+	// A platform SmartTrains doesn't use (no role, or Off): a train it manages moves nothing there, as its plans never
+	// do; other trains as the game has it.
+	const bool bUsed = Config && Config->Role != ESTRole::Off;
+	if (!bUsed)
 	{
-		return;
+		const FSTTrainState* State = Car ? Subsystem->FindTrainState(Car->GetTrain()) : nullptr;
+		if (!State || !State->bManaged)
+		{
+			return;
+		}
 	}
 	const bool bLoad = Platform->GetIsInLoadMode();
 	// A supplier never takes cargo in and a consumer or sink never gives it out, whatever switched the platform's mode.
-	const bool bOwnWay = bLoad ? Config->Role == ESTRole::Supply : STNames::Unloads(Config->Role);
+	const bool bOwnWay = bUsed && (bLoad ? Config->Role == ESTRole::Supply : STNames::Unloads(Config->Role));
 	TArray<TSubclassOf<UFGItemDescriptor>> Allowed;
 	if (bOwnWay)
 	{
@@ -301,7 +309,6 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 		}
 	}
 	// What the side giving holds that the platform doesn't take, for the log.
-	const AFGFreightWagon* Car = Cast<AFGFreightWagon>(Platform->mDockedRailroadVehicle);
 	const UFGInventoryComponent* From = bLoad ? Platform->GetInventory() : (Car ? Car->GetFreightInventory() : nullptr);
 	TSet<FString> Refused;
 	if (From)
@@ -331,8 +338,9 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	if (Refused.Num() > 0)
 	{
 		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s%s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
-			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), *STNames::Settings(Config->Role, Config->Items),
-			bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train") : TEXT(", which never takes cargo from a train"));
+			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), Config ? *STNames::Settings(Config->Role, Config->Items) : TEXT("nothing"),
+			!bUsed ? TEXT(", where a managed train moves nothing") : bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train")
+			: TEXT(", which never takes cargo from a train"));
 	}
 }
 

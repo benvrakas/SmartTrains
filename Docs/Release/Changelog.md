@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.87.3 (beta)
+
+- **A managed train moves nothing at a platform SmartTrains doesn't use.** A platform with no settings or set to Off now
+  never loads or unloads a managed train's car, so cargo can't end up on a line you run by hand. Before, only Freight
+  Car Control's skip prevented it, so without Freight Car Control nothing did. Platforms with a role already took only
+  their own items (a car of Coal and Copper Ingot at a copper platform hands over only the copper), and trains
+  SmartTrains doesn't manage are left to the game as before.
+
 ## 0.87.2 (beta)
 
 - **Every car loads at every supplier of its item on its round.** With two suppliers of an item, each car was given one

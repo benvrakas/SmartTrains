@@ -1185,8 +1185,19 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   outright. SmartTrains sets each platform's mode from its role, so only something else switches it: Freight Car
   Control's per-car Load or Unload (it switches the platform's mode for the dock), or a player. Before 0.70.1 the check
   stepped aside there, and a forced Unload at a Supply platform put whatever the car held on it.
-- **Left alone:** Off platforms, sinks and any-item rules in their own direction, filters already blocked, and
-  observe-only.
+- **Platforms SmartTrains doesn't use (0.87.3):** a platform with no settings or set to Off moves nothing for a train
+  SmartTrains manages (blocked as above), as its plans never give such a platform work; for other trains it is left to
+  the game. Before, only Freight Car Control's skip kept a managed train's car from unloading into an Off platform a
+  player had set to unload, so without Freight Car Control nothing did.
+- **Left alone:** sinks and any-item rules in their own direction, filters already blocked, and observe-only.
+- **Two layers:** the game's own per-stop filters come first: `MakeRules` writes each timetable stop's load and unload
+  filters from the items its job moves there. A platform has no lasting filter of its own in the game; its
+  `mLoadItemFilter` and `mUnloadItemFilter` are filled from the docked train's stop on each dock, which this check then
+  narrows to the platform's items.
+- **Mixed cars:** a train moved to another service while holding cargo its consumer had no room for (0.62.0 lets it
+  move; see Rebalancing) starts its new service with that cargo when no consumer or Sink takes it, so a car can hold
+  two items. The two layers keep each item to its own platforms: on IB on 2026-12-10 a car of Coal and Copper Ingot
+  docked at Red Jungle Encased Uranium Cell In 1 and every platform there refused the Coal.
 - **Why:** on the IB server platforms held mixed goods from earlier versions, which jammed the belts into their
   factories. Planning (dock maps, Freight Car Control skips) keeps cars at their platforms. Nothing checked the transfer
   itself, so any mistake there, or a hand-driven train, put wrong goods on a platform.
