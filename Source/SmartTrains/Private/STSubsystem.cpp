@@ -91,7 +91,7 @@ void ASTSubsystem::BeginPlay()
 	{
 		Managed += State.bManaged ? 1 : 0;
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Subsystem ready: %d platform settings, %d trains (%d managed), %d dock maps, %d timed trips; Freight Car Control %s; DynamicTimeTable %s"),
+	ST_LOG(Display, TEXT("Subsystem ready: %d platform settings, %d trains (%d managed), %d dock maps, %d timed trips; Freight Car Control %s; DynamicTimeTable %s"),
 		mPlatforms.Num(), mTrains.Num(), Managed, mDockMaps.Num(), mTrips.Num(),
 		IsFccAvailable() ? TEXT("available") : TEXT("not available"), STDtt::IsInstalled(GetWorld()) ? TEXT("installed") : TEXT("not installed"));
 }
@@ -161,10 +161,10 @@ void ASTSubsystem::MigrateStationPriorities()
 	}
 	if (Copied == 0 && mStationConfigs.Num() > 0)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Loaded a save from before 0.81.0: no Demand platform found for its %d station priorities"), mStationConfigs.Num());
+		ST_LOG(Warning, TEXT("Loaded a save from before 0.81.0: no Demand platform found for its %d station priorities"), mStationConfigs.Num());
 		return;
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
+	ST_LOG(Log, TEXT("Loaded a save from before 0.81.0: %d station priorities copied to %d Demand platforms"), mStationConfigs.Num(), Copied);
 }
 
 void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVersion)
@@ -182,7 +182,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 	}
 	const UWorld* World = GetWorld();
 	mClockBase = Saved - (World ? World->GetTimeSeconds() : 0.0);
-	UE_LOG(LogSmartTrains, Log, TEXT("Clock continues at %.0f s%s"), Saved, mClockAtSave > 0.0 ? TEXT("") : TEXT(" (save without a clock: latest saved train time)"));
+	ST_LOG(Log, TEXT("Clock continues at %.0f s%s"), Saved, mClockAtSave > 0.0 ? TEXT("") : TEXT(" (save without a clock: latest saved train time)"));
 	// The default format before 0.66.0, without {for}.
 	if (mNaming.Format == TEXT("{area} {product} {role} {n} ({rate})"))
 	{
@@ -206,7 +206,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 				State.Phase = ESTTrainPhase::Idle;
 			}
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its service"), Dropped);
+		ST_LOG(Log, TEXT("Loaded a save from before 0.50.0: %d trips of the old dispatcher dropped; each managed train gets its service"), Dropped);
 	}
 	// Saves from before 0.81.0 keep priority per station; their platforms lead to their stations once the world is up.
 	bPrioritiesToCopy = mLoopsVersion < 2;
@@ -245,7 +245,7 @@ void ASTSubsystem::PostLoadGame_Implementation(int32 SaveVersion, int32 GameVers
 			State.bLineWaitWarned = false;
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Loaded: %d platform settings, %d trains, %d dock maps, %d timed trips, %d timed stays"),
+	ST_LOG(Display, TEXT("Loaded: %d platform settings, %d trains, %d dock maps, %d timed trips, %d timed stays"),
 		mPlatforms.Num(), mTrains.Num(), mDockMaps.Num(), mTrips.Num(), mStays.Num());
 }
 
@@ -262,7 +262,7 @@ void ASTSubsystem::ReadSettings()
 	{
 		if (!bSettingsRead)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("Settings: Mods menu configuration not found; defaults used"));
+			ST_LOG(Warning, TEXT("Settings: Mods menu configuration not found; defaults used"));
 			bSettingsRead = true;
 		}
 		return;
@@ -271,7 +271,7 @@ void ASTSubsystem::ReadSettings()
 	const TArray<FString> New = USTConfig::Describe(mSettings);
 	if (!bSettingsRead)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Settings: %s"), *FString::Join(New, TEXT(", ")));
+		ST_LOG(Log, TEXT("Settings: %s"), *FString::Join(New, TEXT(", ")));
 	}
 	else
 	{
@@ -279,14 +279,14 @@ void ASTSubsystem::ReadSettings()
 		{
 			if (!Old.IsValidIndex(Index) || Old[Index] != New[Index])
 			{
-				UE_LOG(LogSmartTrains, Log, TEXT("Settings changed: %s (was %s)"), *New[Index], Old.IsValidIndex(Index) ? *Old[Index] : TEXT("?"));
+				ST_LOG(Log, TEXT("Settings changed: %s (was %s)"), *New[Index], Old.IsValidIndex(Index) ? *Old[Index] : TEXT("?"));
 			}
 		}
 	}
 	if (!bSettingsRead || Before.bDetailedLog != mSettings.bDetailedLog)
 	{
 		LogSmartTrains.SetVerbosity(mSettings.bDetailedLog ? ELogVerbosity::Verbose : ELogVerbosity::Log);
-		UE_LOG(LogSmartTrains, Log, TEXT("Detailed log %s"), mSettings.bDetailedLog ? TEXT("on") : TEXT("off"));
+		ST_LOG(Display, TEXT("Detailed log %s"), mSettings.bDetailedLog ? TEXT("on") : TEXT("off"));
 	}
 	bSettingsRead = true;
 	if (Before.bJobNames != mSettings.bJobNames)
@@ -355,7 +355,7 @@ void ASTSubsystem::SetPlatformConfig(AFGBuildableTrainPlatformCargo* Platform, E
 	}
 	if (NewRole != ESTRole::Off && !STLayout::CanMoveCargo(Platform))
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("PLATFORM %s (%s) can't move cargo: role %s from %s refused"), *Platform->GetName(), *Platform->GetClass()->GetName(),
+		ST_LOG(Warning, TEXT("PLATFORM %s (%s) can't move cargo: role %s from %s refused"), *Platform->GetName(), *Platform->GetClass()->GetName(),
 			STNames::Role(NewRole), *Cause);
 		return;
 	}
@@ -404,11 +404,11 @@ void ASTSubsystem::SetPlatformConfig(AFGBuildableTrainPlatformCargo* Platform, E
 	}
 	int32 Index = INDEX_NONE;
 	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform, &Index);
-	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORM %s #%d (%s): %s [%s] -> %s [%s] by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
+	ST_LOG(Log, TEXT("PLATFORM %s #%d (%s): %s [%s] -> %s [%s] by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
 		STNames::Role(OldRole), *OldItems, STNames::Role(NewRole), *NewItems, *Cause);
 	if (!Station)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("PLATFORM %s is not on the output side of any station; trains can't use it"), *Platform->GetName());
+		ST_LOG(Warning, TEXT("PLATFORM %s is not on the output side of any station; trains can't use it"), *Platform->GetName());
 	}
 	if (AFGTrainStationIdentifier* Identifier = STLayout::GetIdentifier(Station))
 	{
@@ -426,7 +426,7 @@ bool ASTSubsystem::SetPlatformPriority(AFGBuildableTrainPlatformCargo* Platform,
 	}
 	int32 Index = INDEX_NONE;
 	const AFGBuildableRailroadStation* Station = STLayout::FindStation(Platform, &Index);
-	UE_LOG(LogSmartTrains, Log, TEXT("PLATFORM %s #%d (%s): priority %s -> %s by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
+	ST_LOG(Log, TEXT("PLATFORM %s #%d (%s): priority %s -> %s by %s"), *STLayout::Name(Station), Index + 1, *Platform->GetName(),
 		STNames::Priority(Config->Priority), STNames::Priority(Priority), *Cause);
 	Config->Priority = Priority;
 	Config->EditedBy = Cause;
@@ -487,7 +487,7 @@ bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString
 		State.bHasJob = false;
 		State.Phase = ESTTrainPhase::Idle;
 		State.WrittenStations.Reset();
-		UE_LOG(LogSmartTrains, Log, TEXT("MANAGE %s by %s: saved %d stops (current %d), autopilot %s, %s"), *STLayout::Name(Train), *Cause,
+		ST_LOG(Log, TEXT("MANAGE %s by %s: saved %d stops (current %d), autopilot %s, %s"), *STLayout::Name(Train), *Cause,
 			State.SavedStops.Num(), State.SavedCurrentStop, State.bSavedSelfDriving ? TEXT("on") : TEXT("off"), Train->IsDocked() ? TEXT("docked") : TEXT("not docked"));
 		if (!Train->IsDocked() && !Train->IsSelfDrivingEnabled())
 		{
@@ -525,7 +525,7 @@ bool ASTSubsystem::SetTrainManaged(AFGTrain* Train, bool bManaged, const FString
 	State.bHasSaved = false;
 	State.WrittenStations.Reset();
 	UpdateTrainName(State);
-	UE_LOG(LogSmartTrains, Log, TEXT("UNMANAGE %s by %s: timetable of %d stops and autopilot %s put back"), *STLayout::Name(Train), *Cause,
+	ST_LOG(Log, TEXT("UNMANAGE %s by %s: timetable of %d stops and autopilot %s put back"), *STLayout::Name(Train), *Cause,
 		State.SavedStops.Num(), State.bSavedSelfDriving ? TEXT("on") : TEXT("off"));
 	return true;
 }
@@ -543,7 +543,7 @@ void ASTSubsystem::SetTrainKeepVanilla(AFGTrain* Train, bool bKeepVanilla, const
 		SetTrainManaged(Train, false, Cause, Why);
 	}
 	State.bKeepVanilla = bKeepVanilla;
-	UE_LOG(LogSmartTrains, Log, TEXT("TRAIN %s: keep vanilla %s by %s"), *STLayout::Name(Train), bKeepVanilla ? TEXT("on") : TEXT("off"), *Cause);
+	ST_LOG(Log, TEXT("TRAIN %s: keep vanilla %s by %s"), *STLayout::Name(Train), bKeepVanilla ? TEXT("on") : TEXT("off"), *Cause);
 }
 
 //~ Monitoring
@@ -591,7 +591,7 @@ void ASTSubsystem::CheckDockLocks()
 				const AFGLocomotive* Locomotive = FSTPlatformAccess::GetDockingLocomotive(Station);
 				if (Locomotive && Locomotive->GetTrain() == Train)
 				{
-					UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK ONE-SIDED UNDOCK %s: no longer docked, but %s still counts it as docked (%d platforms waiting): %s"),
+					ST_LOG(Warning, TEXT("DOCKLOCK ONE-SIDED UNDOCK %s: no longer docked, but %s still counts it as docked (%d platforms waiting): %s"),
 						*STLayout::Name(Train), *STLayout::Name(Station), FSTPlatformAccess::GetDockingPlatformCount(Station), *Describe(Train));
 				}
 			}
@@ -616,7 +616,7 @@ void ASTSubsystem::CheckDockLocks()
 		{
 			if (Station && mStaleDockLocks.Contains(Station))
 			{
-				UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
+				ST_LOG(Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
 				mStaleDockLocks.Remove(Station);
 			}
 			continue;
@@ -626,7 +626,7 @@ void ASTSubsystem::CheckDockLocks()
 		const bool bConsistent = IsValid(Train) && Train->IsDocked() && FSTPlatformAccess::GetDockedAtStation(Train) == Station;
 		if (!bDockLocksLogged)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("DOCKLOCK AS LOADED %s holds %s (%d platforms waiting): %s"), *STLayout::Name(Station),
+			ST_LOG(Log, TEXT("DOCKLOCK AS LOADED %s holds %s (%d platforms waiting): %s"), *STLayout::Name(Station),
 				IsValid(Train) ? *STLayout::Name(Train) : *GetNameSafe(Locomotive), FSTPlatformAccess::GetDockingPlatformCount(Station),
 				IsValid(Train) ? *Describe(Train) : TEXT("no train"));
 		}
@@ -634,7 +634,7 @@ void ASTSubsystem::CheckDockLocks()
 		{
 			if (mStaleDockLocks.Contains(Station))
 			{
-				UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s: its train is docked there"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
+				ST_LOG(Warning, TEXT("DOCKLOCK CLEARED %s after %.0f s: its train is docked there"), *STLayout::Name(Station), Time - mStaleDockLocks[Station]);
 				mStaleDockLocks.Remove(Station);
 			}
 			continue;
@@ -642,7 +642,7 @@ void ASTSubsystem::CheckDockLocks()
 		if (!mStaleDockLocks.Contains(Station))
 		{
 			mStaleDockLocks.Add(Station, Time);
-			UE_LOG(LogSmartTrains, Warning, TEXT("DOCKLOCK STALE %s holds %s as docked (%d platforms waiting), but it isn't docked there; no other train can dock: %s"),
+			ST_LOG(Warning, TEXT("DOCKLOCK STALE %s holds %s as docked (%d platforms waiting), but it isn't docked there; no other train can dock: %s"),
 				*STLayout::Name(Station), IsValid(Train) ? *STLayout::Name(Train) : *GetNameSafe(Locomotive), FSTPlatformAccess::GetDockingPlatformCount(Station),
 				IsValid(Train) ? *Describe(Train) : TEXT("no train"));
 		}
@@ -650,7 +650,7 @@ void ASTSubsystem::CheckDockLocks()
 	if (!bDockLocksLogged)
 	{
 		bDockLocksLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("DOCKLOCK AS LOADED: %d of %d stations count a train as docked, %d of them not docked there"), Locked, Stations.Num(), mStaleDockLocks.Num());
+		ST_LOG(Log, TEXT("DOCKLOCK AS LOADED: %d of %d stations count a train as docked, %d of them not docked there"), Locked, Stations.Num(), mStaleDockLocks.Num());
 	}
 }
 
@@ -681,7 +681,7 @@ void ASTSubsystem::MonitorTrains()
 				const int32 Current = TimeTable->GetCurrentStop();
 				Station = TimeTable->GetStop((Current == 0 ? TimeTable->GetNumStops() : Current) - 1).Station;
 			}
-			UE_LOG(LogSmartTrains, Verbose, TEXT("%s docked at %s without the dock hook"), *STLayout::Name(Train), *STLayout::Name(Station));
+			ST_LOG(Verbose, TEXT("%s docked at %s without the dock hook"), *STLayout::Name(Train), *STLayout::Name(Station));
 			BeginDock(State, Station);
 		}
 		else if (!bDocked && State.bWasDocked && !State.bConsumerStanding)
@@ -737,7 +737,7 @@ void ASTSubsystem::MonitorTrains()
 				}
 				if (++State.ExternalChanges <= 3)
 				{
-					UE_LOG(LogSmartTrains, Warning, TEXT("EXTERNAL TIMETABLE CHANGE on %s: stops are now [%s]; writing job %d back (%s)"),
+					ST_LOG(Warning, TEXT("EXTERNAL TIMETABLE CHANGE on %s: stops are now [%s]; writing job %d back (%s)"),
 						*STLayout::Name(Train), *Listed, State.Job.Id, STDtt::IsInstalled(GetWorld())
 						? TEXT("DynamicTimeTable is installed and rewrites stops at stations in its groups, managed trains included: take those stations out of its groups, or uninstall it")
 						: TEXT("another mod or a player changed it"));
@@ -746,7 +746,7 @@ void ASTSubsystem::MonitorTrains()
 				}
 				else
 				{
-					UE_LOG(LogSmartTrains, Error, TEXT("EXTERNAL TIMETABLE CHANGE on %s keeps happening (stops now [%s]): job %d dropped. If DynamicTimeTable does this, take these stations out of its groups."),
+					ST_LOG(Error, TEXT("EXTERNAL TIMETABLE CHANGE on %s keeps happening (stops now [%s]): job %d dropped. If DynamicTimeTable does this, take these stations out of its groups."),
 						*STLayout::Name(Train), *Listed, State.Job.Id);
 					EndJob(State, TEXT("its timetable keeps being changed by someone else"));
 				}
@@ -768,14 +768,14 @@ void ASTSubsystem::MonitorTrains()
 		if ((Error == static_cast<uint8>(ESelfDrivingLocomotiveError::SDLE_InvalidNextStop) || bNoWay) && !State.bInvalidStopHandled && State.bHasJob && bLasting)
 		{
 			State.bInvalidStopHandled = true;
-			UE_LOG(LogSmartTrains, Warning, TEXT("%s: the game says %s (job %d); its timetable is written again"), *STLayout::Name(Train),
+			ST_LOG(Warning, TEXT("%s: the game says %s (job %d); its timetable is written again"), *STLayout::Name(Train),
 				bNoWay ? TEXT("it finds no way to its next stop") : TEXT("its next stop is invalid"), State.Job.Id);
 			State.WrittenStopKeys.Reset();
 			WriteJob(State, bNoWay ? TEXT("no way to its next stop") : TEXT("its next stop was invalid"));
 		}
 		if (Error != State.LastSelfDrivingError && bLasting)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SELFDRIVING %s: %s%s"), *STLayout::Name(Train),
+			ST_LOG(Log, TEXT("SELFDRIVING %s: %s%s"), *STLayout::Name(Train),
 				*StaticEnum<ESelfDrivingLocomotiveError>()->GetNameStringByValue(static_cast<int64>(Error)),
 				Error != 0 && State.bHasJob ? *FString::Printf(TEXT(" for %.0f s (job %d, stop %d)"), Time - State.SelfDrivingErrorSince, State.Job.Id, State.Job.Leg + 1) : TEXT(""));
 			State.LastSelfDrivingError = Error;
@@ -785,7 +785,7 @@ void ASTSubsystem::MonitorTrains()
 		const uint8 Aboard = !Train->IsPlayerDriven() ? 0 : (Train->IsSelfDrivingEnabled() ? 1 : 2);
 		if (Aboard != State.PlayerAboard)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("PLAYER %s: %s"), *STLayout::Name(Train), Aboard == 0 ? TEXT("no player driving it now")
+			ST_LOG(Log, TEXT("PLAYER %s: %s"), *STLayout::Name(Train), Aboard == 0 ? TEXT("no player driving it now")
 				: (Aboard == 1 ? TEXT("a player is in the driver's seat with autopilot on; it keeps its service")
 				: TEXT("a player drives it by hand (autopilot off); its service waits until autopilot is on")));
 			State.PlayerAboard = Aboard;
@@ -796,20 +796,20 @@ void ASTSubsystem::MonitorTrains()
 		if (State.bHasJob && !State.bHeld && !State.bConsumerStanding && !State.bLineWait && State.Phase != ESTTrainPhase::Parked && !Train->IsSelfDrivingEnabled() && !Train->IsPlayerDriven()
 			&& !Train->IsDerailed())
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("AUTOPILOT %s: off on a train with a job (job %d, stop %d); switched back on"), *STLayout::Name(Train), State.Job.Id,
+			ST_LOG(Warning, TEXT("AUTOPILOT %s: off on a train with a job (job %d, stop %d); switched back on"), *STLayout::Name(Train), State.Job.Id,
 				State.Job.Leg + 1);
 			Train->SetSelfDrivingEnabled(true);
 		}
 		// A held train whose autopilot someone switched on again is no longer held.
 		if (State.bHeld && Train->IsSelfDrivingEnabled())
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("HOLD %s: autopilot switched on by someone; no longer held"), *STLayout::Name(Train));
+			ST_LOG(Log, TEXT("HOLD %s: autopilot switched on by someone; no longer held"), *STLayout::Name(Train));
 			State.bHeld = false;
 			bCheckSoon = true;
 		}
 		if (State.Phase == ESTTrainPhase::Parked && Train->IsSelfDrivingEnabled() && !bDocked && !State.bHasJob)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("%s: autopilot switched on while it stood without a service; it is checked again"), *STLayout::Name(Train));
+			ST_LOG(Log, TEXT("%s: autopilot switched on while it stood without a service; it is checked again"), *STLayout::Name(Train));
 			State.Phase = ESTTrainPhase::Idle;
 			bCheckSoon = true;
 		}
@@ -837,7 +837,7 @@ int32 ASTSubsystem::EmptyTrainCars(AFGTrain* Train, const FString& Cause)
 			Inventory->Empty();
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("EMPTY %s by %s: removed %s"), *STLayout::Name(Train), *Cause, Items.Num() > 0 ? *FString::Join(Items, TEXT(", ")) : TEXT("nothing"));
+	ST_LOG(Log, TEXT("EMPTY %s by %s: removed %s"), *STLayout::Name(Train), *Cause, Items.Num() > 0 ? *FString::Join(Items, TEXT(", ")) : TEXT("nothing"));
 	bCheckSoon = true;
 	return static_cast<int32>(FMath::Min<int64>(Removed, MAX_int32));
 }
@@ -889,7 +889,7 @@ int64 ASTSubsystem::CreditSinkPoints(TSubclassOf<UFGItemDescriptor> Item, int32 
 					break;
 				}
 			}
-			UE_LOG(LogSmartTrains, Log, TEXT("SINK %s counts as %s for AWESOME Sink points (%.2f per m3)"), *STNames::Item(Item),
+			ST_LOG(Log, TEXT("SINK %s counts as %s for AWESOME Sink points (%.2f per m3)"), *STNames::Item(Item),
 				Packaged->Key ? *STNames::Item(Packaged->Key) : TEXT("nothing: no Packager recipe makes it into an item"), Packaged->Value);
 		}
 		if (!Packaged->Key)
@@ -921,7 +921,7 @@ void ASTSubsystem::EndJob(FSTTrainState& State, const TCHAR* Why)
 	{
 		return;
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s ended: %s (%s)"), State.Job.Id, *STLayout::Name(State.Train), Why, *State.Job.Summary);
+	ST_LOG(Log, TEXT("JOB %d %s ended: %s (%s)"), State.Job.Id, *STLayout::Name(State.Train), Why, *State.Job.Summary);
 	State.bHasJob = false;
 	State.Phase = ESTTrainPhase::Idle;
 	State.WrittenStopKeys.Reset();
@@ -940,7 +940,7 @@ bool ASTSubsystem::SetTrainHeld(AFGTrain* Train, bool bHold, const FString& Caus
 	{
 		EndAnchorWait(*State, TEXT("held by the Hold button"), true);
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("HOLD %s %s by %s%s"), *STLayout::Name(Train), bHold ? TEXT("held") : TEXT("resumed"), *Cause,
+	ST_LOG(Log, TEXT("HOLD %s %s by %s%s"), *STLayout::Name(Train), bHold ? TEXT("held") : TEXT("resumed"), *Cause,
 		State->bHasJob ? *FString::Printf(TEXT(" (job %d: %s)"), State->Job.Id, *State->Job.Summary) : TEXT(""));
 	if (bHold)
 	{
@@ -1010,7 +1010,7 @@ void ASTSubsystem::ManageNewTrains()
 		FString Why;
 		if (!SetTrainManaged(Train, true, TEXT("Manage new trains"), Why, true))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("MANAGE %s: new train not managed: %s"), *STLayout::Name(Train), *Why);
+			ST_LOG(Log, TEXT("MANAGE %s: new train not managed: %s"), *STLayout::Name(Train), *Why);
 		}
 	}
 }
@@ -1101,11 +1101,11 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	if (!mSettings.bObserveOnly && FSTPlatformAccess::IsDockStayHeld(Building))
 	{
 		FSTPlatformAccess::SetDockStay(Building, false, 0.f);
-		UE_LOG(LogSmartTrains, Warning, TEXT("%s docked at %s under a stay left from before; released"), *STLayout::Name(Train), *STLayout::Name(Station));
+		ST_LOG(Warning, TEXT("%s docked at %s under a stay left from before; released"), *STLayout::Name(Train), *STLayout::Name(Station));
 	}
 	if (!State.bHasJob || State.Job.Legs.Num() == 0)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("%s docked at %s (%s, no job)"), *STLayout::Name(Train), *STLayout::Name(Station), STNames::Phase(State.Phase));
+		ST_LOG(Log, TEXT("%s docked at %s (%s, no job)"), *STLayout::Name(Train), *STLayout::Name(Station), STNames::Phase(State.Phase));
 		// Without a service it stops here, in a station rather than out on the line.
 		if (State.bStopAtStation && !State.bHeld)
 		{
@@ -1124,12 +1124,12 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 	}
 	if (Found == INDEX_NONE)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("%s docked at %s, which job %d doesn't stop at"), *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Id);
+		ST_LOG(Warning, TEXT("%s docked at %s, which job %d doesn't stop at"), *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Id);
 		return;
 	}
 	if (Found != State.Job.Leg)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("%s docked at %s, stop %d of job %d; it was heading for stop %d"), *STLayout::Name(Train), *STLayout::Name(Station), Found + 1,
+		ST_LOG(Warning, TEXT("%s docked at %s, stop %d of job %d; it was heading for stop %d"), *STLayout::Name(Train), *STLayout::Name(Station), Found + 1,
 			State.Job.Id, State.Job.Leg + 1);
 		State.Job.Leg = Found;
 	}
@@ -1141,7 +1141,7 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 		Amounts.Add(CountInCar(Work.Car, Work.Item));
 	}
 	mDockStartAmounts.Add(Train, Amounts);
-	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s: docked at %s, stop %d of %d (%s)"), State.Job.Id, *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Leg + 1,
+	ST_LOG(Log, TEXT("JOB %d %s: docked at %s, stop %d of %d (%s)"), State.Job.Id, *STLayout::Name(Train), *STLayout::Name(Station), State.Job.Leg + 1,
 		State.Job.Legs.Num(), Leg.HasWork() ? *DescribeLeg(Train, Leg, false) : TEXT("no transfer"));
 	// A Sink platform deletes the cargo the car beside it came to get rid of, at once, and credits its AWESOME Sink
 	// points (fluids as their packaged item): it needs nothing connected, and fluids have a Sink too
@@ -1166,7 +1166,7 @@ void ASTSubsystem::OnDocked(FSTTrainState& State, AFGTrainStationIdentifier* Sta
 			const int32 Number = STLayout::GetCars(Train).IndexOfByKey(Car) + 1;
 			Deleted.Add(FString::Printf(TEXT("%d%s %s from car %d (%s)"), bFluid ? Held / 1000 : Held, bFluid ? TEXT(" m3") : TEXT(""), *STNames::Item(Work.Item), Number, *Points));
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
+		ST_LOG(Log, TEXT("SINK %s at %s: deleted %s"), *STLayout::Name(Train), *STLayout::Name(Station), Deleted.Num() > 0 ? *FString::Join(Deleted, TEXT(", ")) : TEXT("nothing"));
 		bCheckSoon = true;
 	}
 	// At its service's anchor SmartTrains decides when it leaves (Docs/Architecture.md, "Leaving the anchor").
@@ -1182,7 +1182,7 @@ void ASTSubsystem::OnUndocked(FSTTrainState& State, AFGTrainStationIdentifier* S
 	State.DockedSkipCars.Reset();
 	if (!State.bHasJob || !State.Job.Legs.IsValidIndex(State.Job.Leg) || State.Job.Legs[State.Job.Leg].Station != Station)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("%s left %s after %.0f s%s"), *STLayout::Name(Train), *STLayout::Name(Station), Stay, State.bHasJob ? TEXT("") : TEXT(" (no job)"));
+		ST_LOG(Log, TEXT("%s left %s after %.0f s%s"), *STLayout::Name(Train), *STLayout::Name(Station), Stay, State.bHasJob ? TEXT("") : TEXT(" (no job)"));
 		return;
 	}
 	FinishLeg(State, Station, Stay);
@@ -1205,7 +1205,7 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 	}
 	const FString Line = FString::Printf(TEXT("JOB %d %s: left %s after %.0f s: %s"), State.Job.Id, *STLayout::Name(Train), *STLayout::Name(Station), Stay,
 		Leg.HasWork() ? *DescribeLeg(Train, Leg, true) : TEXT("no transfer"));
-	UE_LOG(LogSmartTrains, Log, TEXT("%s"), *Line);
+	ST_LOG(Log, TEXT("%s"), *Line);
 	if (Leg.HasWork())
 	{
 		AddHistory(Station, Line);
@@ -1232,14 +1232,14 @@ void ASTSubsystem::FinishLeg(FSTTrainState& State, AFGTrainStationIdentifier* St
 		}
 		State.Job.Leg = 0;
 		++State.Job.Rounds;
-		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
+		ST_LOG(Log, TEXT("SERVICE %s: round %d done (%s)"), *STLayout::Name(Train), State.Job.Rounds, *State.Job.Summary);
 		// Still holding cargo its service doesn't carry: every consumer that takes it gets another try, then a Sink, as when
 		// it switched patterns (Docs/Architecture.md, "Switching patterns"). A consumer that had no room may have now:
 		// tried once only, such cargo rode along for good (on 2026-12-03 one train had carried Heavy Oil Residue round its
 		// Sulfur service for 7 days, moving nothing).
 		if (HoldsOtherCargo(State, State.Job))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: still holds cargo its service doesn't carry; tries the consumers that take it again"), *STLayout::Name(Train));
+			ST_LOG(Log, TEXT("SERVICE %s: still holds cargo its service doesn't carry; tries the consumers that take it again"), *STLayout::Name(Train));
 			State.ClearTried.Reset();
 			State.bHasJob = false;
 			State.Phase = ESTTrainPhase::Idle;
@@ -1303,12 +1303,12 @@ void ASTSubsystem::LearnDockMap(AFGTrain* Train, AFGTrainStationIdentifier* Stat
 	}
 	if (!bMatches)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("DOCK MAP MISMATCH %s at %s (%s): seen%s"), *STLayout::Name(Train), *STLayout::Name(Station),
+		ST_LOG(Warning, TEXT("DOCK MAP MISMATCH %s at %s (%s): seen%s"), *STLayout::Name(Train), *STLayout::Name(Station),
 			bLearned ? TEXT("differs from last time") : TEXT("differs from the prediction"), *Line);
 	}
 	else
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("Dock map %s at %s:%s"), *STLayout::Name(Train), *STLayout::Name(Station), *Line);
+		ST_LOG(Verbose, TEXT("Dock map %s at %s:%s"), *STLayout::Name(Train), *STLayout::Name(Station), *Line);
 	}
 	for (AFGRailroadVehicle* Vehicle : STLayout::GetVehicles(Train))
 	{
@@ -1361,7 +1361,7 @@ void ASTSubsystem::LearnTrip(AFGTrainStationIdentifier* From, AFGTrainStationIde
 	Sorted.Sort();
 	Trip->Seconds = Sorted[FMath::Min(1, Sorted.Num() - 1)];
 	++Trip->Samples;
-	UE_LOG(LogSmartTrains, Log, TEXT("TRIP %s -> %s took %.0f s (estimate was %.0f s, now %.0f s on a clear way, from %d trips)"), *STLayout::Name(From), *STLayout::Name(To), Seconds,
+	ST_LOG(Log, TEXT("TRIP %s -> %s took %.0f s (estimate was %.0f s, now %.0f s on a clear way, from %d trips)"), *STLayout::Name(From), *STLayout::Name(To), Seconds,
 		Estimate, Trip->Seconds, Trip->Samples);
 }
 
@@ -1396,7 +1396,7 @@ void ASTSubsystem::CheckTravelAgainstGame() const
 	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
 	if (!Railroad || !mTravel)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("TRAVELCHECK: no railroad subsystem or route search yet"));
+		ST_LOG(Warning, TEXT("TRAVELCHECK: no railroad subsystem or route search yet"));
 		return;
 	}
 	TArray<AFGTrainStationIdentifier*> Stations;
@@ -1469,14 +1469,14 @@ void ASTSubsystem::CheckTravelAgainstGame() const
 			}
 			(bOurs ? OursOnly : GameOnly) += 1;
 			SignalsOnly += bOurs && bGameNoSignals ? 1 : 0;
-			UE_LOG(LogSmartTrains, Log, TEXT("TRAVELCHECK %s (%s, %d docking locomotives) from %s to %s: SmartTrains %s, the game %s%s"), *STLayout::Name(Train),
+			ST_LOG(Log, TEXT("TRAVELCHECK %s (%s, %d docking locomotives) from %s to %s: SmartTrains %s, the game %s%s"), *STLayout::Name(Train),
 				bPushPull ? TEXT("push-pull") : TEXT("one way"), Locomotives.Num(), *STLayout::Name(From), *STLayout::Name(To),
 				bOurs ? *FString::Printf(TEXT("finds %.0f m%s"), Ours / 100.f, bReversing ? TEXT(" backing out") : TEXT("")) : TEXT("finds no way"),
 				bGame ? TEXT("finds a way") : (bGameNoSignals ? TEXT("finds a way only ignoring signals") : TEXT("finds no way even ignoring signals")), *GamePath);
-			UE_LOG(LogSmartTrains, Log, TEXT("TRAVELCHECK   SmartTrains' view: %s"), *FSTTravel::Explain(From, To));
+			ST_LOG(Log, TEXT("TRAVELCHECK   SmartTrains' view: %s"), *FSTTravel::Explain(From, To));
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("TRAVELCHECK: %d docked trains, %d station pairs; SmartTrains alone finds %d (%d of them the game finds only ignoring signals), the game alone %d (%.0f ms)"),
+	ST_LOG(Log, TEXT("TRAVELCHECK: %d docked trains, %d station pairs; SmartTrains alone finds %d (%d of them the game finds only ignoring signals), the game alone %d (%.0f ms)"),
 		Trains, Pairs, OursOnly, SignalsOnly, GameOnly, 1000.0 * (FPlatformTime::Seconds() - Started));
 }
 
@@ -1602,7 +1602,7 @@ void ASTSubsystem::SetPlatformMachines(AFGBuildableTrainPlatformCargo* Platform,
 			Config->Machines.AddUnique(const_cast<AActor*>(Machine.Get()));
 		}
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("PLATFORM %s: %d machines kept for its recipe rate"), *GetNameSafe(Platform), Config->Machines.Num());
+	ST_LOG(Verbose, TEXT("PLATFORM %s: %d machines kept for its recipe rate"), *GetNameSafe(Platform), Config->Machines.Num());
 }
 
 //~ Names
@@ -1620,7 +1620,7 @@ void ASTSubsystem::UpdateTrainName(FSTTrainState& State)
 		{
 			Train->SetTrainName(State.OriginalName);
 			State.bRenamed = false;
-			UE_LOG(LogSmartTrains, Log, TEXT("%s: original name put back"), *State.OriginalName.ToString());
+			ST_LOG(Log, TEXT("%s: original name put back"), *State.OriginalName.ToString());
 		}
 		return;
 	}
@@ -1634,7 +1634,7 @@ void ASTSubsystem::UpdateTrainName(FSTTrainState& State)
 	{
 		// Renamed by a player since: that name is the one to put back later.
 		State.OriginalName = Train->GetTrainName();
-		UE_LOG(LogSmartTrains, Log, TEXT("%s was renamed by a player; that name comes back when SmartTrains stops naming it"), *Current);
+		ST_LOG(Log, TEXT("%s was renamed by a player; that name comes back when SmartTrains stops naming it"), *Current);
 	}
 	// Trains without a service carry where they stand, so they can be told apart.
 	FString Name = State.bHasJob ? FString::Printf(TEXT("ST: %s"), *State.Job.Summary) : FString(TEXT("ST: no service"));
@@ -1809,7 +1809,7 @@ void ASTSubsystem::LogFleet()
 		Fill[Kind] += Share;
 	}
 	auto Avg = [&](EKind Kind) { return Count[Kind] > 0 ? 100.0 * Fill[Kind] / Count[Kind] : 0.0; };
-	UE_LOG(LogSmartTrains, Log, TEXT("FLEET moving loaded %d (fill %.0f%%), moving empty %d, docked %d (fill %.0f%%), standing on the way %d, switching patterns %d, without a service %d"),
+	ST_LOG(Log, TEXT("FLEET moving loaded %d (fill %.0f%%), moving empty %d, docked %d (fill %.0f%%), standing on the way %d, switching patterns %d, without a service %d"),
 		Count[MovingLoaded], Avg(MovingLoaded), Count[MovingEmpty], Count[Docked], Avg(Docked), Count[Standing], Count[Switching], Count[NoService]);
 }
 

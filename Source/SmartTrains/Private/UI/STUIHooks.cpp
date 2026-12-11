@@ -32,16 +32,16 @@ namespace
 		Hook->ParentSlotIndex = SlotIndex;
 		if (!Hook->WidgetClass.LoadSynchronous())
 		{
-			UE_LOG(LogSmartTrains, Error, TEXT("UI hook %s: vanilla widget %s not found"), *NewWidgetName.ToString(), WidgetPath);
+			ST_LOG(Error, TEXT("UI hook %s: vanilla widget %s not found"), *NewWidgetName.ToString(), WidgetPath);
 			return nullptr;
 		}
 		if (!Hook->ResolveParentWidgetOnArchetype())
 		{
-			UE_LOG(LogSmartTrains, Error, TEXT("UI hook %s: panel %s not found in %s"), *NewWidgetName.ToString(), *ParentName.ToString(), WidgetPath);
+			ST_LOG(Error, TEXT("UI hook %s: panel %s not found in %s"), *NewWidgetName.ToString(), *ParentName.ToString(), WidgetPath);
 			return nullptr;
 		}
 		Manager->RegisterWidgetBlueprintHook(Hook);
-		UE_LOG(LogSmartTrains, Log, TEXT("UI hook %s added to %s in %s"), *NewWidgetName.ToString(), *ParentName.ToString(), WidgetPath);
+		ST_LOG(Log, TEXT("UI hook %s added to %s in %s"), *NewWidgetName.ToString(), *ParentName.ToString(), WidgetPath);
 		return Hook;
 	}
 
@@ -62,17 +62,17 @@ namespace
 void STUIHooks::Register(UObject* Outer, TArray<UWidgetBlueprintHookData*>& OutHooks)
 {
 #if WITH_EDITOR
-	UE_LOG(LogSmartTrains, Log, TEXT("Editor build: UI hooks not registered"));
+	ST_LOG(Log, TEXT("Editor build: UI hooks not registered"));
 #else
 	if (IsRunningDedicatedServer())
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Dedicated server: UI hooks not registered"));
+		ST_LOG(Log, TEXT("Dedicated server: UI hooks not registered"));
 		return;
 	}
 	UWidgetBlueprintHookManager* Manager = GEngine ? GEngine->GetEngineSubsystem<UWidgetBlueprintHookManager>() : nullptr;
 	if (!Manager)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("SML widget hook manager missing; no UI"));
+		ST_LOG(Error, TEXT("SML widget hook manager missing; no UI"));
 		return;
 	}
 	auto Keep = [&OutHooks](UWidgetBlueprintHookData* Hook)
@@ -93,7 +93,7 @@ void STUIHooks::Register(UObject* Outer, TArray<UWidgetBlueprintHookData*>& OutH
 		USTTrainPanel::StaticClass(), TEXT("ST_TrainPanel"), nullptr, LocomotiveTimetableSlot));
 	Keep(AddHook(Outer, Manager, STWidgetUtils::StationMenuClass, TEXT("VerticalBox_0"),
 		USTStationSetupBar::StaticClass(), TEXT("ST_StationSetupBar")));
-	UE_LOG(LogSmartTrains, Log, TEXT("%d of 4 UI hooks registered (the station menu's SmartTrains tab is added by its set-up bar)"), OutHooks.Num());
+	ST_LOG(Log, TEXT("%d of 4 UI hooks registered (the station menu's SmartTrains tab is added by its set-up bar)"), OutHooks.Num());
 	USTRideHud::Install();
 #endif
 }

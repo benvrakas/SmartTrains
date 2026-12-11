@@ -69,7 +69,7 @@ bool STAccess::MayChange(const ASTSubsystem& Subsystem, const AFGPlayerControlle
 	OutWhy = Change == EChange::Network
 		? FString::Printf(TEXT("Only %s can %s."), Admin, Action)
 		: FString::Printf(TEXT("Only %s can %s here: 'Only admins change SmartTrains' is on."), Admin, Action);
-	UE_LOG(LogSmartTrains, Log, TEXT("ACCESS refused: %s (%s) tried to %s"), *PlayerName(Controller), *Describe(Controller), Action);
+	ST_LOG(Log, TEXT("ACCESS refused: %s (%s) tried to %s"), *PlayerName(Controller), *Describe(Controller), Action);
 	return false;
 }
 

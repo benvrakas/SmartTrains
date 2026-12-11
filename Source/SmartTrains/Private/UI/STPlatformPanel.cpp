@@ -135,7 +135,7 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 	{
 		if (USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: autodetect %s"), *GetNameSafe(GetPlatform()));
+			ST_LOG(Log, TEXT("Platform menu: autodetect %s"), *GetNameSafe(GetPlatform()));
 			RCO->Server_AutodetectPlatform(GetPlatform(), RCO->NextEdit());
 		}
 	}, FMargin(0.f, 4.f, 0.f, 2.f));
@@ -145,7 +145,7 @@ void USTPlatformPanel::BuildContent(UVerticalBox* Root)
 		if (RCO && GetPlatform())
 		{
 			mLastEdit = RCO->NextEdit();
-			UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: copy %s to its station (edit %d)"), *GetPlatform()->GetName(), mLastEdit);
+			ST_LOG(Log, TEXT("Platform menu: copy %s to its station (edit %d)"), *GetPlatform()->GetName(), mLastEdit);
 			RCO->Server_CopyPlatformToStation(GetPlatform(), mLastEdit);
 		}
 	}, FMargin(0.f, 4.f, 0.f, 2.f));
@@ -213,7 +213,7 @@ bool USTPlatformPanel::OnShown()
 	mNext->SetVisibility(ESlateVisibility::Collapsed);
 	ClosePicker();
 	const AFGBuildableTrainPlatformCargo* Platform = GetPlatform();
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu for %s"), *GetNameSafe(Platform));
+	ST_LOG(Log, TEXT("Platform menu for %s"), *GetNameSafe(Platform));
 	// The window's layout is still being built during construction; log where the panel landed once it is drawn.
 	if (UWorld* World = GetWorld())
 	{
@@ -221,7 +221,7 @@ bool USTPlatformPanel::OnShown()
 		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			const UUserWidget* Menu = GetMenu();
-			UE_LOG(LogSmartTrains, Log, TEXT("Platform panel geometry: panel at %s size %s; menu %s at %s size %s"),
+			ST_LOG(Log, TEXT("Platform panel geometry: panel at %s size %s; menu %s at %s size %s"),
 				*GetCachedGeometry().GetAbsolutePosition().ToString(), *GetCachedGeometry().GetLocalSize().ToString(), *GetNameSafe(Menu),
 				Menu ? *Menu->GetCachedGeometry().GetAbsolutePosition().ToString() : TEXT("-"), Menu ? *Menu->GetCachedGeometry().GetLocalSize().ToString() : TEXT("-"));
 		}), 0.5f, false);
@@ -311,7 +311,7 @@ void USTPlatformPanel::SendEdit(const TCHAR* What)
 		mItems.RemoveAll([](const FSTItemRule& Rule) { return !Rule.Item; });
 	}
 	mLastEdit = RCO->NextEdit();
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: %s on %s -> %s, %d items (edit %d)"), What, *Platform->GetName(), STNames::Role(mRole), mItems.Num(), mLastEdit);
+	ST_LOG(Log, TEXT("Platform menu: %s on %s -> %s, %d items (edit %d)"), What, *Platform->GetName(), STNames::Role(mRole), mItems.Num(), mLastEdit);
 	RCO->Server_SetPlatform(Platform, mRole, mItems, mLastEdit);
 	RefreshEditor();
 }
@@ -336,7 +336,7 @@ void USTPlatformPanel::SetPriority(ESTPriority NewPriority)
 	}
 	mPriority = NewPriority;
 	mLastEdit = RCO->NextEdit();
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: %s priority on %s (edit %d)"), STNames::Priority(mPriority), *Platform->GetName(), mLastEdit);
+	ST_LOG(Log, TEXT("Platform menu: %s priority on %s (edit %d)"), STNames::Priority(mPriority), *Platform->GetName(), mLastEdit);
 	RCO->Server_SetPlatformPriority(Platform, mPriority, mLastEdit);
 	RefreshEditor();
 }
@@ -438,7 +438,7 @@ void USTPlatformPanel::RebuildItemRows()
 		Row.Readout = MakeTinted(Box, FText::GetEmpty(), 10, STStyle::Muted, false, true, FMargin(0.f, 3.f, 0.f, 0.f));
 
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Platform menu: %d item rows built"), mRows.Num());
+	ST_LOG(Verbose, TEXT("Platform menu: %d item rows built"), mRows.Num());
 }
 
 void USTPlatformPanel::OpenPicker()
@@ -485,7 +485,7 @@ void USTPlatformPanel::OpenPicker()
 	FilterPicker(FString());
 	mMain->SetVisibility(ESlateVisibility::Collapsed);
 	mPicker->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: item picker opened with %d items"), mPickerRows.Num());
+	ST_LOG(Log, TEXT("Platform menu: item picker opened with %d items"), mPickerRows.Num());
 }
 
 void USTPlatformPanel::ClosePicker()

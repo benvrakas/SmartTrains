@@ -64,5 +64,5 @@ void STPerf::LogIfDue()
 		Total += Ms;
 		Parts.Add(FString::Printf(TEXT("%s %.2f ms/s (%llu calls, worst %.1f ms)"), SlotName(Slot), Ms / Seconds, Calls, Worst));
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("PERF game thread over %.0f s: %.2f ms/s in all; %s"), Seconds, Total / Seconds, *FString::Join(Parts, TEXT("; ")));
+	ST_LOG(Log, TEXT("PERF game thread over %.0f s: %.2f ms/s in all; %s"), Seconds, Total / Seconds, *FString::Join(Parts, TEXT("; ")));
 }

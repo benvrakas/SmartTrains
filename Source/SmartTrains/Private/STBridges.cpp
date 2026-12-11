@@ -37,7 +37,7 @@ namespace
 		{
 			bSearched = true;
 			Cached = FindClassByName(TEXT("FCCRuleSubsystem"));
-			UE_LOG(LogSmartTrains, Log, TEXT("Freight Car Control %s"), Cached.IsValid() ? TEXT("found") : TEXT("not loaded; jobs need whole-train fits"));
+			ST_LOG(Log, TEXT("Freight Car Control %s"), Cached.IsValid() ? TEXT("found") : TEXT("not loaded; jobs need whole-train fits"));
 		}
 		UClass* Class = Cached.Get();
 		USubsystemActorManager* Manager = World && Class ? World->GetSubsystem<USubsystemActorManager>() : nullptr;
@@ -51,7 +51,7 @@ namespace
 		FProperty* Property = Function->FindPropertyByName(Name);
 		if (!Property || !CastField<TProperty>(Property))
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("Reflection: %s has no parameter %s of the expected type"), *Function->GetName(), Name);
+			ST_LOG(Warning, TEXT("Reflection: %s has no parameter %s of the expected type"), *Function->GetName(), Name);
 			return false;
 		}
 		Property->CopyCompleteValue(Property->ContainerPtrToValuePtr<void>(Params.GetStructMemory()), &Value);
@@ -101,7 +101,7 @@ namespace
 		if (!bWarned)
 		{
 			bWarned = true;
-			UE_LOG(LogSmartTrains, Warning, TEXT("DynamicTimeTable: station '%s' of a group matches no station by name or id; such stations are skipped"), *Name);
+			ST_LOG(Warning, TEXT("DynamicTimeTable: station '%s' of a group matches no station by name or id; such stations are skipped"), *Name);
 		}
 		return nullptr;
 	}
@@ -270,7 +270,7 @@ bool STDtt::ReadGroups(const UWorld* World, TArray<FGroup>& OutGroups, FString& 
 		{
 			ReadGroup(World, Inner->Struct, Helper.GetRawPtr(Index), OutGroups);
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("DynamicTimeTable: read %d groups from %s.%s (%s)"), OutGroups.Num(), *Function->GetName(), *It->GetName(), *Inner->Struct->GetName());
+		ST_LOG(Log, TEXT("DynamicTimeTable: read %d groups from %s.%s (%s)"), OutGroups.Num(), *Function->GetName(), *It->GetName(), *Inner->Struct->GetName());
 		return true;
 	}
 	OutError = TEXT("GetStationGroups returned no array of groups");
@@ -290,7 +290,7 @@ namespace
 		{
 			bSearched = true;
 			Cached = FindClassByName(TEXT("ATTrafficSubsystem"));
-			UE_LOG(LogSmartTrains, Log, TEXT("Auto Trains %s"), Cached.IsValid() ? TEXT("found: its API gives waits, station queues and troubled trains")
+			ST_LOG(Log, TEXT("Auto Trains %s"), Cached.IsValid() ? TEXT("found: its API gives waits, station queues and troubled trains")
 				: TEXT("not loaded; SmartTrains uses its own estimates"));
 		}
 		return Cached.Get();
@@ -315,7 +315,7 @@ namespace
 			if (Subsystem && !Warned.Contains(Name))
 			{
 				Warned.Add(Name);
-				UE_LOG(LogSmartTrains, Warning, TEXT("Auto Trains is loaded but has no %s; an older version without the API?"), Name);
+				ST_LOG(Warning, TEXT("Auto Trains is loaded but has no %s; an older version without the API?"), Name);
 			}
 			return false;
 		}

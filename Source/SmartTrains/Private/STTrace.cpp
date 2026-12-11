@@ -1164,7 +1164,7 @@ STTrace::FResult STTrace::Trace(const AFGBuildableTrainPlatformCargo* Platform, 
 	{
 		Result.Confidence = EConfidence::High;
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("TRACE %s %s (%d visited): %s"), *GetNameSafe(Platform), bLoadMode ? TEXT("upstream") : TEXT("downstream"), Result.Nodes,
+	ST_LOG(Verbose, TEXT("TRACE %s %s (%d visited): %s"), *GetNameSafe(Platform), bLoadMode ? TEXT("upstream") : TEXT("downstream"), Result.Nodes,
 		*Result.Summary());
 	return Result;
 }

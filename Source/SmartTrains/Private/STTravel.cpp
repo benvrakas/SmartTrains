@@ -400,7 +400,7 @@ void FSTTravel::TakeRound(const FRoundRows& Rows)
 		Row.ReverseBack = ToMap(Rows.Sources[Source].ReverseBack);
 		mRows.Add(mRoundStations[Source], MoveTemp(Row));
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Travel: %d stations searched over %d track ends: %.1f ms copying the network (game thread), %.1f ms searching (worker)"),
+	ST_LOG(Verbose, TEXT("Travel: %d stations searched over %d track ends: %.1f ms copying the network (game thread), %.1f ms searching (worker)"),
 		mRows.Num(), Rows.Exits, mGraphMs, Rows.SearchMs);
 }
 

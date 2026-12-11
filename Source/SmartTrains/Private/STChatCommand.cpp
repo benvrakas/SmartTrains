@@ -448,7 +448,7 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 	}
 	const FString Who = SenderName(Sender);
 	const FString Verb = Arguments.Num() > 0 ? Arguments[0].ToLower() : FString(TEXT("help"));
-	UE_LOG(LogSmartTrains, Log, TEXT("/st %s by %s"), *FString::Join(Arguments, TEXT(" ")), *Who);
+	ST_LOG(Log, TEXT("/st %s by %s"), *FString::Join(Arguments, TEXT(" ")), *Who);
 
 	if (Verb == TEXT("help"))
 	{
@@ -508,7 +508,7 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 		}
 		FString Message;
 		const bool bOk = USTConfig::Write(this, Arguments[1], Arguments[2], Message);
-		UE_LOG(LogSmartTrains, Log, TEXT("Settings: /st set %s %s by %s: %s"), *Arguments[1], *Arguments[2], *Who, *Message);
+		ST_LOG(Log, TEXT("Settings: /st set %s %s by %s: %s"), *Arguments[1], *Arguments[2], *Who, *Message);
 		Sender->SendChatMessage(Message, bOk ? FLinearColor::White : FLinearColor::Red);
 		return bOk ? EExecutionStatus::COMPLETED : EExecutionStatus::BAD_ARGUMENTS;
 	}
@@ -567,7 +567,7 @@ EExecutionStatus ASTChatCommand::ExecuteCommand_Implementation(UCommandSender* S
 		const FVector Center = Pawn->GetActorLocation();
 		const FClearCount Count = ClearAround(World, Center, Radius * 100.0, bConfirm);
 		const FString Described = DescribeClear(Count);
-		UE_LOG(LogSmartTrains, Log, TEXT("CLEAR %s by %s within %.0f m of %s: %s"), bConfirm ? TEXT("done") : TEXT("preview"), *Who, Radius, *Center.ToCompactString(), *Described);
+		ST_LOG(Log, TEXT("CLEAR %s by %s within %.0f m of %s: %s"), bConfirm ? TEXT("done") : TEXT("preview"), *Who, Radius, *Center.ToCompactString(), *Described);
 		if (!bConfirm)
 		{
 			Sender->SendChatMessage(FString::Printf(TEXT("Within %.0f m: %s. Belts empty along their whole line, up to the next machine, splitter or merger; power shards and Somersloops stay. This deletes it all, with no undo: add confirm to do it."),

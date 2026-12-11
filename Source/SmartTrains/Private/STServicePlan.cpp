@@ -86,7 +86,7 @@ void ASTSubsystem::CheckServices()
 		mLastMonitorLog = Time;
 		for (const FString& Line : DescribeMonitor())
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("MONITOR %s"), *Line);
+			ST_LOG(Log, TEXT("MONITOR %s"), *Line);
 		}
 		// Every managed train that isn't simply on its service (switching, given up, without a job, a self-driving error, a
 		// job running over 10 minutes): what it is doing and why, so a train that holds others up is plain in the log.
@@ -121,7 +121,7 @@ void ASTSubsystem::CheckServices()
 			{
 				Tried.Add(STLayout::Name(Each.Get()));
 			}
-			UE_LOG(LogSmartTrains, Log, TEXT("MONITOR Train %s: %s%s; self-driving %s, game error %s%s, docked %s, timetable %d stops (next %s)%s%s"), *STLayout::Name(Train),
+			ST_LOG(Log, TEXT("MONITOR Train %s: %s%s; self-driving %s, game error %s%s, docked %s, timetable %d stops (next %s)%s%s"), *STLayout::Name(Train),
 				!State.bHasJob ? *FString::Printf(TEXT("no job (%s)"), State.IdleReason.IsEmpty() ? TEXT("no reason given") : *State.IdleReason)
 					: *FString::Printf(TEXT("job %d %s, %.0f s, stop %d of %d"), State.Job.Id, *State.Job.Summary, Age, State.Job.Leg + 1, State.Job.Legs.Num()),
 				State.bHeld ? TEXT(", held (Hold button)") : TEXT(""), Train->IsSelfDrivingEnabled() ? TEXT("on") : TEXT("off"),
@@ -148,7 +148,7 @@ void ASTSubsystem::StepFirstScan()
 	GetWorldTimerManager().ClearTimer(mFirstScanTimer);
 	bRatesReady = true;
 	bCheckSoon = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("FACTORY first scan done: %d stations in %.1f s; the services are planned from now on"), mStationRates.Num(),
+	ST_LOG(Log, TEXT("FACTORY first scan done: %d stations in %.1f s; the services are planned from now on"), mStationRates.Num(),
 		FPlatformTime::Seconds() - mFirstScanStarted);
 }
 
@@ -257,7 +257,7 @@ void ASTSubsystem::ScanStation(AFGTrainStationIdentifier* Pick)
 	{
 		Roles.Add(FString::Printf(TEXT("demand side ships to %d Supply platforms%s%s"), Links.Outputs.Num(), *UsesText(Links.DemandUses), Links.bDemandSure ? TEXT("") : TEXT(" (not sure)")));
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("FACTORY %s: %s (limited by %s; %.0f ms)%s%s"), *STLayout::Name(Pick), Parts.Num() > 0 ? *FString::Join(Parts, TEXT(", ")) : TEXT("no rate found"),
+	ST_LOG(Log, TEXT("FACTORY %s: %s (limited by %s; %.0f ms)%s%s"), *STLayout::Name(Pick), Parts.Num() > 0 ? *FString::Join(Parts, TEXT(", ")) : TEXT("no rate found"),
 		Factory.Limit.IsEmpty() ? TEXT("nothing found") : *Factory.Limit, 1000.0 * (FPlatformTime::Seconds() - Started), Roles.Num() > 0 ? *(TEXT("; ") + FString::Join(Roles, TEXT("; "))) : TEXT(""),
 		bChanged ? TEXT("") : TEXT(", unchanged"));
 	if (bChanged)
@@ -283,7 +283,7 @@ void ASTSubsystem::BuildServiceModel()
 	}
 	RaisePriorities();
 	FormServices();
-	UE_LOG(LogSmartTrains, Verbose, TEXT("SERVICES model: %d services, %d flows, %d supplier items"), mServices.Num(), mFlows.Num(), mSuppliers.Num());
+	ST_LOG(Verbose, TEXT("SERVICES model: %d services, %d flows, %d supplier items"), mServices.Num(), mFlows.Num(), mSuppliers.Num());
 }
 
 void ASTSubsystem::BuildSupplyAndDemand()
@@ -1044,7 +1044,7 @@ void ASTSubsystem::FormServices()
 		});
 		if (!bKnown)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("MERGE %s: one service over %d stations (stands at %s), round trip %.1f min, takes %.2f trains for %.2f apart"), *Service.GetName(),
+			ST_LOG(Log, TEXT("MERGE %s: one service over %d stations (stands at %s), round trip %.1f min, takes %.2f trains for %.2f apart"), *Service.GetName(),
 				Service.Round.Num() + 1, *STLayout::Name(Service.GetAnchor()), Service.RoundTrip / 60.0, STServiceMath::TrainsFor(Service.Need), Apart.FindRef(Index));
 		}
 	}
@@ -1057,7 +1057,7 @@ void ASTSubsystem::FormServices()
 		}
 		if (!mServices.ContainsByPredicate([&Was](const FSTService& Each) { return Each.Matches(Was); }))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("MERGE %s: no longer one service (together they save too few trains now, or no managed train fits them)"), *Was.GetName());
+			ST_LOG(Log, TEXT("MERGE %s: no longer one service (together they save too few trains now, or no managed train fits them)"), *Was.GetName());
 		}
 	}
 	mMerged = MoveTemp(Merged);
@@ -1456,7 +1456,7 @@ void ASTSubsystem::AssignTrains()
 			{
 				if (Other != Index && Current[Other] < Targets[Other])
 				{
-					UE_LOG(LogSmartTrains, Log, TEXT("SPLIT again: %s has %d trains for a target of %d and %s may move to %s (%d of %d)"), *mServices[Index].GetName(),
+					ST_LOG(Log, TEXT("SPLIT again: %s has %d trains for a target of %d and %s may move to %s (%d of %d)"), *mServices[Index].GetName(),
 						Current[Index], Targets[Index], *STLayout::Name(State->Train), *mServices[Other].GetName(), Current[Other], Targets[Other]);
 					bResplit = true;
 					break;
@@ -1606,7 +1606,7 @@ void ASTSubsystem::AssignTrains()
 			: FString(TEXT("no consumer it fits has a known need"));
 		if (bMoved)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: %s (was %s)"), *STLayout::Name(State->Train), After != INDEX_NONE ? *FString::Printf(TEXT("serves %s"), *mServices[After].GetName())
+			ST_LOG(Log, TEXT("SERVICE %s: %s (was %s)"), *STLayout::Name(State->Train), After != INDEX_NONE ? *FString::Printf(TEXT("serves %s"), *mServices[After].GetName())
 				: *FString::Printf(TEXT("no service: %s"), *State->IdleReason), Before.IsEmpty() ? TEXT("none") : *Before.GetName());
 		}
 	}
@@ -1639,7 +1639,7 @@ void ASTSubsystem::AssignTrains()
 			Parts.Add(FString::Printf(TEXT("%s %d (need %.2f%s)"), *Service.GetName(), Service.Trains.Num(), Service.Need,
 				Service.Priority == ESTPriority::Medium && !bRaised ? TEXT("") : *FString::Printf(TEXT(", %s%s"), STNames::Priority(Service.Priority), bRaised ? TEXT(" (raised)") : TEXT(""))));
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SPLIT %d trains over %d services: %s"), Usable, mServices.Num(), *FString::Join(Parts, TEXT(", ")));
+		ST_LOG(Log, TEXT("SPLIT %d trains over %d services: %s"), Usable, mServices.Num(), *FString::Join(Parts, TEXT(", ")));
 	}
 }
 
@@ -1685,12 +1685,12 @@ void ASTSubsystem::JoinNearestService(FSTTrainState& State)
 	}
 	if (Best == INDEX_NONE)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: no station within %.0f m has a service it fits; the next split gives it one"), *STLayout::Name(Train), Radius / 100.0);
+		ST_LOG(Log, TEXT("SERVICE %s: no station within %.0f m has a service it fits; the next split gives it one"), *STLayout::Name(Train), Radius / 100.0);
 		return;
 	}
 	State.Loop = mServices[Best].GetKey();
 	State.ServiceSince = Now();
 	State.bJoined = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: serves %s (joined the service of the station %.0f m from it)"), *STLayout::Name(Train), *mServices[Best].GetName(),
+	ST_LOG(Log, TEXT("SERVICE %s: serves %s (joined the service of the station %.0f m from it)"), *STLayout::Name(Train), *mServices[Best].GetName(),
 		BestDistance / 100.0);
 }

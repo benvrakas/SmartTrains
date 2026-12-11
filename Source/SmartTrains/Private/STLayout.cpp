@@ -206,7 +206,7 @@ void FSTPlatformAccess::ShowStop(AFGBuildableRailroadSignal* Signal)
 void FSTPlatformAccess::InstallSignalHook()
 {
 #if WITH_EDITOR
-	UE_LOG(LogSmartTrains, Log, TEXT("Editor build: signal hold hook not installed"));
+	ST_LOG(Log, TEXT("Editor build: signal hold hook not installed"));
 #else
 	static bool bInstalled = false;
 	if (bInstalled)
@@ -222,14 +222,14 @@ void FSTPlatformAccess::InstallSignalHook()
 			ShowStop(Self);
 		}
 	});
-	UE_LOG(LogSmartTrains, Log, TEXT("Signal hold hook installed"));
+	ST_LOG(Log, TEXT("Signal hold hook installed"));
 #endif
 }
 
 void FSTPlatformAccess::InstallTransferCheck()
 {
 #if WITH_EDITOR
-	UE_LOG(LogSmartTrains, Log, TEXT("Editor build: transfer check not installed"));
+	ST_LOG(Log, TEXT("Editor build: transfer check not installed"));
 #else
 	static bool bInstalled = false;
 	if (bInstalled)
@@ -247,7 +247,7 @@ void FSTPlatformAccess::InstallTransferCheck()
 			LimitTransfer(Self);
 		}
 	});
-	UE_LOG(LogSmartTrains, Log, TEXT("Transfer check installed"));
+	ST_LOG(Log, TEXT("Transfer check installed"));
 #endif
 }
 
@@ -358,7 +358,7 @@ void FSTPlatformAccess::LimitTransfer(AFGBuildableTrainPlatformCargo* Platform)
 	}
 	if (Refused.Num() > 0)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s%s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
+		ST_LOG(Log, TEXT("TRANSFER %s, %s: won't %s %s; the platform is set to %s%s"), *GetNameSafe(Platform), *STLayout::Name(Car ? Car->GetTrain() : nullptr),
 			bLoad ? TEXT("load") : TEXT("unload"), *FString::Join(Refused.Array(), TEXT(", ")), Config ? *STNames::Settings(Config->Role, Config->Items) : TEXT("nothing"),
 			!bUsed ? TEXT(", where a managed train moves nothing") : !Mixed.IsEmpty() ? *FString::Printf(TEXT(", and the car holds %s"), *Mixed)
 			: bOwnWay ? TEXT("") : bLoad ? TEXT(", which never gives cargo to a train") : TEXT(", which never takes cargo from a train"));
@@ -707,7 +707,7 @@ int64 STLayout::GetWagonFluidCapacity(const AFGFreightWagon* Wagon)
 	if (Wagon && !bLogged)
 	{
 		bLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("Freight car size: %d slots, %lld fluid (%s)"), GetWagonSlots(Wagon), Capacity, *GetNameSafe(Wagon->GetClass()));
+		ST_LOG(Log, TEXT("Freight car size: %d slots, %lld fluid (%s)"), GetWagonSlots(Wagon), Capacity, *GetNameSafe(Wagon->GetClass()));
 	}
 	return Capacity > 0 ? Capacity : 1600000;
 }

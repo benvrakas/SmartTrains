@@ -4,11 +4,13 @@ DEFINE_LOG_CATEGORY(LogSmartTrains);
 
 void FSmartTrainsModule::StartupModule()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains module starting"));
+	STLog::Start();
+	UE_LOG(LogSmartTrains, Display, TEXT("SmartTrains module starting"));
 }
 
 void FSmartTrainsModule::ShutdownModule()
 {
+	STLog::Stop();
 }
 
 IMPLEMENT_MODULE(FSmartTrainsModule, SmartTrains)

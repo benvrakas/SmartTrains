@@ -176,7 +176,7 @@ USTRemoteCallObject* USTRemoteCallObject::GetLocal(const UObject* WorldContext)
 		if (!bWarned)
 		{
 			bWarned = true;
-			UE_LOG(LogSmartTrains, Warning, TEXT("Remote call object not registered on the local player (is SmartTrains installed on the server?); menus stay empty"));
+			ST_LOG(Warning, TEXT("Remote call object not registered on the local player (is SmartTrains installed on the server?); menus stay empty"));
 		}
 	}
 	return RCO;
@@ -257,7 +257,7 @@ void USTRemoteCallObject::Server_SetPlatform_Implementation(AFGBuildableTrainPla
 	ASTSubsystem* Subsystem = ASTSubsystem::Get(GetOwnerPlayerController());
 	if (!Subsystem || !IsValid(Platform))
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Server_SetPlatform from %s: %s"), *GetPlayerName(), Subsystem ? TEXT("platform gone") : TEXT("no subsystem"));
+		ST_LOG(Warning, TEXT("Server_SetPlatform from %s: %s"), *GetPlayerName(), Subsystem ? TEXT("platform gone") : TEXT("no subsystem"));
 		return;
 	}
 	if (!Allowed(*this, *Subsystem, STAccess::EChange::Edit, TEXT("change platform settings")))
@@ -298,7 +298,7 @@ void USTRemoteCallObject::CopyPlatformFromMenu(AFGBuildableTrainPlatformCargo* P
 {
 	if (Platform)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: copy settings of %s"), *Platform->GetName());
+		ST_LOG(Log, TEXT("Platform menu: copy settings of %s"), *Platform->GetName());
 		Server_CopyPlatformSettings(Platform, false);
 	}
 }
@@ -310,7 +310,7 @@ int32 USTRemoteCallObject::PastePlatformFromMenu(AFGBuildableTrainPlatformCargo*
 		return 0;
 	}
 	const int32 Edit = NextEdit();
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform menu: paste settings onto %s (edit %d)"), *Platform->GetName(), Edit);
+	ST_LOG(Log, TEXT("Platform menu: paste settings onto %s (edit %d)"), *Platform->GetName(), Edit);
 	Server_PastePlatformSettings(Platform, false, Edit);
 	return Edit;
 }
@@ -331,7 +331,7 @@ void USTRemoteCallObject::Server_CopyPlatformSettings_Implementation(AFGBuildabl
 	FSTPlatformSettings& Slot = bFluid ? mFluidClipboard : mFreightClipboard;
 	Slot = Subsystem->GetPlatformSettings(Platform);
 	const FString Summary = STNames::Settings(Slot.Role, Slot.Items);
-	UE_LOG(LogSmartTrains, Log, TEXT("CLIPBOARD %s copied %s from %s (%s)"), *GetPlayerName(), *Summary, *Platform->GetName(), bFromGameKey ? TEXT("game key") : TEXT("panel"));
+	ST_LOG(Log, TEXT("CLIPBOARD %s copied %s from %s (%s)"), *GetPlayerName(), *Summary, *Platform->GetName(), bFromGameKey ? TEXT("game key") : TEXT("panel"));
 	Client_Clipboard(bFluid, true);
 	Client_Message(FString::Printf(TEXT("Copied SmartTrains settings: %s."), *Summary), false);
 }
@@ -366,7 +366,7 @@ void USTRemoteCallObject::Server_PastePlatformSettings_Implementation(AFGBuildab
 	}
 	if (!Slot.bValid)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("CLIPBOARD %s pasted onto %s, but nothing was copied from a %s platform"), *GetPlayerName(), *Platform->GetName(), bFluid ? TEXT("fluid") : TEXT("freight"));
+		ST_LOG(Log, TEXT("CLIPBOARD %s pasted onto %s, but nothing was copied from a %s platform"), *GetPlayerName(), *Platform->GetName(), bFluid ? TEXT("fluid") : TEXT("freight"));
 		if (!bFromGameKey)
 		{
 			Client_Message(FString::Printf(TEXT("Copy a %s platform's settings first."), bFluid ? TEXT("fluid") : TEXT("freight")), true);
@@ -575,7 +575,7 @@ void USTRemoteCallObject::Server_SetSettings_Implementation(const TArray<FString
 		FString Message;
 		const bool bOk = USTConfig::Write(this, Keys[Index], Values[Index], Message);
 		(bOk ? Applied : Refused).Add(bOk ? FString::Printf(TEXT("%s = %s"), *Keys[Index], *Values[Index]) : Message);
-		UE_LOG(LogSmartTrains, Log, TEXT("Settings: Mods menu (%s): %s %s: %s"), *STAccess::Describe(GetOwnerPlayerController()), *Keys[Index], *Values[Index], *Message);
+		ST_LOG(Log, TEXT("Settings: Mods menu (%s): %s %s: %s"), *STAccess::Describe(GetOwnerPlayerController()), *Keys[Index], *Values[Index], *Message);
 	}
 	if (Applied.Num() > 0)
 	{
@@ -601,7 +601,7 @@ void USTRemoteCallObject::Server_Migrate_Implementation(ESTMigrationStep Step, c
 		return;
 	}
 	const FString Cause = FString::Printf(TEXT("migration window (%s)"), *GetPlayerName());
-	UE_LOG(LogSmartTrains, Log, TEXT("Migration window: step %d [%s] by %s"), static_cast<int32>(Step), *FString::Join(Selection, TEXT(" ")), *GetPlayerName());
+	ST_LOG(Log, TEXT("Migration window: step %d [%s] by %s"), static_cast<int32>(Step), *FString::Join(Selection, TEXT(" ")), *GetPlayerName());
 	TArray<FString> Lines;
 	switch (Step)
 	{
@@ -742,7 +742,7 @@ void USTRemoteCallObject::SendMonitor(FSTMonitorView View, uint32 KnownHash)
 		}
 		Rows += Lists[List].Num();
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Monitor view %d for %s: %d rows in %d messages"), Serial, *GetPlayerName(), Rows, Messages);
+	ST_LOG(Verbose, TEXT("Monitor view %d for %s: %d rows in %d messages"), Serial, *GetPlayerName(), Rows, Messages);
 }
 
 void USTRemoteCallObject::Server_RequestMonitorDetails_Implementation(const FString& Key, uint32 KnownHash)
@@ -804,7 +804,7 @@ void USTRemoteCallObject::Client_MonitorRows_Implementation(int32 Serial, uint8 
 		: List == 3 ? &mPendingMonitor.Items : nullptr;
 	if (!Target || First < 0 || First + Rows.Num() > Target->Num())
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Monitor view %d: rows %d-%d of list %d don't fit it; view dropped"), Serial, First, First + Rows.Num() - 1, List);
+		ST_LOG(Warning, TEXT("Monitor view %d: rows %d-%d of list %d don't fit it; view dropped"), Serial, First, First + Rows.Num() - 1, List);
 		mPendingMonitorMissing = 0;
 		return;
 	}
@@ -841,7 +841,7 @@ void USTRemoteCallObject::Client_MonitorDetails_Implementation(const FString& Ke
 
 void USTRemoteCallObject::Client_OpenMonitorWindow_Implementation()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Opening the monitor window"));
+	ST_LOG(Log, TEXT("Opening the monitor window"));
 	USTMonitorWindow::Open(GetOwnerPlayerController());
 }
 
@@ -899,7 +899,7 @@ void USTRemoteCallObject::SendMigration(FSTMigrationView View)
 		Client_MigrationRows(Serial, Batch);
 		++Messages;
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Migration view %d for %s: %d rows in %d messages"), Serial, *GetPlayerName(), Rows.Num(), Messages);
+	ST_LOG(Verbose, TEXT("Migration view %d for %s: %d rows in %d messages"), Serial, *GetPlayerName(), Rows.Num(), Messages);
 }
 
 void USTRemoteCallObject::Client_MigrationStart_Implementation(const FSTMigrationView& Header, int32 RowCount)
@@ -918,7 +918,7 @@ void USTRemoteCallObject::Client_MigrationRows_Implementation(int32 Serial, cons
 {
 	if (Serial != mPendingMigration.Serial || mPendingMigrationRows < 0)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Migration rows for answer %d dropped: waiting for answer %d"), Serial, mPendingMigrationRows < 0 ? -1 : mPendingMigration.Serial);
+		ST_LOG(Warning, TEXT("Migration rows for answer %d dropped: waiting for answer %d"), Serial, mPendingMigrationRows < 0 ? -1 : mPendingMigration.Serial);
 		return;
 	}
 	mPendingMigration.Rows.Append(Rows);
@@ -939,7 +939,7 @@ void USTRemoteCallObject::Client_Clipboard_Implementation(bool bFluid, bool bVal
 
 void USTRemoteCallObject::Client_OpenMigrationWindow_Implementation()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Opening the migration window"));
+	ST_LOG(Log, TEXT("Opening the migration window"));
 	USTMigrationWindow::Open(GetOwnerPlayerController());
 }
 
@@ -950,5 +950,5 @@ void USTRemoteCallObject::Client_Message_Implementation(const FString& Message, 
 	const UWorld* World = GetWorld();
 	mLastMessageTime = World ? World->GetTimeSeconds() : 0.0;
 	++mRevision;
-	UE_LOG(LogSmartTrains, Log, TEXT("Server message%s: %s"), bError ? TEXT(" (error)") : TEXT(""), *Message);
+	ST_LOG(Log, TEXT("Server message%s: %s"), bError ? TEXT(" (error)") : TEXT(""), *Message);
 }

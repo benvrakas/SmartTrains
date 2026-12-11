@@ -147,7 +147,7 @@ void USTMigrationWindow::Open(APlayerController* Controller)
 	}
 	if (USTMigrationWindow* Existing = sOpen.Get(); Existing && Existing->IsInViewport())
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Migration window already open; refreshing"));
+		ST_LOG(Log, TEXT("Migration window already open; refreshing"));
 		Existing->SendMigration(static_cast<uint8>(ESTMigrationStep::Refresh));
 		return;
 	}
@@ -171,7 +171,7 @@ void USTMigrationWindow::Create(APlayerController* Controller)
 	USTMigrationWindow* Window = CreateWidget<USTMigrationWindow>(Controller, USTMigrationWindow::StaticClass());
 	if (!Window)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("Migration window could not be created"));
+		ST_LOG(Error, TEXT("Migration window could not be created"));
 		return;
 	}
 	Window->mController = Controller;
@@ -181,12 +181,12 @@ void USTMigrationWindow::Create(APlayerController* Controller)
 	UWidgetBlueprintLibrary::SetInputMode_UIOnlyEx(Controller, Window, EMouseLockMode::DoNotLock);
 	Controller->SetShowMouseCursor(true);
 	Window->bInputTaken = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("Migration window opened"));
+	ST_LOG(Log, TEXT("Migration window opened"));
 }
 
 void USTMigrationWindow::Close()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Migration window closed"));
+	ST_LOG(Log, TEXT("Migration window closed"));
 	RemoveFromParent();
 }
 
@@ -381,7 +381,7 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 			bool& Switch = Index == 0 ? sApplyPlatforms : Index == 1 ? sApplyNames : sApplyTrains;
 			Switch = !Switch;
 			bApplyArmed = false;
-			UE_LOG(LogSmartTrains, Log, TEXT("Migration window: apply platforms %d, names %d, trains %d"), sApplyPlatforms, sApplyNames, sApplyTrains);
+			ST_LOG(Log, TEXT("Migration window: apply platforms %d, names %d, trains %d"), sApplyPlatforms, sApplyNames, sApplyTrains);
 			ShowTab();
 		};
 		Scope->AddChildToHorizontalBox(Segment);
@@ -415,7 +415,7 @@ void USTMigrationWindow::SendMigration(uint8 Step, const TArray<FString>& Select
 {
 	if (USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this))
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Migration window: step %d [%s]"), Step, *FString::Join(Selection, TEXT(" ")));
+		ST_LOG(Log, TEXT("Migration window: step %d [%s]"), Step, *FString::Join(Selection, TEXT(" ")));
 		RCO->Server_Migrate(static_cast<ESTMigrationStep>(Step), Selection);
 	}
 }
@@ -565,7 +565,7 @@ void USTMigrationWindow::ApplyTicked()
 void USTMigrationWindow::SelectTab(ETab Tab)
 {
 	sTab = Tab;
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Migration window: tab %d"), static_cast<int32>(Tab));
+	ST_LOG(Verbose, TEXT("Migration window: tab %d"), static_cast<int32>(Tab));
 	ShowTab();
 }
 
@@ -641,7 +641,7 @@ void USTMigrationWindow::Refresh(USTRemoteCallObject* RCO)
 	mStatus->SetText(View.bHasPreview ? FText::FromString(View.Lines.Num() > 0 ? View.Lines[0] : FString(TEXT("Preview ready.")))
 		: LOCTEXT("MigrationNoPreview", "Press Preview to see what would change."));
 	ShowTab();
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Migration window: %d rows"), View.Rows.Num());
+	ST_LOG(Verbose, TEXT("Migration window: %d rows"), View.Rows.Num());
 }
 
 void USTMigrationWindow::ShowTab()
@@ -758,7 +758,7 @@ void USTMigrationWindow::SetAllTicks(bool bStations, bool bTicked)
 		}
 	}
 	bApplyArmed = false;
-	UE_LOG(LogSmartTrains, Log, TEXT("Migration window: %s %d %s"), bTicked ? TEXT("ticked") : TEXT("unticked"), Changed, bStations ? TEXT("stations") : TEXT("trains"));
+	ST_LOG(Log, TEXT("Migration window: %s %d %s"), bTicked ? TEXT("ticked") : TEXT("unticked"), Changed, bStations ? TEXT("stations") : TEXT("trains"));
 	ShowTab();
 }
 

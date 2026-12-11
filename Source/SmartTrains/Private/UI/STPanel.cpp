@@ -142,7 +142,7 @@ void USTPanel::NativeConstruct()
 		}), RequestInterval, true, 0.f);
 		Timers.SetTimer(mRefreshTimer, this, &USTPanel::Tick, RefreshInterval, true, 0.f);
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("%s shown in %s"), *GetClass()->GetName(), *GetNameSafe(GetMenu()));
+	ST_LOG(Log, TEXT("%s shown in %s"), *GetClass()->GetName(), *GetNameSafe(GetMenu()));
 }
 
 void USTPanel::NativeDestruct()
@@ -177,7 +177,7 @@ void USTPanel::ApplyStyle()
 		}
 		else
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("%s: no vanilla text to copy the font from; default font used"), *GetClass()->GetName());
+			ST_LOG(Log, TEXT("%s: no vanilla text to copy the font from; default font used"), *GetClass()->GetName());
 		}
 	}
 	for (const FStyledText& Each : mStyled)

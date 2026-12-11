@@ -104,7 +104,7 @@ FReply USTButton::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPo
 {
 	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && OnRightClick)
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("Button \"%s\" right-clicked"), *mText.ToString());
+		ST_LOG(Verbose, TEXT("Button \"%s\" right-clicked"), *mText.ToString());
 		OnRightClick();
 		return FReply::Handled();
 	}
@@ -113,7 +113,7 @@ FReply USTButton::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPo
 
 void USTButton::HandleClicked()
 {
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Button \"%s\" clicked"), *mText.ToString());
+	ST_LOG(Verbose, TEXT("Button \"%s\" clicked"), *mText.ToString());
 	if (OnClick)
 	{
 		OnClick();
@@ -148,7 +148,7 @@ void USTTextInput::BuildTree()
 	}
 	else
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Vanilla input box %s; using a plain text box"), mVanillaBox ? TEXT("has no mInputBox") : TEXT("missing"));
+		ST_LOG(Warning, TEXT("Vanilla input box %s; using a plain text box"), mVanillaBox ? TEXT("has no mInputBox") : TEXT("missing"));
 		mVanillaBox = nullptr;
 		mFallbackBox = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass());
 		mFallbackBox->OnTextCommitted.AddUniqueDynamic(this, &USTTextInput::HandleCommitted);
@@ -210,7 +210,7 @@ void USTTextInput::HandleCommitted(const FText& Text, ETextCommit::Type Method)
 	{
 		return;
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Text input committed: \"%s\" (%d)"), *Text.ToString(), static_cast<int32>(Method));
+	ST_LOG(Verbose, TEXT("Text input committed: \"%s\" (%d)"), *Text.ToString(), static_cast<int32>(Method));
 	if (OnCommitted)
 	{
 		OnCommitted(Text.ToString());
@@ -311,7 +311,7 @@ void USTRow::SetStyle(const FSlateFontInfo& Font, const FSlateColor& Color)
 
 void USTRow::HandleClicked()
 {
-	UE_LOG(LogSmartTrains, Verbose, TEXT("Row \"%s\" clicked"), *mText->GetText().ToString());
+	ST_LOG(Verbose, TEXT("Row \"%s\" clicked"), *mText->GetText().ToString());
 	if (OnClick)
 	{
 		OnClick();

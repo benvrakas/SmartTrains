@@ -280,10 +280,10 @@ bool USTTrainPanel::OnShown()
 	mEditButton = Cast<UWidget>(STWidgetUtils::GetObjectProperty(GetMenu(), TEXT("mEditTimeTableButton")));
 	if (!mEditButton.IsValid())
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Locomotive menu: mEditTimeTableButton not found; managed timetables stay editable in the menu"));
+		ST_LOG(Warning, TEXT("Locomotive menu: mEditTimeTableButton not found; managed timetables stay editable in the menu"));
 	}
 	bManaged = false;
-	UE_LOG(LogSmartTrains, Log, TEXT("Locomotive menu for %s"), GetTrain() ? *GetTrain()->GetTrainName().ToString() : TEXT("no train yet"));
+	ST_LOG(Log, TEXT("Locomotive menu for %s"), GetTrain() ? *GetTrain()->GetTrainName().ToString() : TEXT("no train yet"));
 	return true;
 }
 
@@ -310,7 +310,7 @@ void USTTrainPanel::SetEditLocked(bool bLocked)
 	}
 	bEditLocked = bLocked;
 	mEditButton->SetIsEnabled(!bLocked);
-	UE_LOG(LogSmartTrains, Log, TEXT("Locomotive menu: timetable editing %s"), bLocked ? TEXT("locked (managed train)") : TEXT("unlocked"));
+	ST_LOG(Log, TEXT("Locomotive menu: timetable editing %s"), bLocked ? TEXT("locked (managed train)") : TEXT("unlocked"));
 }
 
 void USTTrainPanel::Send(uint8 Action)
@@ -321,7 +321,7 @@ void USTTrainPanel::Send(uint8 Action)
 	{
 		return;
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Locomotive menu: %s action %d"), *Train->GetTrainName().ToString(), Action);
+	ST_LOG(Log, TEXT("Locomotive menu: %s action %d"), *Train->GetTrainName().ToString(), Action);
 	RCO->Server_SetTrain(Train, static_cast<ESTTrainAction>(Action), RCO->NextEdit());
 }
 

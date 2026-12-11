@@ -44,7 +44,7 @@ UClass* STWidgetUtils::LoadWidgetClass(const TCHAR* Path)
 	UClass* Class = LoadClass<UUserWidget>(nullptr, Path);
 	if (!Class)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Widget class %s not found"), Path);
+		ST_LOG(Warning, TEXT("Widget class %s not found"), Path);
 	}
 	Cache.Add(Path, Class);
 	return Class;
@@ -102,7 +102,7 @@ bool STWidgetUtils::SetWidgetText(UUserWidget* Widget, const FText& Text)
 		TextObject->SetText(Text);
 		return true;
 	}
-	UE_LOG(LogSmartTrains, Warning, TEXT("%s has no SetText; text \"%s\" not shown"), *GetNameSafe(Widget), *Text.ToString());
+	ST_LOG(Warning, TEXT("%s has no SetText; text \"%s\" not shown"), *GetNameSafe(Widget), *Text.ToString());
 	return false;
 }
 
@@ -203,7 +203,7 @@ TArray<TSubclassOf<UFGItemDescriptor>> STWidgetUtils::GetPickableItems(const UOb
 	{
 		return UFGItemDescriptor::GetItemName(A).ToString() < UFGItemDescriptor::GetItemName(B).ToString();
 	});
-	UE_LOG(LogSmartTrains, Log, TEXT("Item picker: %d %s items (%s)"), Items.Num(), bFluid ? TEXT("fluid") : TEXT("solid"),
+	ST_LOG(Log, TEXT("Item picker: %d %s items (%s)"), Items.Num(), bFluid ? TEXT("fluid") : TEXT("solid"),
 		bFromRecipes ? TEXT("made by available recipes, plus resources") : TEXT("no recipes known: all items"));
 	return Items;
 }

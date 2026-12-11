@@ -185,7 +185,7 @@ void ASTSubsystem::UpdateSupplyNow(double Blend)
 		Measured->StopWhy = Why.Num() > 0 ? FString::Printf(TEXT("%d of its %d machines stand: %s"), Machines - Can, Machines, *FString::Join(Why, TEXT(", "))) : FString();
 		if (FMath::Abs(Measured->Average - Measured->Step) > SupplyStepMargin && QuarterOf(Measured->Average) != Measured->Step)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SUPPLY %s, %s: the plan counts %.0f %% of its rate (was %.0f %%; %.0f %% of its machines could make it on average)%s"),
+			ST_LOG(Log, TEXT("SUPPLY %s, %s: the plan counts %.0f %% of its rate (was %.0f %%; %.0f %% of its machines could make it on average)%s"),
 				*STLayout::Name(Station), *STNames::Item(Item), 100.0 * QuarterOf(Measured->Average), 100.0 * Measured->Step, 100.0 * Measured->Average,
 				Measured->StopWhy.IsEmpty() ? TEXT("") : *(TEXT("; now ") + Measured->StopWhy));
 			Measured->Step = QuarterOf(Measured->Average);
@@ -337,7 +337,7 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 			return true;
 		}
 		Pick(false);
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: full but no free depot signal; it delivers as usual"), *STLayout::Name(State.Train));
+		ST_LOG(Log, TEXT("DEPOT %s: full but no free depot signal; it delivers as usual"), *STLayout::Name(State.Train));
 		return false;
 	}
 	// Not full: it goes round its loads again, unless it just left them (sent on from where it loads: it delivers).
@@ -349,7 +349,7 @@ bool ASTSubsystem::ParkIfSpare(FSTTrainState& State)
 	}
 	if (!bPicked)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: spare (%s); fills up from %s on, then parks"), *STLayout::Name(State.Train), *Why,
+		ST_LOG(Log, TEXT("DEPOT %s: spare (%s); fills up from %s on, then parks"), *STLayout::Name(State.Train), *Why,
 			*STLayout::Name(State.Job.Legs[Fill].Station.Get()));
 	}
 	Pick(true);
@@ -426,7 +426,7 @@ bool ASTSubsystem::SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, boo
 	ASTBuildableDepotSignal* Signal = Reached ? ByGoal.FindRef(Reached) : nullptr;
 	if (!Signal)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: no way ahead to any of %d free depot signals that fit it; it stays on its service"), *STLayout::Name(Train), Goals.Num());
+		ST_LOG(Log, TEXT("DEPOT %s: no way ahead to any of %d free depot signals that fit it; it stays on its service"), *STLayout::Name(Train), Goals.Num());
 		return false;
 	}
 	FDepotTrip Trip;
@@ -443,7 +443,7 @@ bool ASTSubsystem::SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, boo
 	}
 	if (!StartDepotDrive(Train, Trip))
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("DEPOT %s: can't drive it to the depot signal at %s (%s); it stays on its service"), *STLayout::Name(Train),
+		ST_LOG(Warning, TEXT("DEPOT %s: can't drive it to the depot signal at %s (%s); it stays on its service"), *STLayout::Name(Train),
 			*Signal->GetActorLocation().ToCompactString(), Trip.bOwnDrive ? TEXT("the game refused the path") : TEXT("Auto Trains found no way"));
 		mDepotNoWay.Add(TPair<const AFGTrain*, const ASTBuildableDepotSignal*>(Train, Signal), Clock + STDepots::NoWayRetrySeconds);
 		return false;
@@ -452,7 +452,7 @@ bool ASTSubsystem::SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, boo
 	State.Phase = ESTTrainPhase::Idle;
 	State.WrittenStopKeys.Reset();
 	mDepotTrips.Add(Train, MoveTemp(Trip));
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: to the depot signal at %s, %.0f m along %d tracks, %s (%s)"), *STLayout::Name(Train),
+	ST_LOG(Log, TEXT("DEPOT %s: to the depot signal at %s, %.0f m along %d tracks, %s (%s)"), *STLayout::Name(Train),
 		*Signal->GetActorLocation().ToCompactString(), Length / 100.f, Route.Num(), mDepotTrips[Train].bOwnDrive ? TEXT("along the signals") : TEXT("Auto Trains drives"), Why);
 	UpdateTrainName(State);
 	return true;
@@ -470,7 +470,7 @@ void ASTSubsystem::WakeFromDepot(FSTTrainState& State, const TCHAR* Why)
 	State.bHasJob = false;
 	State.Phase = ESTTrainPhase::Idle;
 	State.WrittenStopKeys.Reset();
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: back to its service (%s)"), *STLayout::Name(Train), Why);
+	ST_LOG(Log, TEXT("DEPOT %s: back to its service (%s)"), *STLayout::Name(Train), Why);
 	UpdateTrainName(State);
 }
 
@@ -491,7 +491,7 @@ void ASTSubsystem::CheckDepotDrive(FSTTrainState& State)
 		{
 			Train->SetSelfDrivingEnabled(false);
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("DEPOT %s: parked at the depot signal at %s"), *STLayout::Name(Train),
+		ST_LOG(Log, TEXT("DEPOT %s: parked at the depot signal at %s"), *STLayout::Name(Train),
 			Trip->Signal.IsValid() ? *Trip->Signal->GetActorLocation().ToCompactString() : TEXT("?"));
 		UpdateTrainName(State);
 	}

@@ -322,7 +322,7 @@ void STMigration::ShareOutItems(FPreview& Preview)
 						Each.Note = Each.OneItemNote;
 						if (Each.Items[0].Get() != Pick.Value)
 						{
-							UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION %s platform %d: %s (%s)"), *STLayout::Name(Preview.Stations[Refs[Index].Station].Station.Get()), Each.Index + 1,
+							ST_LOG(Log, TEXT("MIGRATION %s platform %d: %s (%s)"), *STLayout::Name(Preview.Stations[Refs[Index].Station].Station.Get()), Each.Index + 1,
 								*STNames::Item(Pick.Value), *Each.OneItemNote);
 							Each.Items = {Pick.Value};
 							Each.Confidence = TEXT("medium");
@@ -409,7 +409,7 @@ void STMigration::ShareOutItems(FPreview& Preview)
 			Each.Note = Each.OneItemNote;
 			if (Pick != Each.Items[0].Get())
 			{
-				UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION %s platform %d: %s (%s)"), *STLayout::Name(Preview.Stations[Refs[Index].Station].Station.Get()), Each.Index + 1,
+				ST_LOG(Log, TEXT("MIGRATION %s platform %d: %s (%s)"), *STLayout::Name(Preview.Stations[Refs[Index].Station].Station.Get()), Each.Index + 1,
 					*STNames::Item(Pick), *Each.OneItemNote);
 				Each.Items = {Pick};
 				Each.Confidence = TEXT("medium");
@@ -419,7 +419,7 @@ void STMigration::ShareOutItems(FPreview& Preview)
 	}
 	if (Changed > 0)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION shared out items: %d platforms changed"), Changed);
+		ST_LOG(Log, TEXT("MIGRATION shared out items: %d platforms changed"), Changed);
 	}
 }
 
@@ -524,7 +524,7 @@ bool STMigration::StepNaming(ASTSubsystem* Subsystem, UWorld* World, double Budg
 		if (!Station.NewName.IsEmpty() && Station.NewName != Old)
 		{
 			++Renamed;
-			UE_LOG(LogSmartTrains, Verbose, TEXT("MIGRATION S%d %s: name %s (%s)"), Index + 1, *Old, *Station.NewName, *Station.NameNote);
+			ST_LOG(Verbose, TEXT("MIGRATION S%d %s: name %s (%s)"), Index + 1, *Old, *Station.NewName, *Station.NameNote);
 		}
 	}
 	if (!Preview->CsvPath.IsEmpty())
@@ -533,8 +533,8 @@ bool STMigration::StepNaming(ASTSubsystem* Subsystem, UWorld* World, double Budg
 	}
 	const FString Summary = FString::Printf(TEXT("Station names ready: %d of %d stations would get a new name with Station names switched on (%.1f s)."), Renamed, Preview->Stations.Num(),
 		FPlatformTime::Seconds() - State->StartedAt);
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION naming: the longest station took %.0f ms (%s)"), State->LongestSeconds * 1000.0, *State->Longest);
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION %s"), *Summary);
+	ST_LOG(Log, TEXT("MIGRATION naming: the longest station took %.0f ms (%s)"), State->LongestSeconds * 1000.0, *State->Longest);
+	ST_LOG(Log, TEXT("MIGRATION %s"), *Summary);
 	if (USTRemoteCallObject* Requester = State->Requester.Get())
 	{
 		Requester->PushMigrationView({Summary});
@@ -659,10 +659,10 @@ TArray<FString> STMigration::Preview(ASTSubsystem* Subsystem, UWorld* World)
 	Lines.Insert(FString::Printf(TEXT("Migration preview: %d stations (%d ready), %d trains (%d ticked); %s. Station names follow in a moment. Report %s %s"),
 		Preview.Stations.Num(), Ready, Preview.Trains.Num(), Ticked, *Preview.DttNote, bWritten ? TEXT("written to") : TEXT("NOT written to"), *Preview.CsvPath), 0);
 	Lines.Add(TEXT("Apply with /st migrate apply all [rename | namesonly], or /st migrate apply stations 1,2 trains 3. /st migrate undo puts it back."));
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION preview: %d stations (%d ready), %d trains (%d ticked)"), Preview.Stations.Num(), Ready, Preview.Trains.Num(), Ticked);
+	ST_LOG(Log, TEXT("MIGRATION preview: %d stations (%d ready), %d trains (%d ticked)"), Preview.Stations.Num(), Ready, Preview.Trains.Num(), Ticked);
 	for (const FString& Line : Lines)
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("MIGRATION %s"), *Line);
+		ST_LOG(Verbose, TEXT("MIGRATION %s"), *Line);
 	}
 	GPreviews.Add(World, MoveTemp(Preview));
 	return Lines;
@@ -787,7 +787,7 @@ TArray<FString> STMigration::Apply(ASTSubsystem* Subsystem, UWorld* World, const
 	}
 	Lines.Add(FString::Printf(TEXT("Migrated: %d platforms set on %d stations, %d stations renamed, %d trains managed. /st migrate undo puts it back."),
 		PlatformsSet, Stations.Num(), Renamed, TrainsManaged));
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION applied by %s: %d platforms, %d stations, %d renamed, %d trains managed"), *Cause, PlatformsSet, Stations.Num(), Renamed,
+	ST_LOG(Log, TEXT("MIGRATION applied by %s: %d platforms, %d stations, %d renamed, %d trains managed"), *Cause, PlatformsSet, Stations.Num(), Renamed,
 		TrainsManaged);
 	return Lines;
 }
@@ -840,7 +840,7 @@ TArray<FString> STMigration::Undo(ASTSubsystem* Subsystem, UWorld* World, const 
 	}
 	Undo = FSTMigrationUndo();
 	Lines.Add(FString::Printf(TEXT("Migration undone: %d platforms and %d trains put back (keep-vanilla marks stay; clear them with /st train keepvanilla off)."), Platforms, Trains));
-	UE_LOG(LogSmartTrains, Log, TEXT("MIGRATION undone by %s: %d platforms, %d trains"), *Cause, Platforms, Trains);
+	ST_LOG(Log, TEXT("MIGRATION undone by %s: %d platforms, %d trains"), *Cause, Platforms, Trains);
 	return Lines;
 }
 

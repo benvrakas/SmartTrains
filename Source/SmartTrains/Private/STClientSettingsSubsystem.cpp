@@ -67,7 +67,7 @@ void ASTClientSettingsSubsystem::Tick(float DeltaSeconds)
 	mPendingEdits.Reset();
 	if (USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this))
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Settings: sending %d Mods menu changes to the server"), Keys.Num());
+		ST_LOG(Log, TEXT("Settings: sending %d Mods menu changes to the server"), Keys.Num());
 		RCO->Server_SetSettings(Keys, Changed);
 	}
 }

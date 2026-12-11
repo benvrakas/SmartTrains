@@ -486,7 +486,7 @@ void ASTBuildableDepotSignal::PostInitProperties()
 	mRailroadSignalSparesDataCDO = Defaults->mRailroadSignalSparesDataCDO;
 	if (!mRailroadSignalSparesDataCDO)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("DEPOT signal %s: no signal data (the vanilla block signal's wasn't copied); it can't work"), *GetName());
+		ST_LOG(Error, TEXT("DEPOT signal %s: no signal data (the vanilla block signal's wasn't copied); it can't work"), *GetName());
 	}
 }
 
@@ -496,7 +496,7 @@ void ASTBuildableDepotSignal::ResolveVanillaAssets()
 	ASTBuildableDepotSignal* Mine = GetMutableDefault<ASTBuildableDepotSignal>();
 	if (!Vanilla)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("DEPOT signal: the vanilla block signal %s wasn't found; the depot signal can't be built"), BlockSignalClass);
+		ST_LOG(Error, TEXT("DEPOT signal: the vanilla block signal %s wasn't found; the depot signal can't be built"), BlockSignalClass);
 		return;
 	}
 	const AFGBuildableRailroadSignal* Theirs = Vanilla->GetDefaultObject<AFGBuildableRailroadSignal>();
@@ -506,7 +506,7 @@ void ASTBuildableDepotSignal::ResolveVanillaAssets()
 	Mine->mRailroadSignalSparesDataCDO = Theirs->mRailroadSignalSparesDataCDO;
 	if (!Mine->mRailroadSignalSparesDataCDO)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("DEPOT signal: the vanilla block signal has no signal sparse data; the depot signal can't be built safely"));
+		ST_LOG(Error, TEXT("DEPOT signal: the vanilla block signal has no signal sparse data; the depot signal can't be built safely"));
 	}
 	Mine->mDisplayName = LOCTEXT("DepotSignalName", "Depot Signal");
 	Mine->mDescription = LOCTEXT("DepotSignalDescription",
@@ -528,7 +528,7 @@ void ASTBuildableDepotSignal::ResolveVanillaAssets()
 		}
 		Mine->mSignalComponent->SetRelativeLocationAndRotation(FVector(0.f, 450.f, 0.f), FRotator(0.f, -90.f, 0.f));
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT signal: %d settings copied from the vanilla block signal, signal data %s, mesh %s (%s), hologram %s"), Copied,
+	ST_LOG(Log, TEXT("DEPOT signal: %d settings copied from the vanilla block signal, signal data %s, mesh %s (%s), hologram %s"), Copied,
 		Mine->mRailroadSignalSparesDataCDO ? *Mine->mRailroadSignalSparesDataCDO->GetName() : TEXT("MISSING"),
 		Mine->mSignalComponent && Mine->mSignalComponent->GetStaticMesh() ? *Mine->mSignalComponent->GetStaticMesh()->GetName() : TEXT("MISSING"),
 		Source ? TEXT("from its component") : TEXT("by path"), Mine->mHologramClass ? *Mine->mHologramClass->GetName() : TEXT("MISSING"));
@@ -554,7 +554,7 @@ void USTDesc_DepotSignal::ResolveVanillaAssets()
 		Mine->mPersistentBigIcon = Icon;
 	}
 	Mine->mBuildableClass = ASTBuildableDepotSignal::StaticClass();
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT signal descriptor: category %s, icon %s"), Mine->mCategory ? *Mine->mCategory->GetName() : TEXT("none"),
+	ST_LOG(Log, TEXT("DEPOT signal descriptor: category %s, icon %s"), Mine->mCategory ? *Mine->mCategory->GetName() : TEXT("none"),
 		Mine->mSmallIcon ? *Mine->mSmallIcon->GetName() : TEXT("none"));
 }
 
@@ -575,7 +575,7 @@ void USTRecipe_DepotSignal::ResolveVanillaAssets()
 			{TEXT("mProduct"), TEXT("mDisplayName"), TEXT("mDisplayNameOverride")});
 	}
 	Mine->mProduct = {FItemAmount(USTDesc_DepotSignal::StaticClass(), 1)};
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT signal recipe: %d ingredients"), Mine->mIngredients.Num());
+	ST_LOG(Log, TEXT("DEPOT signal recipe: %d ingredients"), Mine->mIngredients.Num());
 }
 
 USTUnlockRecipe_DepotSignal::USTUnlockRecipe_DepotSignal()
@@ -606,7 +606,7 @@ void STDepots::KeepUnlocked(UWorld* World)
 		return;
 	}
 	Recipes->AddAvailableRecipe(USTRecipe_DepotSignal::StaticClass());
-	UE_LOG(LogSmartTrains, Log, TEXT("DEPOT signal unlocked: the block signal is unlocked"));
+	ST_LOG(Log, TEXT("DEPOT signal unlocked: the block signal is unlocked"));
 }
 
 //~ Test saves
@@ -830,7 +830,7 @@ namespace
 		TArray<FCandidate> Sidings;
 		BySwitch.GenerateValueArray(Sidings);
 		Sidings.Sort([](const FCandidate& A, const FCandidate& B) { return A.Length > B.Length; });
-		UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.PlaceDepotSignal auto: %d plain joint sides, %d make a passing-siding spot, %d at least %.0f m, %d behind a split, %d with a merge ahead, %d with a way round (any length; e.g. %s), %d the longer way round, on %d sidings"),
+		ST_LOG(Log, TEXT("SmartTrains.PlaceDepotSignal auto: %d plain joint sides, %d make a passing-siding spot, %d at least %.0f m, %d behind a split, %d with a merge ahead, %d with a way round (any length; e.g. %s), %d the longer way round, on %d sidings"),
 			Joints, Usable, Long, MinLength / 100.f, Splits, Merges, AnyWayRound, Examples.Num() > 0 ? *FString::Join(Examples, TEXT("; ")) : TEXT("none"), Services, Sidings.Num());
 		int32 Built = 0;
 		for (const FCandidate& Candidate : Sidings)
@@ -847,7 +847,7 @@ namespace
 			const FSTDepotSiding Siding = Signal ? STDepots::Check(Signal) : FSTDepotSiding();
 			if (!Signal || !Siding.Problem.IsEmpty())
 			{
-				UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.PlaceDepotSignal auto: the signal at %s doesn't make the spot it should (%s)"),
+				ST_LOG(Warning, TEXT("SmartTrains.PlaceDepotSignal auto: the signal at %s doesn't make the spot it should (%s)"),
 					*Candidate.Approach->GetConnectorLocation().ToCompactString(), Signal ? *Siding.Problem : TEXT("not spawned"));
 				if (Signal)
 				{
@@ -856,7 +856,7 @@ namespace
 				continue;
 			}
 			++Built;
-			UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.PlaceDepotSignal auto: built at %s: %s; the way round is %.0f m"), *Signal->GetActorLocation().ToCompactString(),
+			ST_LOG(Log, TEXT("SmartTrains.PlaceDepotSignal auto: built at %s: %s; the way round is %.0f m"), *Signal->GetActorLocation().ToCompactString(),
 				*STDepots::Describe(Siding), Candidate.Bypass / 100.f);
 		}
 	}
@@ -873,7 +873,7 @@ namespace
 		}
 		if (!World || World->GetNetMode() == NM_Client || Args.Num() < 3)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.PlaceDepotSignal: usage X Y Z [radius m] (world cm) or auto <count> [min length m], on the server"));
+			ST_LOG(Warning, TEXT("SmartTrains.PlaceDepotSignal: usage X Y Z [radius m] (world cm) or auto <count> [min length m], on the server"));
 			return;
 		}
 		const FVector Point(FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), FCString::Atod(*Args[2]));
@@ -902,13 +902,13 @@ namespace
 			ASTBuildableDepotSignal* Signal = SpawnDepotSignal(World, Joint.Value);
 			if (!Signal)
 			{
-				UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.PlaceDepotSignal: the game didn't spawn the signal"));
+				ST_LOG(Warning, TEXT("SmartTrains.PlaceDepotSignal: the game didn't spawn the signal"));
 				return;
 			}
 			const FSTDepotSiding Siding = STDepots::Check(Signal);
 			if (Siding.Problem.IsEmpty())
 			{
-				UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.PlaceDepotSignal: built at %s, %.0f m from the point, guarding %d and observing %d connections: %s"),
+				ST_LOG(Log, TEXT("SmartTrains.PlaceDepotSignal: built at %s, %.0f m from the point, guarding %d and observing %d connections: %s"),
 					*Signal->GetActorLocation().ToCompactString(), Joint.Key / 100.0, Signal->GetGuardedConnections().Num(), Signal->GetObservedConnections().Num(),
 					*STDepots::Describe(Siding));
 				return;
@@ -916,7 +916,7 @@ namespace
 			Tried.Add(FString::Printf(TEXT("%.0f m away: %s"), Joint.Key / 100.0, *Siding.Problem));
 			Signal->Destroy();
 		}
-		UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.PlaceDepotSignal: no usable spot within %.0f m of %s (%d joint sides tried): %s"), Radius / 100.0,
+		ST_LOG(Warning, TEXT("SmartTrains.PlaceDepotSignal: no usable spot within %.0f m of %s (%d joint sides tried): %s"), Radius / 100.0,
 			*Point.ToCompactString(), Tried.Num(), *FString::Join(Tried, TEXT("; ")));
 	}
 

@@ -39,7 +39,7 @@ namespace
 			{TEXT("BetaTools"), &FSTSettings::bBetaTools, LOCTEXT("BetaTools", "Beta testing tools"),
 				LOCTEXT("BetaToolsTip", "Enables /st testcopy (saves the world as a separate session to test in) and /st backup (a timestamped save of this session).")},
 			{TEXT("DetailedLog"), &FSTSettings::bDetailedLog, LOCTEXT("DetailedLog", "Detailed log"),
-				LOCTEXT("DetailedLogTip", "Writes much more to FactoryGame.log: every service plan, connection traces and dock maps. Turn it on to report a problem.")},
+				LOCTEXT("DetailedLogTip", "Writes much more to SmartTrains' own log (Saved/Logs/SmartTrains/SmartTrains.log): every service plan, connection traces and dock maps. Turn it on to report a problem.")},
 			{TEXT("JobNames"), &FSTSettings::bJobNames, LOCTEXT("JobNames", "Show jobs in train names"),
 				LOCTEXT("JobNamesTip", "Renames each managed train to show its service, e.g. \"ST: Iron Plate -> Steel Mill\". The original name comes back when this is turned off or the train is no longer managed.")},
 			{TEXT("ManageNewTrains"), &FSTSettings::bManageNewTrains, LOCTEXT("ManageNewTrains", "Manage new trains"),
@@ -98,7 +98,7 @@ namespace
 		UClass* Loaded = LoadClass<UConfigProperty>(nullptr, *Path);
 		if (!Loaded || !Loaded->IsChildOf(NativeClass))
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("Config: SML editor class %s not found; that setting won't be editable in the Mods menu"), *Path);
+			ST_LOG(Warning, TEXT("Config: SML editor class %s not found; that setting won't be editable in the Mods menu"), *Path);
 			return nullptr;
 		}
 		return Loaded;
@@ -200,7 +200,7 @@ void USTConfig::UseSMLEditorClasses()
 		NewRoot->SectionProperties.Add(Pair.Key, Old);
 	}
 	Defaults->RootSection = NewRoot;
-	UE_LOG(LogSmartTrains, Log, TEXT("Config: %d of %d settings use SML's editor widgets"), Converted, OldRoot->SectionProperties.Num());
+	ST_LOG(Log, TEXT("Config: %d of %d settings use SML's editor widgets"), Converted, OldRoot->SectionProperties.Num());
 }
 
 bool USTConfig::Read(const UObject* WorldContext, FSTSettings& OutSettings)
@@ -273,7 +273,7 @@ bool USTConfig::Write(const UObject* WorldContext, const FString& Key, const FSt
 	if (!Root)
 	{
 		OutMessage = TEXT("SmartTrains' configuration isn't available on this machine.");
-		UE_LOG(LogSmartTrains, Warning, TEXT("Settings: write of %s failed: configuration not found"), *Key);
+		ST_LOG(Warning, TEXT("Settings: write of %s failed: configuration not found"), *Key);
 		return false;
 	}
 
@@ -346,7 +346,7 @@ bool USTConfig::Write(const UObject* WorldContext, const FString& Key, const FSt
 	else
 	{
 		OutMessage = FString::Printf(TEXT("%s isn't in the configuration."), *Chosen);
-		UE_LOG(LogSmartTrains, Warning, TEXT("Settings: write of %s failed: property missing or of an unexpected class"), *Chosen);
+		ST_LOG(Warning, TEXT("Settings: write of %s failed: property missing or of an unexpected class"), *Chosen);
 		return false;
 	}
 	Property->MarkDirty();

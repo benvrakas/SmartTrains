@@ -105,7 +105,7 @@ namespace
 			if (!bLogged)
 			{
 				bLogged = true;
-				UE_LOG(LogSmartTrains, Log, TEXT("SETUP pipe flow limit as the game reports it: %.3f (read as m3/s)"), Limit);
+				ST_LOG(Log, TEXT("SETUP pipe flow limit as the game reports it: %.3f (read as m3/s)"), Limit);
 			}
 			PerMinute += Limit * 60.0;
 			++Pipes;
@@ -213,7 +213,7 @@ namespace
 			if (!Logged.Contains(Machine->GetClass()->GetName()))
 			{
 				Logged.Add(Machine->GetClass()->GetName());
-				UE_LOG(LogSmartTrains, Log, TEXT("SETUP extractor %s: %.2f %s per minute (as the game reports it: %.2f)"), *Machine->GetClass()->GetName(), PerMinute,
+				ST_LOG(Log, TEXT("SETUP extractor %s: %.2f %s per minute (as the game reports it: %.2f)"), *Machine->GetClass()->GetName(), PerMinute,
 					*STNames::Item(Item), Extractor->GetExtractionPerMinute());
 			}
 			STFactoryMath::FMachineGroup& Group = Groups.FindOrAdd(TEXT("extract:") + Item->GetPathName());
@@ -342,7 +342,7 @@ TArray<FString> STSetup::ApplyProposal(ASTSubsystem& Subsystem, const STMigratio
 		}
 		if (Platform.Role != ESTRole::Off && Platform.Items.Num() == 0)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SETUP %s P%d: no item found, left as %s"), *STLayout::Name(Station), Platform.Index + 1, *SetupSettingsOf(Subsystem, Cargo));
+			ST_LOG(Log, TEXT("SETUP %s P%d: no item found, left as %s"), *STLayout::Name(Station), Platform.Index + 1, *SetupSettingsOf(Subsystem, Cargo));
 			continue;
 		}
 		if (SetupIsSetTo(Subsystem, Cargo, Platform.Role, Platform.Items))
@@ -372,7 +372,7 @@ TArray<FString> STSetup::ApplyProposal(ASTSubsystem& Subsystem, const STMigratio
 		Subsystem.SetPlatformMachines(Cargo, Platform.Machines);
 		const FString After = SetupSettingsOf(Subsystem, Cargo);
 		Done.Add(FString::Printf(TEXT("P%d: %s -> %s"), Platform.Index + 1, *Before, *After));
-		UE_LOG(LogSmartTrains, Log, TEXT("SETUP %s P%d: %s -> %s (%s)"), *STLayout::Name(Station), Platform.Index + 1, *Before, *After, *Platform.Evidence);
+		ST_LOG(Log, TEXT("SETUP %s P%d: %s -> %s (%s)"), *STLayout::Name(Station), Platform.Index + 1, *Before, *After, *Platform.Evidence);
 	}
 	const FString Old = StationNameOf(Station);
 	if (bRename && Station && !Proposal.NewName.IsEmpty() && Proposal.NewName != Old)
@@ -384,7 +384,7 @@ TArray<FString> STSetup::ApplyProposal(ASTSubsystem& Subsystem, const STMigratio
 		}
 		Station->SetStationName(FText::FromString(Proposal.NewName));
 		Done.Add(FString::Printf(TEXT("Renamed %s -> %s"), *Old, *Proposal.NewName));
-		UE_LOG(LogSmartTrains, Log, TEXT("SETUP renamed %s -> %s (%s; %s)"), *Old, *Proposal.NewName, *Proposal.NameNote, *Cause);
+		ST_LOG(Log, TEXT("SETUP renamed %s -> %s (%s; %s)"), *Old, *Proposal.NewName, *Proposal.NameNote, *Cause);
 	}
 	return Done;
 }
@@ -542,7 +542,7 @@ STMigration::FStationProposal STSetup::ProposeStation(const ASTSubsystem& Subsys
 			if (Pair.Value > 0.0 && Made.FindRef(Pair.Key) >= LocalSupplyShare * Pair.Value)
 			{
 				MadeHere.Add(Pair.Key);
-				UE_LOG(LogSmartTrains, Verbose, TEXT("SETUP %s: %s made here (%.1f/min made upstream, %.1f/min used by the machines its platforms feed); not a train input"),
+				ST_LOG(Verbose, TEXT("SETUP %s: %s made here (%.1f/min made upstream, %.1f/min used by the machines its platforms feed); not a train input"),
 					*STLayout::Name(Station), *STNames::Item(Pair.Key), Made.FindRef(Pair.Key), Pair.Value);
 			}
 		}
@@ -922,7 +922,7 @@ STSetup::FFactory STSetup::AnalyzeFactory(const ASTSubsystem& Subsystem, const S
 		const STTrace::FBeltCapacity Belts = STTrace::BeltCapacity(CapSources.FindRef(Cap.Key), Users, SetupScanDepth(Subsystem));
 		if (!bQuiet)
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("SETUP belts for %s: %.1f/min out of platforms, %.1f/min to %d machines (narrowest: %s)%s"), *STNames::Item(Cap.Key), Cap.Value,
+			ST_LOG(Log, TEXT("SETUP belts for %s: %.1f/min out of platforms, %.1f/min to %d machines (narrowest: %s)%s"), *STNames::Item(Cap.Key), Cap.Value,
 				Belts.PerMinute, Users.Num(), Belts.Cut.IsEmpty() ? TEXT("none") : *Belts.Cut, Belts.bCut ? TEXT(", scan stopped at the scan depth") : TEXT(""));
 		}
 		if (Belts.bCut)
@@ -1279,7 +1279,7 @@ FString STSetup::GetMapArea(const UWorld* World, const FVector& Location, FStrin
 			Initialised = Texture;
 			Texture->InitMapAreaTexture(Capture);
 			Area = Texture->GetMapAreaForWorldLocation(Location);
-			UE_LOG(LogSmartTrains, Log, TEXT("SETUP map areas: texture initialised here, lookup %s"), Area ? TEXT("works") : TEXT("still finds nothing"));
+			ST_LOG(Log, TEXT("SETUP map areas: texture initialised here, lookup %s"), Area ? TEXT("works") : TEXT("still finds nothing"));
 		}
 		if (Area)
 		{
@@ -1291,7 +1291,7 @@ FString STSetup::GetMapArea(const UWorld* World, const FVector& Location, FStrin
 	if (!bLogged)
 	{
 		bLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("SETUP map areas: world settings %s, minimap capture actor %s, area texture %s, at %s"), Settings ? TEXT("found") : TEXT("missing"),
+		ST_LOG(Log, TEXT("SETUP map areas: world settings %s, minimap capture actor %s, area texture %s, at %s"), Settings ? TEXT("found") : TEXT("missing"),
 			Capture ? TEXT("found") : TEXT("missing"), Texture ? TEXT("found") : TEXT("missing"), *Location.ToString());
 	}
 	for (TActorIterator<AFGVolumeMapArea> It(const_cast<UWorld*>(World)); It; ++It)
@@ -1587,7 +1587,7 @@ TArray<FString> ASTSubsystem::SetUpStation(AFGTrainStationIdentifier* Station, b
 			Lines.Add(Line);
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP %s%s%s %s (%s): %s"), bApply ? TEXT("apply") : TEXT("preview"), bRename ? TEXT(" name") : TEXT(""), bPlatforms ? TEXT(" platforms") : TEXT(""),
+	ST_LOG(Log, TEXT("SETUP %s%s%s %s (%s): %s"), bApply ? TEXT("apply") : TEXT("preview"), bRename ? TEXT(" name") : TEXT(""), bPlatforms ? TEXT(" platforms") : TEXT(""),
 		*STLayout::Name(Station), *Cause, *FString::Join(Lines, TEXT(" | ")));
 	if (bApply)
 	{
@@ -1634,7 +1634,7 @@ FString ASTSubsystem::AutodetectStation(AFGTrainStationIdentifier* Station, cons
 		Parts.Add(FString::Printf(TEXT("P%d %s%s%s"), Platform.Index + 1, STNames::Role(Platform.Role), Items.Num() > 0 ? TEXT(" ") : TEXT(""), *FString::Join(Items, TEXT(", "))));
 	}
 	const FString Message = FString::Printf(TEXT("Autodetect all: %s (%d changed)."), Parts.Num() > 0 ? *FString::Join(Parts, TEXT("; ")) : TEXT("no cargo platforms"), Done.Num());
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP station %s: %s (%s)"), *STLayout::Name(Station), *Message, *Cause);
+	ST_LOG(Log, TEXT("SETUP station %s: %s (%s)"), *STLayout::Name(Station), *Message, *Cause);
 	return Message;
 }
 
@@ -1668,7 +1668,7 @@ FString ASTSubsystem::SetStationSink(AFGTrainStationIdentifier* Station, bool bS
 	}
 	const FString Message = Cargo == 0 ? FString(TEXT("This station has no cargo platforms."))
 		: FString::Printf(TEXT("%s: %s (%d of %d platforms changed)."), *STLayout::Name(Station), bSink ? TEXT("Sink station") : TEXT("every platform off"), Changed, Cargo);
-	UE_LOG(LogSmartTrains, Log, TEXT("SINK station %s (%s)"), *Message, *Cause);
+	ST_LOG(Log, TEXT("SINK station %s (%s)"), *Message, *Cause);
 	return Message;
 }
 
@@ -1696,7 +1696,7 @@ FString ASTSubsystem::AutodetectPlatform(AFGBuildableTrainPlatformCargo* Platfor
 	const FString Found = FString::Printf(TEXT("%s%s%s"), STNames::Role(Kept.Role), Items.Num() > 0 ? TEXT(" ") : TEXT(""), *FString::Join(Items, TEXT(", ")));
 	const FString Message = Kept.Role != ESTRole::Off && Kept.Items.Num() == 0 ? FString::Printf(TEXT("Autodetect: %s, but no item found (%s); left as it was."), STNames::Role(Kept.Role), *Kept.Evidence)
 		: Done.Num() > 0 ? FString::Printf(TEXT("Autodetect: %s (%s)."), *Found, *Kept.Evidence) : FString::Printf(TEXT("Autodetect: already %s."), *Found);
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP platform %s P%d: %s (%s)"), *STLayout::Name(Station), Kept.Index + 1, *Message, *Cause);
+	ST_LOG(Log, TEXT("SETUP platform %s P%d: %s (%s)"), *STLayout::Name(Station), Kept.Index + 1, *Message, *Cause);
 	return Message;
 }
 
@@ -1742,7 +1742,7 @@ TArray<FString> ASTSubsystem::SetUpAllStations(bool bApply, bool bRename, const 
 	StartSetupSteps();
 	Lines.Add(FString::Printf(TEXT("Station set-up %s for %d stations started, a few per moment so the server keeps running. The report goes to Saved/SmartTrains (SETUP lines in the log)."),
 		bApply ? TEXT("apply") : TEXT("preview"), Job.Stations.Num()));
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP %s (%s)"), *Lines[0], *Cause);
+	ST_LOG(Log, TEXT("SETUP %s (%s)"), *Lines[0], *Cause);
 	return Lines;
 }
 
@@ -1787,7 +1787,7 @@ bool ASTSubsystem::StepSetupAll(double BudgetMs)
 		}
 		Job->Report += FString::Printf(TEXT("%s,%s,%s,%s,%s\n"), *SetupCsv(STLayout::Name(Station)), *SetupCsv(Old), *SetupCsv(Proposal.NewName), *SetupCsv(Proposal.NameNote),
 			*SetupCsv(FString::Join(PlatformLines, TEXT(" | "))));
-		UE_LOG(LogSmartTrains, Log, TEXT("SETUP %s %s: %s"), Job->bApply ? TEXT("apply") : TEXT("preview"), *Old, *FString::Join(Described, TEXT(" | ")));
+		ST_LOG(Log, TEXT("SETUP %s %s: %s"), Job->bApply ? TEXT("apply") : TEXT("preview"), *Old, *FString::Join(Described, TEXT(" | ")));
 		Job->Renamed += !Proposal.NewName.IsEmpty() && Proposal.NewName != Old ? 1 : 0;
 		if (Job->bApply)
 		{
@@ -1800,7 +1800,7 @@ bool ASTSubsystem::StepSetupAll(double BudgetMs)
 	}
 	const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SmartTrains"), FString::Printf(TEXT("StationSetup-%s.csv"), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"))));
 	const bool bWritten = FFileHelper::SaveStringToFile(Job->Report, *Path);
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP Station set-up %s: %d stations, %d new names%s, %.1f s. Report %s %s. (%s)"), Job->bApply ? TEXT("applied") : TEXT("preview"), Job->Done,
+	ST_LOG(Log, TEXT("SETUP Station set-up %s: %d stations, %d new names%s, %.1f s. Report %s %s. (%s)"), Job->bApply ? TEXT("applied") : TEXT("preview"), Job->Done,
 		Job->Renamed, Job->bApply ? *FString::Printf(TEXT(", %d changes"), Job->Changes) : TEXT(""), FPlatformTime::Seconds() - Job->StartedAt,
 		bWritten ? TEXT("written to") : TEXT("NOT written to"), *Path, *Job->Cause);
 	GSetupAll.Remove(GetWorld());
@@ -1866,7 +1866,7 @@ bool ASTSubsystem::SetNaming(const TArray<FString>& Words, const FString& Cause,
 		mNaming.SinkWord.IsEmpty() ? TEXT("name kept") : *mNaming.SinkWord,
 		*STSetup::FormatName(mNaming.Format, TEXT("Grass Fields"), TEXT("Modular Frame"), mNaming.FactoryWord, 1, TEXT("288")),
 		*STSetup::FormatName(STSetup::WithFor(mNaming.Format, TEXT("Silica")), TEXT("Rocky Desert"), TEXT("Nitric Acid"), mNaming.ConsumerWord, 1, TEXT("150")));
-	UE_LOG(LogSmartTrains, Log, TEXT("SETUP naming: %s (%s)"), *OutMessage, *Cause);
+	ST_LOG(Log, TEXT("SETUP naming: %s (%s)"), *OutMessage, *Cause);
 	return true;
 }
 
@@ -1880,13 +1880,13 @@ namespace
 		ASTSubsystem* Subsystem = ASTSubsystem::Get(World);
 		if (!Subsystem)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.Setup: no SmartTrains subsystem in this world"));
+			ST_LOG(Warning, TEXT("SmartTrains.Setup: no SmartTrains subsystem in this world"));
 			return;
 		}
 		auto Has = [&Args](const TCHAR* Word) { return Args.ContainsByPredicate([Word](const FString& Each) { return Each.Equals(Word, ESearchCase::IgnoreCase); }); };
 		for (const FString& Line : Subsystem->SetUpAllStations(Has(TEXT("apply")), !Has(TEXT("keepname")), TEXT("server console")))
 		{
-			UE_LOG(LogSmartTrains, Log, TEXT("%s"), *Line);
+			ST_LOG(Log, TEXT("%s"), *Line);
 		}
 	}
 
@@ -1897,7 +1897,7 @@ namespace
 		ASTSubsystem* Subsystem = ASTSubsystem::Get(World);
 		if (!Subsystem)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.EmptyCars: no SmartTrains subsystem in this world"));
+			ST_LOG(Warning, TEXT("SmartTrains.EmptyCars: no SmartTrains subsystem in this world"));
 			return;
 		}
 		int32 Removed = 0;
@@ -1907,7 +1907,7 @@ namespace
 			Removed += Subsystem->EmptyTrainCars(Train, TEXT("server console"));
 			++Trains;
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.EmptyCars: %d managed trains emptied, %d items and litres removed"), Trains, Removed);
+		ST_LOG(Log, TEXT("SmartTrains.EmptyCars: %d managed trains emptied, %d items and litres removed"), Trains, Removed);
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs GEmptyCarsCommand(TEXT("SmartTrains.EmptyCars"),
@@ -1926,7 +1926,7 @@ namespace
 		const ASTSubsystem* Subsystem = ASTSubsystem::Get(World);
 		if (bSupplyOnly && !Subsystem)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.EmptyPlatforms supply: no SmartTrains subsystem in this world"));
+			ST_LOG(Warning, TEXT("SmartTrains.EmptyPlatforms supply: no SmartTrains subsystem in this world"));
 			return;
 		}
 		int32 Platforms = 0;
@@ -1957,7 +1957,7 @@ namespace
 			Inventory->Empty();
 			++Platforms;
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.EmptyPlatforms%s: %d platforms emptied, %lld items and litres removed"), bSupplyOnly ? TEXT(" supply") : TEXT(""),
+		ST_LOG(Log, TEXT("SmartTrains.EmptyPlatforms%s: %d platforms emptied, %lld items and litres removed"), bSupplyOnly ? TEXT(" supply") : TEXT(""),
 			Platforms, Removed);
 	}
 
@@ -1971,12 +1971,12 @@ namespace
 		ASTSubsystem* Subsystem = ASTSubsystem::Get(World);
 		if (!Subsystem)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SmartTrains.MigratePreview: no SmartTrains subsystem in this world"));
+			ST_LOG(Warning, TEXT("SmartTrains.MigratePreview: no SmartTrains subsystem in this world"));
 			return;
 		}
 		const double Started = FPlatformTime::Seconds();
 		const TArray<FString> Lines = STMigration::Preview(Subsystem, World);
-		UE_LOG(LogSmartTrains, Log, TEXT("SmartTrains.MigratePreview: %s (%.1f s)"), Lines.Num() > 0 ? *Lines[0] : TEXT("no lines"), FPlatformTime::Seconds() - Started);
+		ST_LOG(Log, TEXT("SmartTrains.MigratePreview: %s (%.1f s)"), Lines.Num() > 0 ? *Lines[0] : TEXT("no lines"), FPlatformTime::Seconds() - Started);
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs GMigratePreviewCommand(TEXT("SmartTrains.MigratePreview"),

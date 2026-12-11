@@ -53,7 +53,7 @@ namespace
 		{
 			GHud->RemoveFromParent();
 			GHud.Reset();
-			UE_LOG(LogSmartTrains, Log, TEXT("Ride HUD hidden"));
+			ST_LOG(Log, TEXT("Ride HUD hidden"));
 		}
 		if (Train && !GHud.IsValid())
 		{
@@ -69,7 +69,7 @@ namespace
 			Hud->SetAnchorsInViewport(FAnchors(1.f, 0.f));
 			Hud->SetAlignmentInViewport(FVector2D(1.f, 0.f));
 			GHud = Hud;
-			UE_LOG(LogSmartTrains, Log, TEXT("Ride HUD shown for %s"), *Train->GetTrainName().ToString());
+			ST_LOG(Log, TEXT("Ride HUD shown for %s"), *Train->GetTrainName().ToString());
 		}
 		else if (Train)
 		{
@@ -85,7 +85,7 @@ void USTRideHud::Install()
 	if (!Handle.IsValid())
 	{
 		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickRideHud), HudCheckSeconds);
-		UE_LOG(LogSmartTrains, Log, TEXT("Ride HUD check started"));
+		ST_LOG(Log, TEXT("Ride HUD check started"));
 	}
 }
 

@@ -129,7 +129,7 @@ AFGTrainStationIdentifier* USTStationPanel::GetStation() const
 
 bool USTStationPanel::OnShown()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Station menu for %s"), *STLayout::Name(GetStation()));
+	ST_LOG(Log, TEXT("Station menu for %s"), *STLayout::Name(GetStation()));
 	// The game reuses menu widgets: the priority shown is the next readout's.
 	mPriority = ESTPriority::Medium;
 	bPriorityMixed = false;
@@ -176,7 +176,7 @@ void USTStationPanel::ClickSink()
 		return;
 	}
 	bSinkArmed = false;
-	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: %s %s"), *STLayout::Name(Station), bAllSink ? TEXT("no longer a Sink station") : TEXT("made a Sink station"));
+	ST_LOG(Log, TEXT("Station menu: %s %s"), *STLayout::Name(Station), bAllSink ? TEXT("no longer a Sink station") : TEXT("made a Sink station"));
 	RCO->Server_SetStationSink(Station, !bAllSink, RCO->NextEdit());
 	RefreshSoon();
 }
@@ -192,7 +192,7 @@ void USTStationPanel::SetPriority(ESTPriority NewPriority)
 	mPriority = NewPriority;
 	bPriorityMixed = false;
 	mPriorityEdit = RCO->NextEdit();
-	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: %s priority -> %s (edit %d)"), *STLayout::Name(Station), STNames::Priority(NewPriority), mPriorityEdit);
+	ST_LOG(Log, TEXT("Station menu: %s priority -> %s (edit %d)"), *STLayout::Name(Station), STNames::Priority(NewPriority), mPriorityEdit);
 	RCO->Server_SetStationPriority(Station, NewPriority, mPriorityEdit);
 	RefreshSoon();
 }
@@ -213,7 +213,7 @@ void USTStationPanel::SendRename(bool bApply)
 	{
 		return;
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: %s for %s"), bApply ? TEXT("rename") : TEXT("rename preview"), *STLayout::Name(Station));
+	ST_LOG(Log, TEXT("Station menu: %s for %s"), bApply ? TEXT("rename") : TEXT("rename preview"), *STLayout::Name(Station));
 	RCO->Server_SetUpStation(Station, bApply ? 1 : 0, RCO->NextEdit());
 	if (mRename && !bApply)
 	{
@@ -574,7 +574,7 @@ void USTStationSetupBar::ClickAutodetect()
 	mAutodetect->SetText(LOCTEXT("AutodetectAllWorking", "Autodetecting..."));
 	const UWorld* World = GetWorld();
 	mAutodetectSentAt = World ? World->GetTimeSeconds() : 0.0;
-	UE_LOG(LogSmartTrains, Log, TEXT("Station menu: autodetect all platforms of %s"), *STLayout::Name(Station));
+	ST_LOG(Log, TEXT("Station menu: autodetect all platforms of %s"), *STLayout::Name(Station));
 	RCO->Server_AutodetectStation(Station, RCO->NextEdit());
 }
 
@@ -667,7 +667,7 @@ void USTStationSetupBar::OnStationTabChanged(UWidget* PreviouslyActiveWidget, UW
 
 bool USTStationSetupBar::OnShown()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Station set-up bar for %s"), *STLayout::Name(GetStation()));
+	ST_LOG(Log, TEXT("Station set-up bar for %s"), *STLayout::Name(GetStation()));
 	InstallTab();
 	bAutodetectArmed = false;
 	mAutodetectSentAt = -1.0;

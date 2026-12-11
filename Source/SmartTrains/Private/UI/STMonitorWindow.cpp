@@ -102,7 +102,7 @@ void USTMonitorWindow::Create(APlayerController* Controller)
 	USTMonitorWindow* Window = CreateWidget<USTMonitorWindow>(Controller, USTMonitorWindow::StaticClass());
 	if (!Window)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("Monitor window could not be created"));
+		ST_LOG(Error, TEXT("Monitor window could not be created"));
 		return;
 	}
 	Window->mController = Controller;
@@ -112,12 +112,12 @@ void USTMonitorWindow::Create(APlayerController* Controller)
 	UWidgetBlueprintLibrary::SetInputMode_UIOnlyEx(Controller, Window, EMouseLockMode::DoNotLock);
 	Controller->SetShowMouseCursor(true);
 	Window->bInputTaken = true;
-	UE_LOG(LogSmartTrains, Log, TEXT("Monitor window opened"));
+	ST_LOG(Log, TEXT("Monitor window opened"));
 }
 
 void USTMonitorWindow::Close()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Monitor window closed"));
+	ST_LOG(Log, TEXT("Monitor window closed"));
 	RemoveFromParent();
 }
 
@@ -232,7 +232,7 @@ void USTMonitorWindow::BuildContent(UVerticalBox* Root)
 void USTMonitorWindow::SelectTab(ETab Tab)
 {
 	sTab = Tab;
-	UE_LOG(LogSmartTrains, Log, TEXT("Monitor window: tab %d"), static_cast<int32>(Tab));
+	ST_LOG(Log, TEXT("Monitor window: tab %d"), static_cast<int32>(Tab));
 	if (const USTRemoteCallObject* RCO = USTRemoteCallObject::GetLocal(this))
 	{
 		const FSTMonitorView& View = RCO->GetMonitorView();
@@ -759,7 +759,7 @@ void USTMonitorWindow::AddSortBar(ETab Tab)
 		Segment->OnClick = [this, Tab, Index]()
 		{
 			sSort[static_cast<int32>(Tab)] = Index;
-			UE_LOG(LogSmartTrains, Log, TEXT("Monitor window: tab %d sorted by choice %d"), static_cast<int32>(Tab), Index);
+			ST_LOG(Log, TEXT("Monitor window: tab %d sorted by choice %d"), static_cast<int32>(Tab), Index);
 			mShown.Reset();
 			RefreshSoon();
 		};

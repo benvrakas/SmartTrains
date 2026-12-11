@@ -32,7 +32,7 @@ namespace
 			{
 				Mode->SetSaveSessionName(Session);
 			}
-			UE_LOG(LogSmartTrains, Log, TEXT("Test copy: session name '%s' put back (%s)"), *Session, Why);
+			ST_LOG(Log, TEXT("Test copy: session name '%s' put back (%s)"), *Session, Why);
 		}
 	};
 }
@@ -63,10 +63,10 @@ bool STSaveTools::TestCopy(UWorld* World, const FString& SessionName, FString& O
 	Restore->GameMode = GameMode;
 	Restore->Session = Original;
 	GameMode->SetSaveSessionName(Copy);
-	UE_LOG(LogSmartTrains, Log, TEXT("Test copy: saving '%s' as session '%s' (this world stays '%s')"), *File, *Copy, *Original);
+	ST_LOG(Log, TEXT("Test copy: saving '%s' as session '%s' (this world stays '%s')"), *File, *Copy, *Original);
 	SaveSession->SaveGame(File, FOnSaveGameComplete::CreateLambda([Restore, File](bool bSuccess, const FText& Error, void*)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Test copy '%s' %s%s"), *File, bSuccess ? TEXT("saved") : TEXT("FAILED: "), bSuccess ? TEXT("") : *Error.ToString());
+		ST_LOG(Log, TEXT("Test copy '%s' %s%s"), *File, bSuccess ? TEXT("saved") : TEXT("FAILED: "), bSuccess ? TEXT("") : *Error.ToString());
 		Restore->Run(TEXT("save finished"));
 	}), nullptr);
 	FTimerHandle Handle;
@@ -88,7 +88,7 @@ bool STSaveTools::Backup(UWorld* World, FString& OutMessage)
 	const FString File = UFGSaveSystem::SanitizeSaveName(GameMode->GetSaveSessionName() + TEXT("_SmartTrains_backup_") + Timestamp());
 	SaveSession->SaveGame(File, FOnSaveGameComplete::CreateLambda([File](bool bSuccess, const FText& Error, void*)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("Backup '%s' %s%s"), *File, bSuccess ? TEXT("saved") : TEXT("FAILED: "), bSuccess ? TEXT("") : *Error.ToString());
+		ST_LOG(Log, TEXT("Backup '%s' %s%s"), *File, bSuccess ? TEXT("saved") : TEXT("FAILED: "), bSuccess ? TEXT("") : *Error.ToString());
 	}), nullptr);
 	OutMessage = FString::Printf(TEXT("saving backup %s in this session"), *File);
 	return true;

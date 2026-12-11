@@ -96,7 +96,7 @@ void USTGameWorldModule::NoteConflictingMods()
 	}
 	for (const FString& Line : Found)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Installed with SmartTrains: %s"), *Line);
+		ST_LOG(Warning, TEXT("Installed with SmartTrains: %s"), *Line);
 	}
 	if (Found.Num() == 0 || IsRunningDedicatedServer())
 	{

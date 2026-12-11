@@ -10,7 +10,7 @@
 void STDockHooks::Install()
 {
 #if WITH_EDITOR
-	UE_LOG(LogSmartTrains, Log, TEXT("Editor build: dock hook not installed"));
+	ST_LOG(Log, TEXT("Editor build: dock hook not installed"));
 #else
 	static bool bInstalled = false;
 	if (bInstalled)
@@ -44,6 +44,6 @@ void STDockHooks::Install()
 			Subsystem->NoteDockingComplete(Self);
 		}
 	});
-	UE_LOG(LogSmartTrains, Log, TEXT("Dock hooks installed"));
+	ST_LOG(Log, TEXT("Dock hooks installed"));
 #endif
 }

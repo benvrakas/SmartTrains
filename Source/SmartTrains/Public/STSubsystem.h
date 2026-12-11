@@ -402,6 +402,11 @@ private:
 	bool SendToDepotSignal(FSTTrainState& State, const TCHAR* Why, bool bCheckOnly = false);
 	// Back to its service from a depot signal.
 	void WakeFromDepot(FSTTrainState& State, const TCHAR* Why);
+	// A train without a service parked in a station another train's job stops at drives out: to a free depot signal,
+	// else to the nearest station no job uses (Docs/Architecture.md, "Moving out of the way"). True if it was sent.
+	bool MoveOutOfTheWay(FSTTrainState& State);
+	// When each train last moved out of the way (Now()); runtime only.
+	TMap<TWeakObjectPtr<AFGTrain>, double> mMovedOutAt;
 	// A depot train's drive: parked once it stands at its spot; a drive that ends elsewhere puts it back on its service.
 	void CheckDepotDrive(FSTTrainState& State);
 	struct FDepotTrip

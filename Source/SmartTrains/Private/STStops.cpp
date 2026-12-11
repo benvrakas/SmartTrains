@@ -687,7 +687,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 	if (!State.bConsumerWaitLogged)
 	{
 		State.bConsumerWaitLogged = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s waits at %s, standing with its autopilot off: %s, %s; %s"), *STLayout::Name(Train), *STLayout::Name(Station),
+		ST_LOG(Log, TEXT("STAND %s waits at %s, standing with its autopilot off: %s, %s; %s"), *STLayout::Name(Train), *STLayout::Name(Station),
 			*StandWhy, *RoundWhy, *WaitWhy);
 	}
 	// Cargo can move again (room for what it holds, or stock for its room): it docks again where it stands and moves it;
@@ -698,7 +698,7 @@ void ASTSubsystem::CheckAnchorWait(FSTTrainState& State, bool bDockOver)
 		if (DockAgain(State, Station, Why))
 		{
 			State.ConsumerRedockAt = Time;
-			UE_LOG(LogSmartTrains, Log, TEXT("STAND %s docks again at %s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), *Work);
+			ST_LOG(Log, TEXT("STAND %s docks again at %s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), *Work);
 		}
 		else
 		{
@@ -850,7 +850,7 @@ void ASTSubsystem::SkipIdleStops(FSTTrainState& State, const AFGTrainStationIden
 		{
 			break;
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("SKIP %s passes %s, stop %d of %d: %s"), *STLayout::Name(Train), *STLayout::Name(Leg.Station), State.Job.Leg + 1, State.Job.Legs.Num(),
+		ST_LOG(Log, TEXT("SKIP %s passes %s, stop %d of %d: %s"), *STLayout::Name(Train), *STLayout::Name(Leg.Station), State.Job.Leg + 1, State.Job.Legs.Num(),
 			*FString::Join(Idle, TEXT("; ")));
 		From = Leg.Station;
 		TimeTable->SetCurrentStop((Current + 1) % TimeTable->GetNumStops());
@@ -880,11 +880,11 @@ void ASTSubsystem::EndAnchorWait(FSTTrainState& State, const FString& Why, bool 
 	// A train that only moved its cargo goes unremarked; a wait is logged with how it ended.
 	if (State.bConsumerWaitLogged)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
+		ST_LOG(Log, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
 	}
 	else
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
+		ST_LOG(Verbose, TEXT("STAND %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(Station), Waited, *Why);
 	}
 	if (!bStood || !IsValid(Train))
 	{
@@ -966,7 +966,7 @@ bool ASTSubsystem::IsOneLine(const AFGTrain* Train, const AFGTrainStationIdentif
 	}
 	if (Check.bOneLine && !bWas)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s and %s are on one line (%d tracks between, no place to pass)%s"), *STLayout::Name(From), *STLayout::Name(To),
+		ST_LOG(Log, TEXT("LINE %s and %s are on one line (%d tracks between, no place to pass)%s"), *STLayout::Name(From), *STLayout::Name(To),
 			There.Num(), bPushPull ? TEXT(" for push-pull trains") : TEXT(""));
 	}
 	return Check.bOneLine;
@@ -1197,7 +1197,7 @@ bool ASTSubsystem::BeginLineWaitIfTaken(FSTTrainState& State, AFGTrainStationIde
 	{
 		Train->SetSelfDrivingEnabled(false);
 	}
-	UE_LOG(LogSmartTrains, Verbose, TEXT("LINE %s stops in %s before going on to %s: %s"), *STLayout::Name(Train), *STLayout::Name(From),
+	ST_LOG(Verbose, TEXT("LINE %s stops in %s before going on to %s: %s"), *STLayout::Name(Train), *STLayout::Name(From),
 		Pick ? *FString::Printf(TEXT("%s instead"), *STLayout::Name(Pick)) : TEXT("a free station"), Why.IsEmpty() ? TEXT("its stop is another's") : *Why);
 	UpdateTrainName(State);
 	return true;
@@ -1267,13 +1267,13 @@ void ASTSubsystem::CheckLineWait(FSTTrainState& State)
 		if (!State.bLineWaitLogged)
 		{
 			State.bLineWaitLogged = true;
-			UE_LOG(LogSmartTrains, Log, TEXT("LINE %s waits in %s, standing with its autopilot off, until a station for its next stop is free on the one line: %s"),
+			ST_LOG(Log, TEXT("LINE %s waits in %s, standing with its autopilot off, until a station for its next stop is free on the one line: %s"),
 				*STLayout::Name(Train), *STLayout::Name(From), *Why);
 		}
 		if (!State.bLineWaitWarned && Waited >= LineWarnSeconds)
 		{
 			State.bLineWaitWarned = true;
-			UE_LOG(LogSmartTrains, Warning, TEXT("LINE %s has waited %.0f s in %s for %s. If every station on this line holds a train that waits for another of them, the line has as many trains as stations: it needs at least one station more than the trains running on it."),
+			ST_LOG(Warning, TEXT("LINE %s has waited %.0f s in %s for %s. If every station on this line holds a train that waits for another of them, the line has as many trains as stations: it needs at least one station more than the trains running on it."),
 				*STLayout::Name(Train), Waited, *STLayout::Name(From), *Why);
 		}
 		return;
@@ -1289,7 +1289,7 @@ void ASTSubsystem::CheckLineWait(FSTTrainState& State)
 		}
 		AFGTrainStationIdentifier* Own = Current.GetPlannedStation();
 		Same.PlannedStation = Pick == Own ? nullptr : Own;
-		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s goes to %s for stop %d of job %d%s"), *STLayout::Name(Train), *STLayout::Name(Pick), Leg + 1, State.Job.Id,
+		ST_LOG(Log, TEXT("LINE %s goes to %s for stop %d of job %d%s"), *STLayout::Name(Train), *STLayout::Name(Pick), Leg + 1, State.Job.Id,
 			Pick == Own ? TEXT(", its own station again") : *FString::Printf(TEXT(" instead of %s (%s)"), *STLayout::Name(Own), *Why));
 		Current = MoveTemp(Same);
 		State.Job.Summary = SummarizeLegs(State.Job.Legs);
@@ -1310,11 +1310,11 @@ void ASTSubsystem::EndLineWait(FSTTrainState& State, const FString& Why, bool bD
 	const double Waited = Now() - State.LineWaitSince;
 	if (State.bLineWaitLogged)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
+		ST_LOG(Log, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
 	}
 	else
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
+		ST_LOG(Verbose, TEXT("LINE %s goes on from %s after %.0f s: %s"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Waited, *Why);
 	}
 	if (bDrive && IsValid(Train) && State.bHasJob && !State.bHeld && !State.bDepot && State.Phase != ESTTrainPhase::Parked && !Train->IsPlayerDriven() && !Train->IsSelfDrivingEnabled())
 	{

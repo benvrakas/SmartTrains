@@ -34,7 +34,7 @@ namespace
 		{
 			return;
 		}
-		UE_LOG(LogSmartTrains, Log, TEXT("UI tree %s%s"), *FString::ChrN(Depth * 2, TEXT(' ')), *Describe(Root));
+		ST_LOG(Log, TEXT("UI tree %s%s"), *FString::ChrN(Depth * 2, TEXT(' ')), *Describe(Root));
 		if (const UPanelWidget* Panel = Cast<UPanelWidget>(Root))
 		{
 			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
@@ -96,13 +96,13 @@ namespace
 		const FStructProperty* Size = Container ? FindFProperty<FStructProperty>(Container->GetClass(), ButtonSizeProperty) : nullptr;
 		if (!Size || Size->Struct != TBaseStructure<FVector2D>::Get() || Before <= 0 || After <= Before)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("Station tab: the tab buttons' size wasn't found (%s); the last tab may be cut off"), *Describe(Container));
+			ST_LOG(Warning, TEXT("Station tab: the tab buttons' size wasn't found (%s); the last tab may be cut off"), *Describe(Container));
 			return;
 		}
 		FVector2D* Value = Size->ContainerPtrToValuePtr<FVector2D>(Container);
 		const double Old = Value->X;
 		Value->X = Old * Before / After;
-		UE_LOG(LogSmartTrains, Log, TEXT("Station tab: tab buttons %.0f wide instead of %.0f"), Value->X, Old);
+		ST_LOG(Log, TEXT("Station tab: tab buttons %.0f wide instead of %.0f"), Value->X, Old);
 	}
 
 	void CopySlot(const UPanelSlot* From, UPanelSlot* To)
@@ -133,13 +133,13 @@ bool STStationTab::FindParts(UUserWidget* Menu, UWidget* Anchor, FParts& OutPart
 	}
 	const FTabList List = GetTabList(OutParts.Window);
 	const bool bFound = OutParts.Window && OutParts.Pages && bOnPage && List.Texture && List.Text;
-	UE_LOG(LogSmartTrains, Log, TEXT("Station tab: window %s, tabs %s, pages %s with %d, set-up bar on a page %d, tab list %s"),
+	ST_LOG(Log, TEXT("Station tab: window %s, tabs %s, pages %s with %d, set-up bar on a page %d, tab list %s"),
 		*Describe(OutParts.Window), *Describe(OutParts.Tabs), *Describe(OutParts.Pages), OutParts.Pages ? OutParts.Pages->GetChildrenCount() : 0, bOnPage,
 		List.Texture && List.Text ? TEXT("found") : TEXT("missing"));
 	if (!bFound && !bTreeLogged)
 	{
 		bTreeLogged = true;
-		UE_LOG(LogSmartTrains, Warning, TEXT("Station tab: the station menu isn't laid out as expected; the SmartTrains section goes on the Train Station tab instead. Its widget tree:"));
+		ST_LOG(Warning, TEXT("Station tab: the station menu isn't laid out as expected; the SmartTrains section goes on the Train Station tab instead. Its widget tree:"));
 		LogTree(Menu && Menu->WidgetTree ? Menu->WidgetTree->RootWidget : nullptr, 0);
 	}
 	return bFound;
@@ -174,7 +174,7 @@ bool STStationTab::AddTab(const FParts& Parts, UWidget* Page, const FText& Title
 	const int32 Pages = Parts.Pages->GetChildrenCount();
 	if (Helper.Num() != Pages)
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Station tab: the window lists %d tabs for %d pages; not added"), Helper.Num(), Pages);
+		ST_LOG(Warning, TEXT("Station tab: the window lists %d tabs for %d pages; not added"), Helper.Num(), Pages);
 		return false;
 	}
 	UPanelSlot* PageSlot = Parts.Pages->AddChild(Page);
@@ -186,7 +186,7 @@ bool STStationTab::AddTab(const FParts& Parts, UWidget* Page, const FText& Title
 	List.Text->SetPropertyValue_InContainer(Helper.GetRawPtr(Added), Title);
 	FitButtons(Parts.Window, Pages, Helper.Num());
 	const bool bInit = CallNoParams(Parts.Window, TEXT("InitTabs"));
-	UE_LOG(LogSmartTrains, Log, TEXT("Station tab: page %d added, %d tabs listed, buttons remade %d"), Pages, Helper.Num(), bInit);
+	ST_LOG(Log, TEXT("Station tab: page %d added, %d tabs listed, buttons remade %d"), Pages, Helper.Num(), bInit);
 	return true;
 }
 
@@ -228,7 +228,7 @@ bool STStationTab::SyncRow(const FParts& Parts, const TCHAR* When)
 			Slot->BuildSlot(Row);
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Station tab: %s: the drawn row held pages [%s ] of %d; rebuilt in order"), When, *Drawn, Box->GetChildrenCount());
+	ST_LOG(Log, TEXT("Station tab: %s: the drawn row held pages [%s ] of %d; rebuilt in order"), When, *Drawn, Box->GetChildrenCount());
 	return true;
 }
 
@@ -263,5 +263,5 @@ void STStationTab::UpdateOffsets(const FParts& Parts)
 			Offsets += FString::Printf(TEXT(" %.0f"), Value->GetFloatingPointPropertyValue(Helper.GetValuePtr(It)));
 		}
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("Station tab: page offsets worked out again (%d): pages%s wide, at%s"), bSet, *Widths, *Offsets);
+	ST_LOG(Log, TEXT("Station tab: page offsets worked out again (%d): pages%s wide, at%s"), bSet, *Widths, *Offsets);
 }

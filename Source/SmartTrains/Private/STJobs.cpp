@@ -25,6 +25,11 @@
 
 namespace
 {
+	// A parked train without a service moves out of a station another train needs at most this often. [s]
+	constexpr double MoveOutAgainSeconds = 60.0;
+	// The nearest free stations by travel time it checks the game's way to when moving out.
+	constexpr int32 MoveOutCandidates = 5;
+
 	// What one written stop is: station, rules and the cars that skip it.
 	FString StopKey(const FTimeTableStop& Stop, const TArray<TObjectPtr<AFGRailroadVehicle>>& SkipCars)
 	{
@@ -506,7 +511,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 			: bBehind ? FString(TEXT("it just left that station"))
 			: bCantDrive ? FString::Printf(TEXT("the game can't drive it there (%s)"), *StaticEnum<ESelfDrivingLocomotiveError>()->GetNameStringByValue(State.SelfDrivingError))
 			: FString(TEXT("it took longer than the Sink delay"));
-		UE_LOG(LogSmartTrains, Warning, TEXT("SERVICE %s: gives up its %s to %s after %.0f s: %s"), *STLayout::Name(Train),
+		ST_LOG(Warning, TEXT("SERVICE %s: gives up its %s to %s after %.0f s: %s"), *STLayout::Name(Train),
 			State.Job.Kind == ESTJobKind::Sink ? TEXT("Sink trip") : TEXT("delivery"), *STLayout::Name(Target), Age, *Reason);
 		if (Target)
 		{
@@ -517,14 +522,15 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 	}
 	const FSTService* Assigned = FindService(State.Loop);
 	// At a depot signal while its service is still its own; given another service (or none), back on the line first.
+	// A train without a service sent there to clear a station (MoveOutOfTheWay) waits there until it gets one.
 	if (State.bDepot)
 	{
-		if (Assigned && Assigned->Trains.Contains(Train))
+		if (!Assigned || Assigned->Trains.Contains(Train))
 		{
 			CheckDepotDrive(State);
 			return;
 		}
-		WakeFromDepot(State, Assigned ? TEXT("it is on another service now") : TEXT("its service is gone"));
+		WakeFromDepot(State, TEXT("it is on another service now"));
 	}
 	FSTJob Service;
 	FString Why;
@@ -541,6 +547,7 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		}
 		StopAtStation(State, *Reason);
 		State.IdleReason = Reason;
+		MoveOutOfTheWay(State);
 		return;
 	}
 	// The same service as it runs: nothing to do.
@@ -632,12 +639,12 @@ void ASTSubsystem::UpdateTrainJob(FSTTrainState& State, ESTJobKind After)
 		{
 			// Every Sink it fits is taken and no consumer takes its cargo: it starts its service with it and tries again
 			// after each round, so it never stands on the line waiting.
-			UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: every Sink for its leftover cargo is taken; it starts its service with it and tries again after each round"),
+			ST_LOG(Log, TEXT("SERVICE %s: every Sink for its leftover cargo is taken; it starts its service with it and tries again after each round"),
 				*STLayout::Name(Train));
 		}
 		else
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("SERVICE %s: holds cargo its new service doesn't carry and no consumer or Sink platform takes it now; it starts its service with it and tries again after each round (/st emptycars clears it)"),
+			ST_LOG(Warning, TEXT("SERVICE %s: holds cargo its new service doesn't carry and no consumer or Sink platform takes it now; it starts its service with it and tries again after each round (/st emptycars clears it)"),
 				*STLayout::Name(Train));
 		}
 	}
@@ -686,13 +693,13 @@ void ASTSubsystem::CommitJob(FSTTrainState& State, FSTJob&& Job, const FString& 
 		if (Last != Job.Summary)
 		{
 			Last = Job.Summary;
-			UE_LOG(LogSmartTrains, Log, TEXT("WOULD JOB %s"), *Line);
+			ST_LOG(Log, TEXT("WOULD JOB %s"), *Line);
 		}
 		return;
 	}
 	if (State.bHasJob)
 	{
-		UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s replaced: %s"), State.Job.Id, *STLayout::Name(State.Train), *State.Job.Summary);
+		ST_LOG(Log, TEXT("JOB %d %s replaced: %s"), State.Job.Id, *STLayout::Name(State.Train), *State.Job.Summary);
 	}
 	// Docked at a stop of the new job: that stop is the one it is at, so the job goes on from the next.
 	if (State.Train->IsDocked() && State.DockedStation.IsValid())
@@ -706,7 +713,7 @@ void ASTSubsystem::CommitJob(FSTTrainState& State, FSTJob&& Job, const FString& 
 	State.Job = MoveTemp(Job);
 	State.bHasJob = true;
 	State.bStopAtStation = false;
-	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s"), State.Job.Id, *Line);
+	ST_LOG(Log, TEXT("JOB %d %s"), State.Job.Id, *Line);
 	WriteJob(State, TEXT("new job"));
 }
 
@@ -722,7 +729,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 	{
 		if (!IsValid(State.Job.Legs[Leg].Station) || !State.Job.Legs[Leg].Station->GetStation())
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("%s job %d: a stop's station is gone; left out"), *STLayout::Name(Train), State.Job.Id);
+			ST_LOG(Warning, TEXT("%s job %d: a stop's station is gone; left out"), *STLayout::Name(Train), State.Job.Id);
 			State.Job.Legs.RemoveAt(Leg);
 			State.Job.Leg = Leg < State.Job.Leg ? State.Job.Leg - 1 : State.Job.Leg;
 		}
@@ -743,7 +750,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 	}
 	if (!TimeTable)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("%s: no timetable could be made; job %d dropped"), *STLayout::Name(Train), State.Job.Id);
+		ST_LOG(Error, TEXT("%s: no timetable could be made; job %d dropped"), *STLayout::Name(Train), State.Job.Id);
 		State.bHasJob = false;
 		return;
 	}
@@ -773,7 +780,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 			}
 			if (Pick != INDEX_NONE)
 			{
-				UE_LOG(LogSmartTrains, Log, TEXT("SERVICE %s: %s %s; job %d starts at stop %d of %d, %s%s (%s)"), *STLayout::Name(Train), Reason,
+				ST_LOG(Log, TEXT("SERVICE %s: %s %s; job %d starts at stop %d of %d, %s%s (%s)"), *STLayout::Name(Train), Reason,
 					*STLayout::Name(First), State.Job.Id, Pick + 1, State.Job.Legs.Num(), *STLayout::Name(State.Job.Legs[Pick].Station),
 					Pass == 1 ? TEXT(", the station it left, as no other stop of its round can be reached") : TEXT(""), Why);
 				State.Job.Leg = Pick;
@@ -839,7 +846,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 	// The same stops it already drives: rewriting would only make the game (and Auto Trains) plan its route again.
 	if (Train->IsSelfDrivingEnabled() && State.WrittenStopKeys == Keys && TimeTable->GetNumStops() == Keys.Num())
 	{
-		UE_LOG(LogSmartTrains, Verbose, TEXT("WRITE %s job %d: timetable already has these %d stops; not rewritten (%s)"), *STLayout::Name(Train), State.Job.Id, Keys.Num(), Why);
+		ST_LOG(Verbose, TEXT("WRITE %s job %d: timetable already has these %d stops; not rewritten (%s)"), *STLayout::Name(Train), State.Job.Id, Keys.Num(), Why);
 		State.Phase = ESTTrainPhase::Working;
 		UpdateTrainName(State);
 		return;
@@ -856,14 +863,14 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 		bByFcc = STFcc::SetStops(GetWorld(), TimeTable, Stops, SkipStops, SkipVehicles, TEXT("SmartTrains"));
 		if (!bByFcc)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("%s: Freight Car Control's ExternalSetStops failed; writing the timetable without car rules"), *STLayout::Name(Train));
+			ST_LOG(Warning, TEXT("%s: Freight Car Control's ExternalSetStops failed; writing the timetable without car rules"), *STLayout::Name(Train));
 		}
 	}
 	if (!bByFcc)
 	{
 		if (SkipVehicles.Num() > 0)
 		{
-			UE_LOG(LogSmartTrains, Warning, TEXT("%s: job %d needs %d cars to skip but Freight Car Control isn't available"), *STLayout::Name(Train), State.Job.Id, SkipVehicles.Num());
+			ST_LOG(Warning, TEXT("%s: job %d needs %d cars to skip but Freight Car Control isn't available"), *STLayout::Name(Train), State.Job.Id, SkipVehicles.Num());
 		}
 		TimeTable->SetStops(Stops);
 	}
@@ -877,7 +884,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 	if (!Train->IsDocked() && Train->GetDockingState() == ETrainDockingState::TDS_ReadyToDock && STLayout::IsTrainAt(Train, Stops[0].Station))
 	{
 		Train->Dock();
-		UE_LOG(LogSmartTrains, Log, TEXT("DOCK %s at %s: docks where it stands for job %d (docking state now %d)"), *STLayout::Name(Train), *STLayout::Name(Stops[0].Station),
+		ST_LOG(Log, TEXT("DOCK %s at %s: docks where it stands for job %d (docking state now %d)"), *STLayout::Name(Train), *STLayout::Name(Stops[0].Station),
 			State.Job.Id, static_cast<int32>(Train->GetDockingState()));
 	}
 	State.Phase = ESTTrainPhase::Working;
@@ -887,7 +894,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 	{
 		Listed += (Listed.IsEmpty() ? TEXT("") : TEXT(", ")) + STLayout::Name(Stop.Station);
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("WRITE %s job %d: [%s]%s, %d skipped cars (%s)"), *STLayout::Name(Train), State.Job.Id, *Listed,
+	ST_LOG(Log, TEXT("WRITE %s job %d: [%s]%s, %d skipped cars (%s)"), *STLayout::Name(Train), State.Job.Id, *Listed,
 		bByFcc ? TEXT(" through Freight Car Control") : TEXT(""), SkipVehicles.Num(), Why);
 	STAt::TimeTableChanged(GetWorld(), Train);
 	UpdateTrainName(State);
@@ -896,7 +903,7 @@ void ASTSubsystem::WriteJob(FSTTrainState& State, const TCHAR* Why)
 void ASTSubsystem::FinishJob(FSTTrainState& State)
 {
 	const FSTJob Done = State.Job;
-	UE_LOG(LogSmartTrains, Log, TEXT("JOB %d %s DONE: %s in %.0f s, moved %d"), Done.Id, *STLayout::Name(State.Train), *Done.Summary, Now() - Done.StartedAt,
+	ST_LOG(Log, TEXT("JOB %d %s DONE: %s in %.0f s, moved %d"), Done.Id, *STLayout::Name(State.Train), *Done.Summary, Now() - Done.StartedAt,
 		Done.Legs.Num() > 0 ? Done.Legs.Last().GetMoved(false) : 0);
 	State.bHasJob = false;
 	State.Phase = ESTTrainPhase::Idle;
@@ -921,8 +928,121 @@ void ASTSubsystem::StopAtStation(FSTTrainState& State, const TCHAR* Why)
 	if (!State.bStopAtStation)
 	{
 		State.bStopAtStation = true;
-		UE_LOG(LogSmartTrains, Log, TEXT("%s: no service (%s); it stops at the next station it docks at"), *STLayout::Name(Train), Why);
+		ST_LOG(Log, TEXT("%s: no service (%s); it stops at the next station it docks at"), *STLayout::Name(Train), Why);
 	}
+}
+
+bool ASTSubsystem::MoveOutOfTheWay(FSTTrainState& State)
+{
+	AFGTrain* Train = State.Train;
+	AFGTrainStationIdentifier* Here = State.LastStation.Get();
+	if (mSettings.bObserveOnly || !IsValid(Train) || State.bHasJob || State.bHeld || State.bDepot || State.Phase != ESTTrainPhase::Parked || !Here
+		|| Train->IsPlayerDriven() || !STLayout::IsTrainAt(Train, Here))
+	{
+		return false;
+	}
+	const double Time = Now();
+	if (const double* Moved = mMovedOutAt.Find(Train); Moved && Time - *Moved < MoveOutAgainSeconds)
+	{
+		return false;
+	}
+	// The stations the other trains' jobs stop at (a service's every stop, the rest of a one-off job).
+	TSet<const AFGTrainStationIdentifier*> Used;
+	const AFGTrain* User = nullptr;
+	for (const FSTTrainState& Other : mTrains)
+	{
+		if (!Other.bManaged || !Other.bHasJob || Other.Train == Train)
+		{
+			continue;
+		}
+		for (int32 Leg = Other.Job.Kind == ESTJobKind::Loop ? 0 : FMath::Max(0, Other.Job.Leg); Leg < Other.Job.Legs.Num(); ++Leg)
+		{
+			const AFGTrainStationIdentifier* Station = Other.Job.Legs[Leg].Station.Get();
+			Used.Add(Station);
+			User = !User && Station == Here ? Other.Train.Get() : User;
+		}
+	}
+	if (!User)
+	{
+		return false;
+	}
+	mMovedOutAt.Add(Train, Time);
+	const FString Why = FString::Printf(TEXT("stood in %s, which %s's job stops at"), *STLayout::Name(Here), *STLayout::Name(User));
+	// A free depot signal first; it waits there until a service needs it (UpdateTrainJob).
+	if (SendToDepotSignal(State, *Why))
+	{
+		State.bDepot = true;
+		ST_LOG(Log, TEXT("MOVEOUT %s: %s; to a depot signal"), *STLayout::Name(Train), *Why);
+		return true;
+	}
+	// Else the nearest station no job uses, with no train in it, that the game finds a way to.
+	AFGRailroadSubsystem* Railroad = AFGRailroadSubsystem::Get(GetWorld());
+	TArray<AFGTrainStationIdentifier*> Stations;
+	if (Railroad)
+	{
+		Railroad->GetAllTrainStations(Stations);
+	}
+	const bool bPushPull = IsPushPull(Train);
+	TArray<TPair<float, AFGTrainStationIdentifier*>> Free;
+	for (AFGTrainStationIdentifier* Station : Stations)
+	{
+		if (!IsValid(Station) || Station == Here || Used.Contains(Station) || !CanServe(Train, Station))
+		{
+			continue;
+		}
+		const float Seconds = EstimateTravelSeconds(Here, Station, bPushPull);
+		if (Seconds < 0.f)
+		{
+			continue;
+		}
+		const bool bOccupied = mTrains.ContainsByPredicate([&](const FSTTrainState& Other)
+		{
+			return Other.Train != Train && IsValid(Other.Train) && STLayout::IsTrainAt(Other.Train, Station);
+		});
+		if (!bOccupied)
+		{
+			Free.Emplace(Seconds, Station);
+		}
+	}
+	Free.Sort([](const TPair<float, AFGTrainStationIdentifier*>& A, const TPair<float, AFGTrainStationIdentifier*>& B) { return A.Key < B.Key; });
+	AFGTrainStationIdentifier* Target = nullptr;
+	for (int32 Rank = 0; Rank < Free.Num() && Rank < MoveOutCandidates && !Target; ++Rank)
+	{
+		Target = CanReachNow(Train, Free[Rank].Value) ? Free[Rank].Value : nullptr;
+	}
+	if (!Target)
+	{
+		ST_LOG(Log, TEXT("MOVEOUT %s: %s, but no free depot signal and no free station it can reach; it stays"), *STLayout::Name(Train), *Why);
+		return false;
+	}
+	// It drives there moving nothing (the none filter both ways), docks and parks (OnDocked: bStopAtStation).
+	AFGRailroadTimeTable* TimeTable = Train->GetTimeTable() ? Train->GetTimeTable() : Train->NewTimeTable();
+	if (!TimeTable)
+	{
+		return false;
+	}
+	FTimeTableStop Stop;
+	Stop.Station = Target;
+	Stop.DockingRuleSet = MakeRules(FSTJobLeg(), false);
+	bool bByFcc = false;
+	if (IsFccAvailable())
+	{
+		bByFcc = STFcc::SetStops(GetWorld(), TimeTable, {Stop}, {}, {}, TEXT("SmartTrains"));
+	}
+	if (!bByFcc)
+	{
+		TimeTable->SetStops({Stop});
+	}
+	TimeTable->SetCurrentStop(0);
+	State.Phase = ESTTrainPhase::Idle;
+	State.bStopAtStation = true;
+	State.WrittenStopKeys.Reset();
+	State.WrittenStations.Reset();
+	Train->SetSelfDrivingEnabled(true);
+	ST_LOG(Log, TEXT("MOVEOUT %s: %s; to %s, about %.0f s away, where it parks"), *STLayout::Name(Train), *Why, *STLayout::Name(Target),
+		EstimateTravelSeconds(Here, Target, bPushPull));
+	UpdateTrainName(State);
+	return true;
 }
 
 void ASTSubsystem::Park(FSTTrainState& State, const TCHAR* Why)
@@ -938,7 +1058,7 @@ void ASTSubsystem::Park(FSTTrainState& State, const TCHAR* Why)
 	{
 		Train->SetSelfDrivingEnabled(false);
 	}
-	UE_LOG(LogSmartTrains, Log, TEXT("PARK %s at %s (%s)"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Why);
+	ST_LOG(Log, TEXT("PARK %s at %s (%s)"), *STLayout::Name(Train), *STLayout::Name(State.LastStation.Get()), Why);
 	UpdateTrainName(State);
 }
 

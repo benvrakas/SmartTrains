@@ -42,7 +42,7 @@ void USTPlatformWindow::Open(UUserWidget* Menu)
 	APlayerController* Controller = Menu ? Menu->GetOwningPlayer() : nullptr;
 	if (!Controller || !Controller->IsLocalController())
 	{
-		UE_LOG(LogSmartTrains, Warning, TEXT("Platform window: no local player for %s"), *GetNameSafe(Menu));
+		ST_LOG(Warning, TEXT("Platform window: no local player for %s"), *GetNameSafe(Menu));
 		return;
 	}
 	if (USTPlatformWindow* Existing = sOpen.Get())
@@ -57,7 +57,7 @@ void USTPlatformWindow::Open(UUserWidget* Menu)
 	USTPlatformWindow* Window = CreateWidget<USTPlatformWindow>(Controller, USTPlatformWindow::StaticClass());
 	if (!Window)
 	{
-		UE_LOG(LogSmartTrains, Error, TEXT("Platform window could not be created"));
+		ST_LOG(Error, TEXT("Platform window could not be created"));
 		return;
 	}
 	Window->SetMenu(Menu);
@@ -65,7 +65,7 @@ void USTPlatformWindow::Open(UUserWidget* Menu)
 	Window->AddToViewport(60);
 	Window->SetKeyboardFocus();
 	sOpen = Window;
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform window opened from %s"), *GetNameSafe(Menu));
+	ST_LOG(Log, TEXT("Platform window opened from %s"), *GetNameSafe(Menu));
 }
 
 void USTPlatformWindow::CloseFor(const UUserWidget* Menu)
@@ -78,7 +78,7 @@ void USTPlatformWindow::CloseFor(const UUserWidget* Menu)
 
 void USTPlatformWindow::Close()
 {
-	UE_LOG(LogSmartTrains, Log, TEXT("Platform window closed"));
+	ST_LOG(Log, TEXT("Platform window closed"));
 	RemoveFromParent();
 	if (UUserWidget* Menu = GetMenu())
 	{
