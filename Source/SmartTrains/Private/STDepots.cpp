@@ -4,7 +4,9 @@
 #include "Buildables/FGBuildableManufacturer.h"
 #include "Buildables/FGBuildableRailroadSignal.h"
 #include "Buildables/FGBuildableRailroadTrack.h"
+#include "Buildables/FGBuildableResourceExtractor.h"
 #include "Buildables/FGBuildableResourceExtractorBase.h"
+#include "FGRecipe.h"
 #include "EngineUtils.h"
 #include "FGInventoryComponent.h"
 #include "FGLocomotive.h"
@@ -30,6 +32,53 @@ namespace
 	// A car counts as full from this share of what it holds at most (fluids and stacks rarely end exactly at the top).
 	constexpr double FullShare = 0.98;
 
+	// How much of Item one production cycle of Factory puts in its output: its recipe's product or its extractor's cycle,
+	// times its production boost; 1 when not known.
+	int32 CycleAmount(const AFGBuildableFactory* Factory, UClass* Item)
+	{
+		int32 Amount = 0;
+		if (const AFGBuildableManufacturer* Maker = Cast<AFGBuildableManufacturer>(Factory))
+		{
+			if (Maker->GetCurrentRecipe())
+			{
+				for (const FItemAmount& Product : UFGRecipe::GetProducts(Maker->GetCurrentRecipe()))
+				{
+					if (Product.ItemClass == Item)
+					{
+						Amount = Product.Amount;
+					}
+				}
+			}
+		}
+		else if (const AFGBuildableResourceExtractor* Extractor = Cast<AFGBuildableResourceExtractor>(Factory))
+		{
+			Amount = Extractor->GetNumExtractedItemsPerCycle();
+		}
+		return FMath::Max(1, FMath::CeilToInt(Amount * FMath::Max(1.f, Factory->GetCurrentProductionBoost())));
+	}
+
+	// The items in Factory's output without room for another production cycle: the machine stands until they're taken.
+	TArray<UClass*, TInlineAllocator<2>> BackedUpOutputs(const AFGBuildableFactory* Factory)
+	{
+		TArray<UClass*, TInlineAllocator<2>> BackedUp;
+		const AFGBuildableManufacturer* Maker = Cast<AFGBuildableManufacturer>(Factory);
+		const AFGBuildableResourceExtractorBase* Extractor = Cast<AFGBuildableResourceExtractorBase>(Factory);
+		const UFGInventoryComponent* Output = Maker ? Maker->GetOutputInventory() : Extractor ? Extractor->GetOutputInventory() : nullptr;
+		for (int32 Index = 0; Output && Index < Output->GetSizeLinear(); ++Index)
+		{
+			FInventoryStack Stack;
+			if (Output->GetStackFromIndex(Index, Stack) && Stack.HasItems())
+			{
+				UClass* Item = Stack.Item.GetItemClass();
+				if (Output->GetSlotSize(Index, Item) - Stack.NumItems < CycleAmount(Factory, Item))
+				{
+					BackedUp.AddUnique(Item);
+				}
+			}
+		}
+		return BackedUp;
+	}
+
 	// Whether Factory wants input now: running (not on standby), powered if it needs power, and its output not backed up.
 	bool WantsInput(const AFGBuildableFactory* Factory)
 	{
@@ -42,24 +91,7 @@ namespace
 		{
 			return true;
 		}
-		if (!Maker->HasPower())
-		{
-			return false;
-		}
-		const UFGInventoryComponent* Output = Maker->GetOutputInventory();
-		for (int32 Index = 0; Output && Index < Output->GetSizeLinear(); ++Index)
-		{
-			FInventoryStack Stack;
-			if (Output->GetStackFromIndex(Index, Stack) && Stack.HasItems())
-			{
-				const int32 Most = UFGItemDescriptor::GetStackSize(Stack.Item.GetItemClass());
-				if (Most > 0 && Stack.NumItems >= Most)
-				{
-					return false;
-				}
-			}
-		}
-		return true;
+		return Maker->HasPower() && BackedUpOutputs(Maker).Num() == 0;
 	}
 
 	// Why a machine behind a Supply platform stands; None while it can make the platform's Item: it runs, it waits only
@@ -87,27 +119,12 @@ namespace
 		{
 			return EStand::None;
 		}
-		const AFGBuildableManufacturer* Maker = Cast<AFGBuildableManufacturer>(Factory);
-		const AFGBuildableResourceExtractorBase* Extractor = Cast<AFGBuildableResourceExtractorBase>(Factory);
-		const UFGInventoryComponent* Output = Maker ? Maker->GetOutputInventory() : Extractor ? Extractor->GetOutputInventory() : nullptr;
-		bool bOtherFull = false;
-		for (int32 Index = 0; Output && Index < Output->GetSizeLinear(); ++Index)
+		const TArray<UClass*, TInlineAllocator<2>> BackedUp = BackedUpOutputs(Factory);
+		if (BackedUp.Contains(Item))
 		{
-			FInventoryStack Stack;
-			if (Output->GetStackFromIndex(Index, Stack) && Stack.HasItems())
-			{
-				const int32 Most = UFGItemDescriptor::GetStackSize(Stack.Item.GetItemClass());
-				if (Most > 0 && Stack.NumItems >= Most)
-				{
-					if (Stack.Item.GetItemClass() == Item)
-					{
-						return EStand::None;
-					}
-					bOtherFull = true;
-				}
-			}
+			return EStand::None;
 		}
-		return bOtherFull ? EStand::Jammed : bByTrain ? EStand::None : EStand::NoInput;
+		return BackedUp.Num() > 0 ? EStand::Jammed : bByTrain ? EStand::None : EStand::NoInput;
 	}
 
 	// The plan's share of a supplier's rate: its average in steps of a quarter.

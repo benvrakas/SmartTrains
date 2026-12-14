@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.92.1 (beta)
+
+- **A factory stopped because its output is full counts as supplying.** A machine stops once its output can't take
+  another production cycle, which is often short of a full stack (a recipe making 12 plastic a cycle stops at 192 of
+  200). SmartTrains only counted a full stack, so a station whose trains hadn't come yet read as "0 % now" and got no
+  trains, and nothing came to empty it. Now a machine waiting for room for its item counts as making it, and a consumer
+  whose output is backed up the same way counts as not using its input. Somersloop boost is included.
+
 ## 0.92.0 (beta)
 
 - **Sushi groups.** Several items on one platform are now one cargo of their own, as if they were an item not in the

@@ -138,6 +138,9 @@ that can make the item now (`Running`), so the consumers of a factory that stand
   for a train: the trains' doing, not the factory's); or, in a factory trains bring inputs to
   (`FSTFactoryLinks::Inputs`), it stands for want of input (the plan works out what it gets, see Relays). Without
   power, on standby, short of an input trains don't bring, or with another output backed up (a byproduct) it can't.
+  An output is backed up (`BackedUpOutputs`) when its slot has no room for another production cycle: the recipe's
+  product (or the extractor's cycle) times the production boost, against the slot's size. The game stops a machine
+  there, often short of a full stack (12 plastic a cycle stops at 192 of 200).
 - **Averaged** like a consumer's use, over `UseAverageMinutes` (5 min), from 100 % for a supplier first seen. The plan
   counts it in steps of a quarter, moved once the average is `SupplyStepMargin` (0.15) past the step, so small swings
   don't move trains; a stopped factory's share reaches half in about 3.5 minutes and none in about 12. A step change
@@ -1144,7 +1147,7 @@ isn't managed. It copies the font from a hidden vanilla label and never takes in
 it as a parking spot (`STDepots::Check`); dead-end sidings aren't used. Spare trains wait there:
 
 - **Use** (`UpdateUse`, every service check): the share of a consumer's traced machines (its Demand platforms'
-  `Machines`) that want input: not on standby, powered (manufacturers), output not backed up (no full output stack).
+  `Machines`) that want input: not on standby, powered (manufacturers), output not backed up (`BackedUpOutputs`).
   Averaged with a 300 s time constant, kept across service models (`mUse`). Without traced machines it counts as 1.
 - **Wanted** = its trains times its use, rounded up, at least one. Use is averaged over **Average a factory's use and
   output over** (`UseAverageMinutes`, 5), as a supplier's share now is (Supply now).
