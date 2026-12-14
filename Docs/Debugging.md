@@ -95,6 +95,25 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
   the parent is a vertical box (SML 3.12). So hooks into vertical boxes pass no slot setup, and the panels pad
   themselves (`USTPanel::GetOuterPadding`).
 
+## Depot signal build menu crash
+
+- **Symptom:** opening the build menu's Vehicles tab crashes (`EXCEPTION_ACCESS_VIOLATION reading address
+  0x0000000000000038` in `UFGBlueprintFunctionLibrary::GetAvailableSubCategoriesForCategory`), or picking the Depot
+  Signal freezes the game; the Depot Signal may show a white icon. Not on every machine (never on the developer's).
+- **Where:** that function gathers the `mSubCategories` of every building in the tab (`UFGItemDescriptor::GetSubCategories`
+  just appends the descriptor default's array), casts each entry to `UFGCategory` and calls `IsChildOf` on the result
+  unchecked (RVA `00643B09` in game 1.2.5.1, `cmp eax, [rdi+38h]` with `rdi` the failed cast). One null entry, or one
+  entry that isn't a category, crashes the tab.
+- **Cause (probable):** `ResolveVanillaAssets` copied the vanilla block signal's settings at game instance
+  post-initialization, while the game was still loading. A class reference copied then can be a loading stand-in;
+  the game fixes the vanilla object's own reference when the load finishes but not the copy, and the stand-in is
+  removed later, leaving a null in the depot signal descriptor. Load order and timing differ per machine and mod set.
+- **Fix (0.92.2):** the copy runs again at each world's post-initialization (everything loaded), and the descriptor
+  keeps only entries that are categories. Start-up log: `DEPOT signal descriptor: category ..., subcategories ..., icon
+  ...`; an `Error` line names any dropped entries.
+- **Tools:** the call stack's offset into `FactoryGameSteam-FactoryGame-Win64-Shipping.dll` matches a symbol's RVA
+  from the shipped `.pdb` (public symbols stream); disassemble from there (pefile + capstone).
+
 ## Known gaps
 
 - A station that both supplies and takes the same item isn't supported.

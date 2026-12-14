@@ -6,6 +6,7 @@
 #include "Buildables/FGBuildableRailroadTrack.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "FGCategory.h"
 #include "FGColoredInstanceMeshProxy.h"
 #include "FGLocomotive.h"
 #include "FGRailroadTrackConnectionComponent.h"
@@ -554,8 +555,25 @@ void USTDesc_DepotSignal::ResolveVanillaAssets()
 		Mine->mPersistentBigIcon = Icon;
 	}
 	Mine->mBuildableClass = ASTBuildableDepotSignal::StaticClass();
-	ST_LOG(Log, TEXT("DEPOT signal descriptor: category %s, icon %s"), Mine->mCategory ? *Mine->mCategory->GetName() : TEXT("none"),
-		Mine->mSmallIcon ? *Mine->mSmallIcon->GetName() : TEXT("none"));
+	// The build menu reads every entry as a category without checking (a null one crashes it): only categories stay.
+	const auto IsCategory = [](const UClass* Each) { return Each && Each->IsChildOf(UFGCategory::StaticClass()); };
+	const int32 Dropped = Mine->mSubCategories.RemoveAll([&IsCategory](const TSubclassOf<UFGCategory>& Each) { return !IsCategory(Each); });
+	if (Mine->mCategory && !IsCategory(Mine->mCategory))
+	{
+		Mine->mCategory = nullptr;
+	}
+	TArray<FString> Subs;
+	for (const TSubclassOf<UFGCategory>& Each : Mine->mSubCategories)
+	{
+		Subs.Add(Each->GetName());
+	}
+	ST_LOG(Log, TEXT("DEPOT signal descriptor: category %s, subcategories %s, icon %s"), Mine->mCategory ? *Mine->mCategory->GetName() : TEXT("none"),
+		Subs.Num() > 0 ? *FString::Join(Subs, TEXT(", ")) : TEXT("none"), Mine->mSmallIcon ? *Mine->mSmallIcon->GetName() : TEXT("none"));
+	if (Dropped > 0 || !Mine->mCategory)
+	{
+		ST_LOG(Error, TEXT("DEPOT signal descriptor: %d copied subcategories weren't categories (dropped)%s"), Dropped,
+			Mine->mCategory ? TEXT("") : TEXT("; no build menu category"));
+	}
 }
 
 USTRecipe_DepotSignal::USTRecipe_DepotSignal()

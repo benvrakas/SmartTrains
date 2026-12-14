@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.92.2 (beta)
+
+- **Fixed: opening the build menu's Vehicles tab crashed the game, or picking the Depot Signal froze it** (on some
+  machines; issues #3 and #7). The Depot Signal copies the vanilla block signal's look and menu place when the game
+  starts, and on some machines that happened while the game was still loading, which left an empty entry in its
+  menu subcategories (and could leave its icon white). It now copies them again once the world has loaded, and keeps
+  only valid menu categories.
+
 ## 0.92.1 (beta)
 
 - **A factory stopped because its output is full counts as supplying.** A machine stops once its output can't take
