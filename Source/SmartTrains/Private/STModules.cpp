@@ -59,9 +59,7 @@ void USTGameWorldModule::DispatchLifecycleEvent(ELifecyclePhase Phase)
 	UWorld* World = GetWorld();
 	if (Phase == ELifecyclePhase::POST_INITIALIZATION && World)
 	{
-		// Again with the game fully loaded: the copy at start-up can catch the vanilla block signal mid-load (Docs/Debugging.md,
-		// "Depot signal build menu crash").
-		STDepots::ResolveVanillaAssets();
+		STDepots::CheckVanillaAssets();
 		// After the load, so the chat is there to show it.
 		World->GetTimerManager().SetTimer(mNoticeTimer, FTimerDelegate::CreateUObject(this, &USTGameWorldModule::NoteConflictingMods), 20.f, false);
 	}

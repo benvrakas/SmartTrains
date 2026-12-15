@@ -96,8 +96,12 @@ namespace STDepots
 		const UFGRailroadTrackConnectionComponent*& OutGoal, float& OutLength);
 
 	// Points the depot signal's content classes at the vanilla block signal's mesh, hologram, icons, categories and
-	// ingredients (game instance post-initialization, and again at each world's post-initialization).
+	// ingredients, and keeps those loaded (game instance post-initialization).
 	void ResolveVanillaAssets();
+
+	// Logs whether everything ResolveVanillaAssets pointed the content classes at is still loaded (each world's
+	// post-initialization).
+	void CheckVanillaAssets();
 
 	// Server: makes the depot signal's recipe available once the vanilla block signal's is (it unlocks with it, in new
 	// and existing saves).

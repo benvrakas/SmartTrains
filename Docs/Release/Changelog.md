@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.92.3 (beta)
+
+- **Fixed: opening the build menu's Vehicles tab crashed the game, or picking the Depot Signal froze it** (issues #3
+  and #7; found and reproduced on a test server). The Depot Signal borrows the vanilla Block Signal's menu
+  subcategory, icon, model and hologram, but the game could unload those on the way from the main menu into a save,
+  leaving the Depot Signal pointing at freed memory (hence also the white icon). It happened when no other mod kept
+  the Block Signal's assets loaded, so it hit some players and not others. SmartTrains now keeps them loaded itself,
+  and logs at each world start that they still are. 0.92.2's attempt at this fix aimed at the wrong cause and is
+  undone.
+
 ## 0.92.2 (beta)
 
 - **Fixed: opening the build menu's Vehicles tab crashed the game, or picking the Depot Signal froze it** (on some

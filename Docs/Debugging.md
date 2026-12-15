@@ -104,13 +104,26 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
   just appends the descriptor default's array), casts each entry to `UFGCategory` and calls `IsChildOf` on the result
   unchecked (RVA `00643B09` in game 1.2.5.1, `cmp eax, [rdi+38h]` with `rdi` the failed cast). One null entry, or one
   entry that isn't a category, crashes the tab.
-- **Cause (probable):** `ResolveVanillaAssets` copied the vanilla block signal's settings at game instance
-  post-initialization, while the game was still loading. A class reference copied then can be a loading stand-in;
-  the game fixes the vanilla object's own reference when the load finishes but not the copy, and the stand-in is
-  removed later, leaving a null in the depot signal descriptor. Load order and timing differ per machine and mod set.
-- **Fix (0.92.2):** the copy runs again at each world's post-initialization (everything loaded), and the descriptor
-  keeps only entries that are categories. Start-up log: `DEPOT signal descriptor: category ..., subcategories ..., icon
-  ...`; an `Error` line names any dropped entries.
+- **Cause (reproduced on the D: server, 0.92.3):** the depot signal's class defaults (buildable, descriptor, recipe,
+  and their default subobjects) are made at start-up, inside the engine's "disregard for GC" set (the game sets
+  `gc.MaxObjectsNotConsideredByGC=1`: the set grows until `CloseDisregardForGC`, after SmartTrains' module loads). The
+  garbage collector never frees objects in that set and never follows their references. `ResolveVanillaAssets` points
+  those defaults at the vanilla block signal's subcategory class, icon, hologram class, meshes, signal data, sounds
+  and recipe ingredients; when nothing else holds those (the main menu, with few mods), a map change frees them and
+  the defaults point at freed memory. The build menu then reads a freed subcategory (crash), the icon is gone (white)
+  and picking the signal spawns a freed hologram class (freeze). Other mods that hold the vanilla signal assets hide
+  it (the full IB mod set keeps all of them loaded). 0.92.2's guess (a loading stand-in, fixed by copying again at
+  world start and dropping non-categories) was wrong and is reverted.
+- **Fix (0.92.3):** an `FGCObject` (`FDepotDefaultsReferencer`) holds every collectable object the copy pointed the
+  defaults at, found once on the game thread after the copy (`FReferenceFinder` over the defaults' properties). Its
+  `AddReferencedObjects` only reports that fixed list: looking up subobjects there (`GetDefaultSubobjects`) hung the
+  server in its first garbage collection (the GC holds the object hash tables).
+- **Check:** start-up logs `DEPOT signal: its class defaults point at N objects, M of which the garbage collector may
+  unload`; each world's post-initialization logs `all M ... are still loaded`, or an `Error` naming the freed ones.
+- **Reproduce:** D: server with only SML + SmartTrains, a new game, then a second new game over it (server API
+  `CreateNewGame` twice; the second tears down the world and collects garbage). Without the referencer: 11 of 12 freed
+  at the first world start already (subcategory `SC_Trains_C`, icon, hologram, meshes, signal data, sounds,
+  ingredients). With it: all 12 kept through both.
 - **Tools:** the call stack's offset into `FactoryGameSteam-FactoryGame-Win64-Shipping.dll` matches a symbol's RVA
   from the shipped `.pdb` (public symbols stream); disassemble from there (pefile + capstone).
 

@@ -17,6 +17,8 @@
 #include "HAL/IConsoleManager.h"
 #include "FGTrain.h"
 #include "SmartTrains.h"
+#include "UObject/GCObject.h"
+#include "UObject/UObjectArray.h"
 #include "STBridges.h"
 #include "STLayout.h"
 #include "UObject/UnrealType.h"
@@ -113,6 +115,46 @@ namespace
 	{
 		static TSet<TWeakObjectPtr<const AFGBuildableRailroadSignal>> Held;
 		return Held;
+	}
+
+	// The depot signal's class defaults and their default subobjects: made at start-up, inside the engine's "disregard
+	// for GC" set, whose references the garbage collector doesn't follow.
+	TArray<UObject*> DepotDefaults()
+	{
+		TArray<UObject*> Defaults = {GetMutableDefault<ASTBuildableDepotSignal>(), GetMutableDefault<USTDesc_DepotSignal>(), GetMutableDefault<USTRecipe_DepotSignal>()};
+		for (int32 Index = 0, Count = Defaults.Num(); Index < Count; ++Index)
+		{
+			TArray<UObject*> Subobjects;
+			Defaults[Index]->GetDefaultSubobjects(Subobjects);
+			Defaults.Append(Subobjects);
+		}
+		return Defaults;
+	}
+
+	// Adds everything the depot signal's class defaults point at to Collector (game thread only: it looks up subobjects).
+	void AddDefaultsReferences(FReferenceCollector& Collector)
+	{
+		for (UObject* Each : DepotDefaults())
+		{
+			Collector.AddPropertyReferences(Each->GetClass(), Each, Each);
+		}
+	}
+
+	// Keeps the vanilla assets the depot signal's class defaults point at loaded (Docs/Debugging.md, "Depot signal build
+	// menu crash"). Objects: filled on the game thread, read by the garbage collector.
+	class FDepotDefaultsReferencer final : public FGCObject
+	{
+	public:
+		TArray<TObjectPtr<UObject>> Objects;
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObjects(Objects); }
+		virtual FString GetReferencerName() const override { return TEXT("SmartTrains depot signal defaults"); }
+	};
+
+	// The collectable objects the class defaults pointed at after the last copy, for STDepots::CheckVanillaAssets.
+	TArray<TPair<TWeakObjectPtr<UObject>, FString>>& CopiedReferences()
+	{
+		static TArray<TPair<TWeakObjectPtr<UObject>, FString>> Copied;
+		return Copied;
 	}
 
 	// More than one track meets at the joint of Connection, on either side: a switch.
@@ -555,13 +597,6 @@ void USTDesc_DepotSignal::ResolveVanillaAssets()
 		Mine->mPersistentBigIcon = Icon;
 	}
 	Mine->mBuildableClass = ASTBuildableDepotSignal::StaticClass();
-	// The build menu reads every entry as a category without checking (a null one crashes it): only categories stay.
-	const auto IsCategory = [](const UClass* Each) { return Each && Each->IsChildOf(UFGCategory::StaticClass()); };
-	const int32 Dropped = Mine->mSubCategories.RemoveAll([&IsCategory](const TSubclassOf<UFGCategory>& Each) { return !IsCategory(Each); });
-	if (Mine->mCategory && !IsCategory(Mine->mCategory))
-	{
-		Mine->mCategory = nullptr;
-	}
 	TArray<FString> Subs;
 	for (const TSubclassOf<UFGCategory>& Each : Mine->mSubCategories)
 	{
@@ -569,10 +604,9 @@ void USTDesc_DepotSignal::ResolveVanillaAssets()
 	}
 	ST_LOG(Log, TEXT("DEPOT signal descriptor: category %s, subcategories %s, icon %s"), Mine->mCategory ? *Mine->mCategory->GetName() : TEXT("none"),
 		Subs.Num() > 0 ? *FString::Join(Subs, TEXT(", ")) : TEXT("none"), Mine->mSmallIcon ? *Mine->mSmallIcon->GetName() : TEXT("none"));
-	if (Dropped > 0 || !Mine->mCategory)
+	if (!Mine->mCategory)
 	{
-		ST_LOG(Error, TEXT("DEPOT signal descriptor: %d copied subcategories weren't categories (dropped)%s"), Dropped,
-			Mine->mCategory ? TEXT("") : TEXT("; no build menu category"));
+		ST_LOG(Error, TEXT("DEPOT signal descriptor: no build menu category"));
 	}
 }
 
@@ -610,9 +644,51 @@ USTSchematic_DepotSignal::USTSchematic_DepotSignal()
 
 void STDepots::ResolveVanillaAssets()
 {
+	// Once, for the rest of the game's run (never deleted: it must outlive every garbage collection).
+	static FDepotDefaultsReferencer* Referencer = nullptr;
+	if (!Referencer)
+	{
+		Referencer = new FDepotDefaultsReferencer();
+	}
 	ASTBuildableDepotSignal::ResolveVanillaAssets();
 	USTDesc_DepotSignal::ResolveVanillaAssets();
 	USTRecipe_DepotSignal::ResolveVanillaAssets();
+	TArray<UObject*> Found;
+	FReferenceFinder Finder(Found);
+	AddDefaultsReferences(Finder);
+	TArray<TPair<TWeakObjectPtr<UObject>, FString>>& Copied = CopiedReferences();
+	Copied.Reset();
+	Referencer->Objects.Reset();
+	for (UObject* Each : Found)
+	{
+		if (!Each->IsRooted() && !GUObjectArray.IsDisregardForGC(Each))
+		{
+			Copied.Emplace(Each, Each->GetPathName());
+			Referencer->Objects.Add(Each);
+		}
+	}
+	ST_LOG(Log, TEXT("DEPOT signal: its class defaults point at %d objects, %d of which the garbage collector may unload"), Found.Num(), Copied.Num());
+}
+
+void STDepots::CheckVanillaAssets()
+{
+	TArray<FString> Freed;
+	for (const TPair<TWeakObjectPtr<UObject>, FString>& Each : CopiedReferences())
+	{
+		if (!Each.Key.IsValid())
+		{
+			Freed.Add(Each.Value);
+		}
+	}
+	if (Freed.Num() > 0)
+	{
+		ST_LOG(Error, TEXT("DEPOT signal: %d of %d objects its class defaults point at were unloaded since start-up (its build menu entry and hologram would read freed memory): %s"),
+			Freed.Num(), CopiedReferences().Num(), *FString::Join(Freed, TEXT(", ")));
+	}
+	else
+	{
+		ST_LOG(Log, TEXT("DEPOT signal: all %d objects its class defaults point at are still loaded"), CopiedReferences().Num());
+	}
 }
 
 void STDepots::KeepUnlocked(UWorld* World)
