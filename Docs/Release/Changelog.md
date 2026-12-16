@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.92.4 (beta)
+
+- **Fixed: a push-pull train shuttling between two stations that face each other never got a service** (issue #2;
+  reproduced on a test server). Before a train has docked at a station, SmartTrains guesses which car will stand beside
+  each platform there, and it always guessed as if the front locomotive docks. A train that reverses between the two
+  stations docks at one of them with its rear locomotive, so the guess put the wrong cars beside that station's
+  platforms, the train never fitted the service, and it never drove there to learn better. SmartTrains now works out
+  which locomotive faces each station on the way there.
+
 ## 0.92.3 (beta)
 
 - **Fixed: opening the build menu's Vehicles tab crashed the game, or picking the Depot Signal froze it** (issues #3

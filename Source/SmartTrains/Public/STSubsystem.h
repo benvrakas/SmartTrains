@@ -19,6 +19,7 @@ class AFGRailroadVehicle;
 class AFGTrain;
 class AFGTrainStationIdentifier;
 class FSTTravel;
+class UFGRailroadTrackConnectionComponent;
 class UFGItemDescriptor;
 
 // Holds SmartTrains' settings and learned data, saves them with the world, and gives managed trains their services
@@ -31,6 +32,15 @@ struct FSTGameRoute
 	TWeakObjectPtr<const AFGLocomotive> From;
 	TArray<TWeakObjectPtr<const AFGBuildableRailroadTrack>> Tracks;
 	double At = 0.0;
+};
+
+// How far each locomotive at an end of a push-pull train reaches from where it stood (GetArrivingLocomotive).
+struct FSTArrivalSearch
+{
+	TArray<TWeakObjectPtr<const AFGLocomotive>> Locomotives;
+	// The exit ahead of each, and the track exits its search reached with their distances. [cm]
+	TArray<UFGRailroadTrackConnectionComponent*> Fronts;
+	TArray<TMap<const UFGRailroadTrackConnectionComponent*, float>> Reached;
 };
 
 UCLASS()
@@ -130,6 +140,9 @@ public:
 	// Vehicles beside each platform of Station when Train docks there: learned if seen, else predicted. bLearned is set
 	// when it was seen. Several maps come back when the train may arrive either way round and hasn't been seen.
 	TArray<TArray<AFGRailroadVehicle*>> GetDockMaps(const AFGTrain* Train, const AFGTrainStationIdentifier* Station, bool* bLearned = nullptr) const;
+	// Which of Locomotives (Train's, one at each end) docks at Station when Train drives there from where it stands
+	// (FSTTravel::FindDockingEnd); null if neither reaches it. The searches are kept until the train next docks.
+	const AFGLocomotive* GetArrivingLocomotive(const AFGTrain* Train, const AFGTrainStationIdentifier* Station, const TArray<const AFGLocomotive*>& Locomotives) const;
 
 	// Estimated travel time from From to To. [s]
 	// bPushPull: the train has a locomotive at each end, so it may reverse out and arrive from a station's far end.
@@ -582,6 +595,8 @@ private:
 	TMap<TWeakObjectPtr<AFGTrain>, FString> mObserved;
 	// Trains whose dock map still has to be read during the current dock.
 	TSet<TWeakObjectPtr<AFGTrain>> mPendingDockMaps;
+	// Runtime only: per push-pull train, GetArrivingLocomotive's searches since it last docked.
+	mutable TMap<TWeakObjectPtr<const AFGTrain>, FSTArrivalSearch> mArrivalSearches;
 	// Runtime only: each self-driving train's game route to its current stop (FindTrainNeeding), kept while the train
 	// drives along it; and the route searches left this monitor pass.
 	TMap<TWeakObjectPtr<AFGTrain>, FSTGameRoute> mGameRoutes;

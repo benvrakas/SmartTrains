@@ -130,7 +130,8 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
 ## Known gaps
 
 - A station that both supplies and takes the same item isn't supported.
-- A service uses the first dock map at each station: a push-pull train arriving the other way round puts other cars
-  beside the platforms. The mismatch is logged and learned.
+- A service uses the first dock map at each station. Before a push-pull train has docked there, that is the way round
+  it arrives by the shortest way from where it stood after its last dock; a train whose route goes round a loop the
+  other way puts other cars beside the platforms. The mismatch is logged and learned.
 - Supplier choices follow the travel times as they are learned, so a train may change supplier (not consumer) when
   the nearest supplier changes.

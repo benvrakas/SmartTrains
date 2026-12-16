@@ -85,6 +85,99 @@ namespace
 	}
 }
 
+TMap<const UFGRailroadTrackConnectionComponent*, float> FSTTravel::ReachAll(UFGRailroadTrackConnectionComponent* Exit)
+{
+	TMap<const UFGRailroadTrackConnectionComponent*, float> Settled;
+	if (!Exit)
+	{
+		return Settled;
+	}
+	TMap<UFGRailroadTrackConnectionComponent*, float> Best;
+	TArray<TPair<float, UFGRailroadTrackConnectionComponent*>> Open;
+	auto Less = [](const TPair<float, UFGRailroadTrackConnectionComponent*>& A, const TPair<float, UFGRailroadTrackConnectionComponent*>& B) { return A.Key < B.Key; };
+	Open.HeapPush(TPair<float, UFGRailroadTrackConnectionComponent*>(0.f, Exit), Less);
+	Best.Add(Exit, 0.f);
+	for (int32 Pops = 0; Open.Num() > 0 && Pops < 400000; ++Pops)
+	{
+		TPair<float, UFGRailroadTrackConnectionComponent*> Top;
+		Open.HeapPop(Top, Less);
+		if (Best.FindRef(Top.Value) < Top.Key || Settled.Contains(Top.Value))
+		{
+			continue;
+		}
+		if (Top.Value->GetTrailingSignal() && !Top.Value->GetFacingSignal())
+		{
+			continue;
+		}
+		Settled.Add(Top.Value, Top.Key);
+		for (UFGRailroadTrackConnectionComponent* Entrance : Top.Value->GetConnections())
+		{
+			AFGBuildableRailroadTrack* Track = Entrance ? Entrance->GetTrack() : nullptr;
+			UFGRailroadTrackConnectionComponent* Next = Entrance ? Entrance->GetOpposite() : nullptr;
+			const float Cost = Top.Key + (Track ? Track->GetLength() : 0.f);
+			const float* Known = Next ? Best.Find(Next) : nullptr;
+			if (Next && (!Known || *Known > Cost))
+			{
+				Best.Add(Next, Cost);
+				Open.HeapPush(TPair<float, UFGRailroadTrackConnectionComponent*>(Cost, Next), Less);
+			}
+		}
+	}
+	return Settled;
+}
+
+int32 FSTTravel::FindDockingEnd(const TArray<UFGRailroadTrackConnectionComponent*>& Fronts, const TArray<TMap<const UFGRailroadTrackConnectionComponent*, float>>& Reached,
+	const AFGTrainStationIdentifier* To)
+{
+	UFGRailroadTrackConnectionComponent* Platform = nullptr;
+	UFGRailroadTrackConnectionComponent* Far = nullptr;
+	float Length = 0.f;
+	if (!GetStationEnds(To, Platform, Far, Length))
+	{
+		return INDEX_NONE;
+	}
+	// Distance from a search until it enters the station's track through End: from the nearest exit joined to End.
+	auto Enter = [](const TMap<const UFGRailroadTrackConnectionComponent*, float>& Search, const UFGRailroadTrackConnectionComponent* End)
+	{
+		float Distance = -1.f;
+		for (const UFGRailroadTrackConnectionComponent* Exit : End->GetConnections())
+		{
+			if (const float* Found = Exit ? Search.Find(Exit) : nullptr; Found && (Distance < 0.f || *Found < Distance))
+			{
+				Distance = *Found;
+			}
+		}
+		return Distance;
+	};
+	int32 Best = INDEX_NONE;
+	float BestDistance = TNumericLimits<float>::Max();
+	for (int32 Index = 0; Index < Fronts.Num() && Index < Reached.Num(); ++Index)
+	{
+		if (!Fronts[Index])
+		{
+			continue;
+		}
+		// On the station's own track facing its far end: it stands where it docks.
+		if (Fronts[Index] == Far)
+		{
+			return Index;
+		}
+		const float ThroughPlatform = Enter(Reached[Index], Platform);
+		if (ThroughPlatform >= 0.f && ThroughPlatform < BestDistance)
+		{
+			Best = Index;
+			BestDistance = ThroughPlatform;
+		}
+		const float ThroughFar = Fronts.Num() == 2 ? Enter(Reached[Index], Far) : -1.f;
+		if (ThroughFar >= 0.f && ThroughFar < BestDistance)
+		{
+			Best = 1 - Index;
+			BestDistance = ThroughFar;
+		}
+	}
+	return Best;
+}
+
 FString FSTTravel::Explain(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To)
 {
 	UFGRailroadTrackConnectionComponent* FromPlatform = nullptr;

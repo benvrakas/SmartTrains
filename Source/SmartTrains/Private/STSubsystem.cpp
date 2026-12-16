@@ -1280,6 +1280,7 @@ void ASTSubsystem::LearnDockMap(AFGTrain* Train, AFGTrainStationIdentifier* Stat
 		return;
 	}
 	mPendingDockMaps.Remove(Train);
+	mArrivalSearches.Remove(Train);
 
 	bool bLearned = false;
 	const TArray<TArray<AFGRailroadVehicle*>> Expected = GetDockMaps(Train, Station, &bLearned);

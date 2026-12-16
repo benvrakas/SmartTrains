@@ -1106,6 +1106,35 @@ FString ASTSubsystem::SummarizeLegs(const TArray<FSTJobLeg>& Legs)
 
 //~ Fit model
 
+const AFGLocomotive* ASTSubsystem::GetArrivingLocomotive(const AFGTrain* Train, const AFGTrainStationIdentifier* Station, const TArray<const AFGLocomotive*>& Locomotives) const
+{
+	FSTArrivalSearch* Search = mArrivalSearches.Find(Train);
+	bool bSame = Search && Search->Locomotives.Num() == Locomotives.Num();
+	for (int32 Index = 0; bSame && Index < Locomotives.Num(); ++Index)
+	{
+		bSame = Search->Locomotives[Index].Get() == Locomotives[Index];
+	}
+	if (!bSame)
+	{
+		const double Start = FPlatformTime::Seconds();
+		Search = &mArrivalSearches.Add(Train);
+		int32 Exits = 0;
+		for (const AFGLocomotive* Locomotive : Locomotives)
+		{
+			const FRailroadTrackPosition& Position = Locomotive->GetTrackPosition();
+			AFGBuildableRailroadTrack* Track = Position.Track.Get();
+			UFGRailroadTrackConnectionComponent* Front = Track ? Track->GetConnection(Position.Forward >= 0.f ? 1 : 0) : nullptr;
+			Search->Locomotives.Add(Locomotive);
+			Search->Fronts.Add(Front);
+			Exits += Search->Reached.Add_GetRef(FSTTravel::ReachAll(Front)).Num();
+		}
+		ST_LOG(Log, TEXT("Arrival search %s: %d track exits from %d locomotives, %.1f ms"), *STLayout::Name(Train), Exits, Locomotives.Num(),
+			(FPlatformTime::Seconds() - Start) * 1000.0);
+	}
+	const int32 Docking = FSTTravel::FindDockingEnd(Search->Fronts, Search->Reached, Station);
+	return Locomotives.IsValidIndex(Docking) ? Locomotives[Docking] : nullptr;
+}
+
 TArray<TArray<AFGRailroadVehicle*>> ASTSubsystem::GetDockMaps(const AFGTrain* Train, const AFGTrainStationIdentifier* Station, bool* bLearned) const
 {
 	TArray<TArray<AFGRailroadVehicle*>> Learned;
@@ -1159,6 +1188,11 @@ TArray<TArray<AFGRailroadVehicle*>> ASTSubsystem::GetDockMaps(const AFGTrain* Tr
 	}
 	if (Learned.Num() == 0)
 	{
+		// The way round it arrives first.
+		if (Predicted.Num() == 2 && PredictedBy[1] == GetArrivingLocomotive(Train, Station, PredictedBy))
+		{
+			Predicted.Swap(0, 1);
+		}
 		return Predicted;
 	}
 	// Maps that know their docking locomotive: each replaces the prediction for that locomotive; the other ways round

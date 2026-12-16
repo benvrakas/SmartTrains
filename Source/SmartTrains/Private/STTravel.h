@@ -28,6 +28,16 @@ public:
 	// included where it passes them); empty if there is none. bPushPull as in GetDistance.
 	static TArray<const AFGBuildableRailroadTrack*> FindWay(const AFGTrainStationIdentifier* From, const AFGTrainStationIdentifier* To, bool bPushPull);
 
+	// Every track exit a train reaches from Exit (about to leave a track through it), the game's one-way rule kept, with
+	// its shortest distance. [cm]
+	static TMap<const UFGRailroadTrackConnectionComponent*, float> ReachAll(UFGRailroadTrackConnectionComponent* Exit);
+	// Which of a train's locomotives docks at To when the train drives there by the shortest way from where it stands.
+	// Fronts: the exit ahead of each locomotive, the way it faces; Reached: ReachAll from each. A locomotive arriving
+	// through To's platform end docks itself; with two (one at each end), one arriving through To's far end docks with
+	// the other. The index into Fronts, INDEX_NONE if none reaches To.
+	static int32 FindDockingEnd(const TArray<UFGRailroadTrackConnectionComponent*>& Fronts, const TArray<TMap<const UFGRailroadTrackConnectionComponent*, float>>& Reached,
+		const AFGTrainStationIdentifier* To);
+
 	// Number of source stations searched at least once.
 	int32 GetSearchedCount() const { return mRows.Num(); }
 	// For SmartTrains.CheckTravel: both stations' ends as the search sees them, and from which end of From each end of

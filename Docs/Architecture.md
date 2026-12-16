@@ -855,7 +855,7 @@ The game docks as follows (`AFGBuildableRailroadStation::DockVehiclesToPlatforms
 The docking locomotive is the train's MU master (`AFGTrain::Dock` passes `+0x490` to `StartDocking`).
 
 `STLayout::GetVehiclesBehind` and `GetPlatforms` repeat this, so the predicted dock map is exact for a train whose
-master is known. A push-pull train may arrive either way round. Every real dock is read
+master is known. A push-pull train may arrive either way round (see Dock maps for which is predicted). Every real dock is read
 back from the platforms' `GetDockedActor` and stored per (train, station). A stored map is used while the train still has those vehicles. A dock that differs from the expectation
 logs `DOCK MAP MISMATCH`.
 
@@ -1298,8 +1298,16 @@ Since 0.70.0 a platform with SmartTrains items moves only those (`FSTPlatformAcc
   (`FSTDockMap::Consist`). A map records the locomotive that docked (`FSTDockMap::Locomotive`, the train's lead), and
   replaces the prediction for that locomotive. Maps from older saves are told apart by their first docked vehicle.
 - Ways round not seen yet stay predicted, from the vehicles behind each locomotive that can dock.
+- At a station it hasn't been seen docking at, a train with a locomotive at each end predicts first the way round it
+  arrives (`GetArrivingLocomotive`): one search over the tracks from the exit ahead of each locomotive
+  (`FSTTravel::ReachAll`, the game's one-way rule kept), and the shortest arrival wins (`FSTTravel::FindDockingEnd`). A
+  locomotive arriving through the station's platform end docks itself; one arriving through its far end, station
+  building first, docks with the locomotive at the other end. The searches are kept until the train next docks, so a
+  train with all its stations seen searches nothing. Until 0.92.4 the lead locomotive's way was predicted everywhere, so
+  a push-pull train shuttling between two stations facing each other matched the wrong cars at one of them, never got a
+  service and never docked to learn better (issue #2).
 - If a learned map matches no prediction, only learned maps are used for that station.
-- Services use the first map: the way round the train was seen docking, else its lead locomotive's. The game reads a
+- Services use the first map: the way round the train was seen docking, else the way round it arrives. The game reads a
   stop's rules when the train docks, so a wrong guess can't be fixed during that dock; the mismatch is logged and
   learned, and the next service check works from it.
 
