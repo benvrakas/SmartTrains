@@ -330,11 +330,11 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 		mRing->SetValue(Own->Target > 0 ? FMath::Clamp(static_cast<float>(Own->Trains) / Own->Target, 0.f, 1.f) : 0.f);
 		mRing->SetColor(Own->Trains >= Own->Target && Own->Trains > 0 ? STStyle::Orange : STStyle::Warn);
 		mRingText->SetText(FText::AsNumber(Own->Trains));
-		mRate.Value->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), Own->Rate)));
+		mRate.Value->SetText(FText::FromString(STNames::Loads(Own->Rate)));
 		mTrip.Value->SetText(FText::FromString(STStyle::Duration(Own->RoundTrip)));
 		mShare.Value->SetText(FText::FromString(Own->Share >= 0.f ? FString::Printf(TEXT("%.0f %%"), 100.f * Own->Share) : FString(TEXT("-"))));
 		const bool bIdle = Own->bIdle;
-		mServed.Value->SetText(FText::FromString(bIdle ? FString(TEXT("Idle")) : Own->Trains == 0 ? FString(TEXT("Unserved")) : FString::Printf(TEXT("%d of %d"), Own->Trains, Own->Target)));
+		mServed.Value->SetText(FText::FromString(bIdle ? FString(TEXT("Idle")) : Own->Trains == 0 ? FString(TEXT("Unserved")) : STNames::TrainCount(Own->Trains, Own->Target)));
 		FString Note;
 		if (!Own->Problem.IsEmpty())
 		{
@@ -384,8 +384,8 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	for (int32 Index = 0; Index < View->Supplies.Num(); ++Index)
 	{
 		const FSTSourceView& Source = View->Supplies[Index];
-		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %.2f%s, services take %.2f"), Source.Rate, *STNames::Now(Source.Running), Source.Taken)
-			: FString::Printf(TEXT("services take %.2f"), Source.Taken);
+		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %s car loads/min%s, services take %s"), *STNames::Loads(Source.Rate), *STNames::Now(Source.Running), *STNames::Loads(Source.Taken))
+			: FString::Printf(TEXT("services take %s car loads/min"), *STNames::Loads(Source.Taken));
 		SetCardRow(mSourceCards[Index], Source.Item.Get(), STNames::Cargo(Source.Item, Source.ItemCount), Right, STStyle::Muted, false, FString());
 	}
 	const bool bOffers = View->Supplies.Num() > 0;
@@ -455,11 +455,11 @@ void USTStationPanel::FillServiceCards(const TArray<FSTServiceView>& Services)
 		const FSTServiceView& Service = *Others[Index];
 		FServiceCard& Card = mServiceCards[Index];
 		Card.Name->SetText(FText::FromString(Service.Name));
-		const FString Trains = Service.bIdle ? FString(TEXT("idle")) : FString::Printf(TEXT("%d of %d trains%s"), Service.Trains, Service.Target,
+		const FString Trains = Service.bIdle ? FString(TEXT("idle")) : FString::Printf(TEXT("%s trains%s"), *STNames::TrainCount(Service.Trains, Service.Target),
 			Service.AtDepot > 0 ? *FString::Printf(TEXT(", %d at a depot"), Service.AtDepot) : TEXT(""));
 		Card.Trains->SetText(FText::FromString(Trains));
 		Tint(Card.Trains, Service.Trains == 0 && !Service.bIdle ? STStyle::Orange : STStyle::Muted);
-		FString Detail = FString::Printf(TEXT("Loads %s here: %.2f car loads/min"), *FString::Join(Service.Items, TEXT(", ")), Service.Taken);
+		FString Detail = FString::Printf(TEXT("Loads %s here: %s car loads/min"), *FString::Join(Service.Items, TEXT(", ")), *STNames::Loads(Service.Taken));
 		if (Service.RoundTrip > 0.f)
 		{
 			Detail += FString::Printf(TEXT(" · round trip %s"), *STStyle::Duration(Service.RoundTrip));

@@ -701,7 +701,7 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, TArray<FCard>& Cards, const TArr
 		FString Right;
 		if (bServices)
 		{
-			Right = FString::Printf(TEXT("%.2f / min"), Link.Taken);
+			Right = FString::Printf(TEXT("%s / min"), *STNames::Loads(Link.Taken));
 		}
 		else
 		{
@@ -710,10 +710,10 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, TArray<FCard>& Cards, const TArr
 		FString Detail;
 		if (bServices)
 		{
-			Detail = FString::Printf(TEXT("%s: takes %.2f car loads/min from here"), *STNames::Cargo(Link.Item, Link.ItemCount), Link.Taken);
+			Detail = FString::Printf(TEXT("%s: takes %s car loads/min from here"), *STNames::Cargo(Link.Item, Link.ItemCount), *STNames::Loads(Link.Taken));
 			if (Link.Rate > 0.f)
 			{
-				Detail += FString::Printf(TEXT(", uses at most %.2f"), Link.Rate);
+				Detail += FString::Printf(TEXT(", uses at most %s"), *STNames::Loads(Link.Rate));
 			}
 			if (Link.Seconds >= 0.f)
 			{
@@ -723,9 +723,9 @@ void USTPanel::FillLinkCards(UVerticalBox* Box, TArray<FCard>& Cards, const TArr
 		else
 		{
 			Detail = Link.Rate >= 0.f
-				? FString::Printf(TEXT("%s: the service takes %.2f car loads/min of the %.2f made there%s"), *STNames::Cargo(Link.Item, Link.ItemCount), Link.Taken, Link.Rate,
+				? FString::Printf(TEXT("%s: the service takes %s car loads/min of the %s made there%s"), *STNames::Cargo(Link.Item, Link.ItemCount), *STNames::Loads(Link.Taken), *STNames::Loads(Link.Rate),
 					*STNames::Now(Link.Running))
-				: FString::Printf(TEXT("%s: the service takes %.2f car loads/min"), *STNames::Cargo(Link.Item, Link.ItemCount), Link.Taken);
+				: FString::Printf(TEXT("%s: the service takes %s car loads/min"), *STNames::Cargo(Link.Item, Link.ItemCount), *STNames::Loads(Link.Taken));
 		}
 		SetCardRow(Cards[Index], Link.Item.Get(), Link.Station, Right, STStyle::Muted, false, Detail);
 	}

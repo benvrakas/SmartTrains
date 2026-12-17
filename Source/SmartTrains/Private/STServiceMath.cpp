@@ -293,7 +293,7 @@ bool STServiceMath::CombineCars(const TArray<FMergeCar>& A, const TArray<FMergeC
 			OutCars.Add(Car);
 			continue;
 		}
-		if (Same->Items != Car.Items)
+		if (Same->Items != Car.Items || Same->bShort || Car.bShort)
 		{
 			return false;
 		}

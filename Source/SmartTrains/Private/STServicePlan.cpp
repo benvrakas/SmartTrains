@@ -842,7 +842,7 @@ void ASTSubsystem::FormServices()
 		return Merged;
 	};
 	// Merging (Docs/Architecture.md, "Merging services"): seeds with a need are the parts, each slot a car at its
-	// platform's position with its items' set and flow.
+	// platform's position with its items' set, flow and whether its suppliers give less than it takes.
 	TArray<int32> SeedOf;
 	TArray<STServiceMath::FMergePart> Parts;
 	TMap<const AFGTrainStationIdentifier*, int32> StationIds;
@@ -873,7 +873,8 @@ void ASTSubsystem::FormServices()
 			}
 			const FString Key = FString::Join(Items, TEXT(","));
 			const int32* Known = ItemSets.Find(Key);
-			Part.Cars.Add({Slot.Index, Known ? *Known : ItemSets.Add(Key, ItemSets.Num()), Slot.Flow});
+			const bool bShort = Slot.Flow < Slot.Rate * Seed.RunLevel * SupplyShortShare;
+			Part.Cars.Add({Slot.Index, Known ? *Known : ItemSets.Add(Key, ItemSets.Num()), Slot.Flow, bShort});
 		}
 		Part.Network = Building->GetTrackGraphID();
 		Part.bBothEnds = Seed.bPushPullOnly;

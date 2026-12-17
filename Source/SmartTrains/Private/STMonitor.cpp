@@ -260,7 +260,7 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 				: FString::Printf(TEXT(" · %s priority%s"), STNames::Priority(Service.Priority), Raise.IsEmpty() ? TEXT("") : TEXT(" (raised)")))
 			+ (Service.Cause.IsEmpty() ? FString() : TEXT(" · ") + Service.Cause);
 		Row.Severity = bIdle ? 0 : bServed ? (Service.Problem.IsEmpty() ? 0 : 1) : 2;
-		Row.Columns.Add(FString::Printf(TEXT("%.2f"), Service.Rate));
+		Row.Columns.Add(STNames::Loads(Service.Rate));
 		Row.Columns.Add(FString::Printf(TEXT("%.1f min"), Service.RoundTrip / 60.0));
 		const bool bCounted = bServed || Service.Target > 0;
 		Row.Columns.Add(bCounted && TotalNeed > 0.0 && Service.Need > 0.0 ? FString::Printf(TEXT("%.0f%%"), 100.0 * Service.Need / TotalNeed) : FString(TEXT("-")));
@@ -307,8 +307,8 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 			const FString To = Service.Pulls.Num() > 1 && Service.Slots.IsValidIndex(Source.Slot) ? TEXT(" to ") + STLayout::Name(Service.Slots[Source.Slot].Station.Get()) : FString();
 			if (mSuppliers.IsValidIndex(Source.Supplier))
 			{
-				Sources.Add(FString::Printf(TEXT("%s from %s%s (%.2f car loads/min)"), *STNames::Cargo(Source.Cargo), *STLayout::Name(mSuppliers[Source.Supplier].Station.Get()), *To,
-					Source.Taken));
+				Sources.Add(FString::Printf(TEXT("%s from %s%s (%s car loads/min)"), *STNames::Cargo(Source.Cargo), *STLayout::Name(mSuppliers[Source.Supplier].Station.Get()), *To,
+					*STNames::Loads(Source.Taken)));
 			}
 		}
 		if (Sources.Num() > 0)
@@ -607,8 +607,8 @@ TArray<FString> ASTSubsystem::DescribePatterns() const
 		{
 			Trains.Add(STLayout::Name(Train.Get()));
 		}
-		Lines.Add(FString::Printf(TEXT("%s [%s]: %d of %d trains%s"), *Service.GetName(), *Service.DescribePattern(), Service.Trains.Num(),
-			Service.Target, Trains.Num() > 0 ? *FString::Printf(TEXT(": %s"), *FString::Join(Trains, TEXT(", "))) : TEXT("")));
+		Lines.Add(FString::Printf(TEXT("%s [%s]: %s trains%s"), *Service.GetName(), *Service.DescribePattern(),
+			*STNames::TrainCount(Service.Trains.Num(), Service.Target), Trains.Num() > 0 ? *FString::Printf(TEXT(": %s"), *FString::Join(Trains, TEXT(", "))) : TEXT("")));
 	}
 	if (Lines.Num() == 0)
 	{

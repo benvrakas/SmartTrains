@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.92.5 (beta)
+
+- **Fixed: a consumer could get nothing when SmartTrains joined it with another consumer of the same item** (probable
+  cause of issue #8; reproduced on a test server). To save trains, SmartTrains may run one route past several consumers,
+  letting one car carry an item for two of them. The first consumer takes the whole car when it has room, so while
+  supply is short the next consumer got nothing, round after round. Such a car is now shared only when its suppliers
+  give everything both consumers use; otherwise each consumer keeps its own service.
+- The station menu's tab titles fit again ("Train Station" was cut off since SmartTrains added its tab).
+- Small rates show enough digits ("0.0047 car loads/min", not "0.00"), and the station's Offers row says its unit.
+- A service with more trains than its share reads "3 (2 needed)" instead of "3 of 2".
+
 ## 0.92.4 (beta)
 
 - **Fixed: a push-pull train shuttling between two stations that face each other never got a service** (issue #2;

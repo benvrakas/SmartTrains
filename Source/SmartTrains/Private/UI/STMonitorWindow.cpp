@@ -17,6 +17,7 @@
 #include "Resources/FGItemDescriptor.h"
 #include "SmartTrains.h"
 #include "STRemoteCallObject.h"
+#include "STTypes.h"
 #include "TimerManager.h"
 #include "UI/STControls.h"
 #include "UI/STWidgetUtils.h"
@@ -657,8 +658,8 @@ void USTMonitorWindow::FillConsumerRow(FRow& Row, const FSTMonitorRow& Data)
 		const bool bDepot = bHas && Index >= Data.Trains - Data.AtDepot;
 		Row.PipBoxes[Index]->SetBrush(bHas ? STStyle::Rounded(bDepot ? STStyle::Muted : STStyle::Orange, 3.f) : STStyle::Outlined(FLinearColor::Transparent, STStyle::Muted, 1.f, 3.f));
 	}
-	Row.PipText->SetText(FText::FromString(Data.AtDepot > 0 ? FString::Printf(TEXT("%d of %d · %d at depot"), Data.Trains, Data.Target, Data.AtDepot)
-		: FString::Printf(TEXT("%d of %d"), Data.Trains, Data.Target)));
+	Row.PipText->SetText(FText::FromString(Data.AtDepot > 0 ? FString::Printf(TEXT("%s · %d at depot"), *STNames::TrainCount(Data.Trains, Data.Target), Data.AtDepot)
+		: STNames::TrainCount(Data.Trains, Data.Target)));
 	for (int32 Index = 0; Index < Row.Cells.Num(); ++Index)
 	{
 		const int32 Column = ConsumerColumns[Index];

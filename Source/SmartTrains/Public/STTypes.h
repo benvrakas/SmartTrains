@@ -84,6 +84,10 @@ namespace STNames
 	// " (25 % now)" after a supplier's most rate while it can make only that share of it now (FSTSupplier::Running);
 	// empty at its full rate.
 	SMARTTRAINS_API FString Now(double Running);
+	// A rate in car loads per minute, with two significant digits below 0.1 so a small rate never reads 0.00.
+	SMARTTRAINS_API FString Loads(double PerMinute);
+	// Trains on a service against its share: "2 of 3", or "3 (2 needed)" while it has more than its share.
+	SMARTTRAINS_API FString TrainCount(int32 Trains, int32 Target);
 }
 
 // One item a platform supplies or demands. A Sink platform has one rule with no item (it takes anything).

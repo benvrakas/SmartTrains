@@ -218,7 +218,8 @@ namespace
 }
 
 // Merging services: two that run between the same stations with cars at other positions become one route that carries
-// both ways; cars at one position with other items keep them apart; one car can carry the same item for two consumers.
+// both ways; cars at one position with other items keep them apart; one car can carry the same item for two consumers
+// when its suppliers give all they take.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSTServiceMergeTest, "SmartTrains.Services.Merge", ServiceTestFlags)
 bool FSTServiceMergeTest::RunTest(const FString& Parameters)
 {
@@ -237,6 +238,11 @@ bool FSTServiceMergeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("one shared car for two small consumers"), HasGroup(Merge(Shared), {0, 1}));
 	TArray<FMergeCar> Cars;
 	TestTrue(TEXT("the shared car carries both rates"), STServiceMath::CombineCars({{0, 0, 0.03}}, {{0, 0, 0.03}}, Cars) && Cars.Num() == 1 && FMath::IsNearlyEqual(Cars[0].Rate, 0.06));
+	// Short of supply, the first consumer would empty the shared car: the two stay apart.
+	const TArray<STServiceMath::FMergePart> Short = {MakePart({0, 2}, {{0, 0, 0.03, true}}, 600.0), MakePart({1, 2}, {{0, 0, 0.03}}, 600.0)};
+	TestEqual(TEXT("no shared car when short of supply"), Merge(Short).Num(), 2);
+	const TArray<STServiceMath::FMergePart> ShortApart = {MakePart({0, 1}, {{0, 0, 0.15, true}}, 600.0), MakePart({1, 0}, {{1, 1, 0.15, true}}, 600.0)};
+	TestTrue(TEXT("short cars at their own positions still merge"), HasGroup(Merge(ShortApart), {0, 1}));
 	// Busy consumers gain nothing: the shared car carries both rates over a longer round.
 	const TArray<STServiceMath::FMergePart> Busy = {MakePart({0, 2}, {{0, 0, 0.3}}, 600.0), MakePart({1, 2}, {{0, 0, 0.3}}, 600.0)};
 	TestEqual(TEXT("busy consumers stay apart"), Merge(Busy).Num(), 2);

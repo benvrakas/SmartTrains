@@ -214,11 +214,11 @@ void USTTrainDisplay::ShowTrain(const FSTTrainView& View)
 	}
 
 	const int32 Others = FMath::Max(0, View.PatternTrains - 1);
-	mStatTrains.Value->SetText(FText::FromString(View.PatternTarget > 0 ? FString::Printf(TEXT("%d of %d"), View.PatternTrains, View.PatternTarget)
+	mStatTrains.Value->SetText(FText::FromString(View.PatternTarget > 0 ? STNames::TrainCount(View.PatternTrains, View.PatternTarget)
 		: FString::FromInt(View.PatternTrains)));
 	mStatTrains.Label->SetText(Others > 0 ? FText::Format(LOCTEXT("StatTrainsOthers", "trains on this pattern: this one + {0}"), Others)
 		: LOCTEXT("StatTrainsAlone", "trains on this pattern: only this one"));
-	mStatRate.Value->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), View.Rate)));
+	mStatRate.Value->SetText(FText::FromString(STNames::Loads(View.Rate)));
 	mStatTrip.Value->SetText(FText::FromString(STStyle::Duration(View.RoundTrip)));
 	mDepotLine->SetText(View.PatternAtDepot > 0 ? FText::Format(LOCTEXT("DepotLine", "{0} of this pattern's trains wait at depot signals: its machines want {1} % of their input now."),
 		View.PatternAtDepot, FText::AsNumber(FMath::RoundToInt(100.f * View.Use))) : FText::GetEmpty());

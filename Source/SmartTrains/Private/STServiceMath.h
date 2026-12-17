@@ -58,13 +58,14 @@ namespace STServiceMath
 	constexpr double FullRound = 0.98;
 
 	// Merging services (Docs/Architecture.md, "Merging services"). A service's car: the platform position it stands at
-	// (from its consumer station), its items (an id: cars at one position with the same id are one shared car) and what
-	// it carries. [car loads/min]
+	// (from its consumer station), its items (an id: cars at one position with the same id are one shared car), what it
+	// carries [car loads/min] and whether its suppliers give less than its slot takes.
 	struct FMergeCar
 	{
 		int32 Position = INDEX_NONE;
 		int32 Items = INDEX_NONE;
 		double Rate = 0.0;
+		bool bShort = false;
 	};
 	// A service as merging sees it: its stations (ids), its cars, its rail network, whether only push-pull trains serve
 	// it, and its round trip. [s]
@@ -86,7 +87,8 @@ namespace STServiceMath
 	// The need of cars on a round of Seconds: the busiest car's rate times the round trip.
 	double NeedOf(const TArray<FMergeCar>& Cars, double Seconds);
 	// A and B's cars on one train: a car each, and one shared car where both have a car at one position with the same
-	// items. False when they have cars at one position with other items.
+	// items. False when they have cars at one position with other items, or with the same items and either is short (the
+	// first consumer would take it all).
 	bool CombineCars(const TArray<FMergeCar>& A, const TArray<FMergeCar>& B, TArray<FMergeCar>& OutCars);
 	// Merges Parts greedily, the biggest saving first, until no two save enough. Two merge when they are on one network,
 	// CombineCars takes their cars, they have at most MergeStations stations together and a round (RoundSeconds) no

@@ -89,6 +89,21 @@ FString STNames::Now(double Running)
 	return Running < 1.0 ? FString::Printf(TEXT(" (%.0f %% now)"), 100.0 * FMath::Max(0.0, Running)) : FString();
 }
 
+FString STNames::Loads(double PerMinute)
+{
+	if (PerMinute <= 0.0)
+	{
+		return TEXT("0");
+	}
+	const int32 Digits = PerMinute >= 10.0 ? 1 : PerMinute >= 0.1 ? 2 : FMath::Min(5, FMath::CeilToInt(-FMath::LogX(10.0, PerMinute)) + 1);
+	return FString::Printf(TEXT("%.*f"), Digits, PerMinute);
+}
+
+FString STNames::TrainCount(int32 Trains, int32 Target)
+{
+	return Trains > Target ? FString::Printf(TEXT("%d (%d needed)"), Trains, Target) : FString::Printf(TEXT("%d of %d"), Trains, Target);
+}
+
 FString STNames::Item(TSubclassOf<UFGItemDescriptor> Item)
 {
 	return Item ? UFGItemDescriptor::GetItemName(Item).ToString() : FString(TEXT("any item"));

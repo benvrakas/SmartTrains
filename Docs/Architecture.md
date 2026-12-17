@@ -1175,7 +1175,10 @@ service (its seed) is a part; two parts merge when:
   minutes or the longer part's (`MergeSeconds`; a leg with no known way rules the merge out);
 - their cars go together (`CombineCars`): a car per platform position (counted from each consumer station), and where
   both have a car at one position, the same items, so one **shared car** loads them once and unloads at each consumer
-  (the platform takes what it has room for, the rest rides on). Cars at one position with other items keep them apart;
+  (the platform takes what it has room for, the rest rides on). That shares only when every consumer's platform fills
+  up, so a shared car needs its slots fully supplied: a slot whose suppliers give under 90 % of what it takes
+  (`SupplyShortShare`, `FMergeCar::bShort`) keeps the two apart (0.92.5; before, the first consumer emptied the car each
+  round and the next got nothing, GitHub issue #8). Cars at one position with other items keep them apart;
 - the trains they take apart, less the trains they take together (`TrainsFor`: none for no need, else the need, at
   least one), is at least 0.25 (`MergeSaving`), or above 0 when the last plan had them merged (`mMerged`), so a merge
   doesn't come and go with small changes;

@@ -88,20 +88,23 @@ namespace
 		return List;
 	}
 
-	// The window's tab buttons are a fixed width each (the tabs container's mButtonSize): narrowed so After tabs take the
-	// width Before tabs had.
-	void FitButtons(const UUserWidget* Window, int32 Before, int32 After)
+	// Width of the window's tab row left of its close button, measured in game (vanilla's two 220 wide tabs leave ~47).
+	constexpr double TabRowWidth = 480.0;
+
+	// The window's tab buttons are a fixed width each (the tabs container's mButtonSize): narrowed so Count tabs fill
+	// the tab row, never widened.
+	void FitButtons(const UUserWidget* Window, int32 Count)
 	{
 		UUserWidget* Container = Cast<UUserWidget>(STWidgetUtils::GetObjectProperty(Window, TabsContainerProperty));
 		const FStructProperty* Size = Container ? FindFProperty<FStructProperty>(Container->GetClass(), ButtonSizeProperty) : nullptr;
-		if (!Size || Size->Struct != TBaseStructure<FVector2D>::Get() || Before <= 0 || After <= Before)
+		if (!Size || Size->Struct != TBaseStructure<FVector2D>::Get() || Count <= 0)
 		{
 			ST_LOG(Warning, TEXT("Station tab: the tab buttons' size wasn't found (%s); the last tab may be cut off"), *Describe(Container));
 			return;
 		}
 		FVector2D* Value = Size->ContainerPtrToValuePtr<FVector2D>(Container);
 		const double Old = Value->X;
-		Value->X = Old * Before / After;
+		Value->X = FMath::Min(Old, TabRowWidth / Count);
 		ST_LOG(Log, TEXT("Station tab: tab buttons %.0f wide instead of %.0f"), Value->X, Old);
 	}
 
@@ -184,7 +187,7 @@ bool STStationTab::AddTab(const FParts& Parts, UWidget* Page, const FText& Title
 	const int32 Added = Helper.AddValue();
 	List.Texture->SetObjectPropertyValue_InContainer(Helper.GetRawPtr(Added), Icon);
 	List.Text->SetPropertyValue_InContainer(Helper.GetRawPtr(Added), Title);
-	FitButtons(Parts.Window, Pages, Helper.Num());
+	FitButtons(Parts.Window, Helper.Num());
 	const bool bInit = CallNoParams(Parts.Window, TEXT("InitTabs"));
 	ST_LOG(Log, TEXT("Station tab: page %d added, %d tabs listed, buttons remade %d"), Pages, Helper.Num(), bInit);
 	return true;
