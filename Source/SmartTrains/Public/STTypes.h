@@ -86,6 +86,8 @@ namespace STNames
 	SMARTTRAINS_API FString Now(double Running);
 	// A rate in car loads per minute, with two significant digits below 0.1 so a small rate never reads 0.00.
 	SMARTTRAINS_API FString Loads(double PerMinute);
+	// A rate a player reads: items (or m3) per minute for one item, else car loads per minute (a mix of items).
+	SMARTTRAINS_API FString Rate(TSubclassOf<UFGItemDescriptor> Item, int32 ItemCount, double CarLoadsPerMinute);
 	// Trains on a service against its share: "2 of 3", or "3 (2 needed)" while it has more than its share.
 	SMARTTRAINS_API FString TrainCount(int32 Trains, int32 Target);
 }

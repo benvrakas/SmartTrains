@@ -99,6 +99,17 @@ FString STNames::Loads(double PerMinute)
 	return FString::Printf(TEXT("%.*f"), Digits, PerMinute);
 }
 
+FString STNames::Rate(TSubclassOf<UFGItemDescriptor> Item, int32 ItemCount, double CarLoadsPerMinute)
+{
+	if (!Item || ItemCount > 1)
+	{
+		return Loads(CarLoadsPerMinute) + TEXT(" car loads/min");
+	}
+	const double PerMinute = CarLoadsPerMinute * STLayout::GetCarCapacity(nullptr, Item) / (IsFluid(Item) ? 1000.0 : 1.0);
+	const int32 Digits = PerMinute >= 10.0 || PerMinute <= 0.0 ? 0 : 1;
+	return FString::Printf(TEXT("%.*f%s/min"), Digits, PerMinute, IsFluid(Item) ? TEXT(" m3") : TEXT(""));
+}
+
 FString STNames::TrainCount(int32 Trains, int32 Target)
 {
 	return Trains > Target ? FString::Printf(TEXT("%d (%d needed)"), Trains, Target) : FString::Printf(TEXT("%d of %d"), Trains, Target);

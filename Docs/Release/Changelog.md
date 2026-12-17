@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.6 (beta)
+
+- Menus show one item's rates in items per minute ("makes at most 20/min, services take 40/min"; m3/min for fluids)
+  instead of car loads per minute. A sushi group's rates stay in car loads per minute.
+
 ## 0.92.5 (beta)
 
 - **Fixed: a consumer could get nothing when SmartTrains joined it with another consumer of the same item** (probable

@@ -145,19 +145,20 @@ FSTPlatformView ASTSubsystem::MakePlatformView(const AFGBuildableTrainPlatformCa
 		if (Config->Role == ESTRole::Demand && Slot)
 		{
 			Rate = Slot->ItemRates.IsValidIndex(ItemIndex) && Slot->ItemRates[ItemIndex] > 0.0
-				? FString::Printf(TEXT(", uses at most %s car loads/min"), *STNames::Loads(Slot->ItemRates[ItemIndex])) : FString(TEXT(", rate not known"));
+				? FString::Printf(TEXT(", uses at most %s"), *STNames::Rate(Rule.Item, 1, Slot->ItemRates[ItemIndex])) : FString(TEXT(", rate not known"));
 		}
 		else if (Config->Role == ESTRole::Supply)
 		{
 			Rate = Supplier && Supplier->ItemMost.IsValidIndex(ItemIndex) && Supplier->ItemMost[ItemIndex] > 0.0
-				? FString::Printf(TEXT(", makes at most %s car loads/min"), *STNames::Loads(Supplier->ItemMost[ItemIndex])) : FString(TEXT(", rate not known"));
+				? FString::Printf(TEXT(", makes at most %s"), *STNames::Rate(Rule.Item, 1, Supplier->ItemMost[ItemIndex])) : FString(TEXT(", rate not known"));
 		}
 		View.ItemLines.Add(FString::Printf(TEXT("%s / %s%s"), *STNames::Amount(Rule.Item, Stock), *STNames::Amount(Rule.Item, Capacity), *Rate));
 	}
 	if (Supplier && Supplier->Most >= 0.0)
 	{
-		View.ItemLines.Add(FString::Printf(TEXT("%s: makes at most %s car loads/min%s, services take %s"), *STNames::Cargo(Cargo), *STNames::Loads(Supplier->Most),
-			*STNames::Now(Supplier->Running), *STNames::Loads(Supplier->Taken)));
+		const TSubclassOf<UFGItemDescriptor> First = Cargo.GetFirst();
+		View.ItemLines.Add(FString::Printf(TEXT("%s: makes at most %s%s, services take %s"), *STNames::Cargo(Cargo), *STNames::Rate(First, Cargo.Items.Num(), Supplier->Most),
+			*STNames::Now(Supplier->Running), *STNames::Rate(First, Cargo.Items.Num(), Supplier->Taken)));
 	}
 	if (Config->Role == ESTRole::Off)
 	{

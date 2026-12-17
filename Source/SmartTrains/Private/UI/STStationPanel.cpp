@@ -384,8 +384,9 @@ void USTStationPanel::Refresh(USTRemoteCallObject* RCO)
 	for (int32 Index = 0; Index < View->Supplies.Num(); ++Index)
 	{
 		const FSTSourceView& Source = View->Supplies[Index];
-		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %s car loads/min%s, services take %s"), *STNames::Loads(Source.Rate), *STNames::Now(Source.Running), *STNames::Loads(Source.Taken))
-			: FString::Printf(TEXT("services take %s car loads/min"), *STNames::Loads(Source.Taken));
+		const FString Right = Source.Rate >= 0.f ? FString::Printf(TEXT("makes at most %s%s, services take %s"), *STNames::Rate(Source.Item, Source.ItemCount, Source.Rate), *STNames::Now(Source.Running),
+				*STNames::Rate(Source.Item, Source.ItemCount, Source.Taken))
+			: FString::Printf(TEXT("services take %s"), *STNames::Rate(Source.Item, Source.ItemCount, Source.Taken));
 		SetCardRow(mSourceCards[Index], Source.Item.Get(), STNames::Cargo(Source.Item, Source.ItemCount), Right, STStyle::Muted, false, FString());
 	}
 	const bool bOffers = View->Supplies.Num() > 0;

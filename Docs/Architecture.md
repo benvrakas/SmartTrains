@@ -630,6 +630,9 @@ entry per item, so the stop filters and the transfer check cover them).
   fills slot by slot), and no more than its platforms' belts or pipes carry, every item scaled down alike
   (`STServiceMath::CarLoadsOfMix`, also for single items). The scan or the recipes give each item's rate as before;
   summed over seven items fed by one belt they would claim seven belts.
+- **Shown rates (0.92.6):** menus show a rate of one item in items (or m3) per minute (`STNames::Rate`, over an empty
+  car's capacity of it) and a sushi group's in car loads per minute (`STNames::Loads`, two significant digits below
+  0.1); the monitor's tables and service totals stay in car loads, as they add up different items.
 - **Supply now:** each item's share of machines that can make it now (`mSupplyNow`, per station and item), weighted by
   the items' rates; a stopped maker lowers only its own item's share.
 - **A car's room:** its items share it (`STLayout::GetCarFill`, `GetCarRoom`): a round's loads, the anchor's work and a
