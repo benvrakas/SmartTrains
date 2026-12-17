@@ -9,6 +9,27 @@ gets follows how much it needs compared with the rest of your network. You don't
 **Highly recommended:** [Auto Trains](https://ficsit.app/mod/AutoTrains) and
 [Freight Car Control](https://ficsit.app/mod/FreightCarControl). SmartTrains works without them (see below).
 
+<details>
+<summary><b>Screenshots</b> (click to open)</summary>
+
+A supplier station's SmartTrains tab: its platforms, the services it loads for, the trains due and what it offers.
+
+![Station SmartTrains tab](https://raw.githubusercontent.com/benvrakas/SmartTrains/bc7c2740b663c55aa27bae91febb370812e39ef0/Docs/Release/Screenshots/station-tab.jpg)
+
+The monitor (`/st monitor`): how much of what your factories use the network can supply, and what to build next.
+
+![SmartTrains monitor](https://raw.githubusercontent.com/benvrakas/SmartTrains/bc7c2740b663c55aa27bae91febb370812e39ef0/Docs/Release/Screenshots/monitor.jpg)
+
+A Demand platform: its item, how much the station uses and the trains on its service.
+
+![Freight platform menu](https://raw.githubusercontent.com/benvrakas/SmartTrains/bc7c2740b663c55aa27bae91febb370812e39ef0/Docs/Release/Screenshots/platform-menu.jpg)
+
+A managed train's locomotive menu: its service and car pattern, with the Auto Trains card below.
+
+![Locomotive menu](https://raw.githubusercontent.com/benvrakas/SmartTrains/bc7c2740b663c55aa27bae91febb370812e39ef0/Docs/Release/Screenshots/locomotive-menu.jpg)
+
+</details>
+
 ### How it works
 
 - **Platforms:** open a freight or fluid platform: the SmartTrains panel beside it shows its role, items, rate, the
