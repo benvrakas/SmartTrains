@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.92.9 (beta)
+
+- Monitor: a long status ("Served · supply 53 %", "Waiting for a free station") wraps in its column instead of running
+  into the text beside it.
+- Monitor: counts of one read in the singular ("1 consumer", "1 item short").
+
 ## 0.92.8 (beta)
 
 - The locomotive menu's stop list keeps room for about four stops: the SmartTrains card gets shorter (and scrolls)

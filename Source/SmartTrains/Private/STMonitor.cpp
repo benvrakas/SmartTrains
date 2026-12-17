@@ -478,14 +478,15 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		View.Items.Add(MoveTemp(Entry.Row));
 	}
 
-	auto Tile = [&View](const TCHAR* Label, int32 Value, uint8 Severity)
+	// Label for any count but one, which gets One when given ("1 consumer").
+	auto Tile = [&View](const TCHAR* Label, int32 Value, uint8 Severity, const TCHAR* One = nullptr)
 	{
 		FSTMonitorRow& Row = View.Tiles.AddDefaulted_GetRef();
-		Row.Title = Label;
+		Row.Title = Value == 1 && One ? One : Label;
 		Row.Verdict = FString::FromInt(Value);
 		Row.Severity = Severity;
 	};
-	Tile(TEXT("managed trains"), Managed, 0);
+	Tile(TEXT("managed trains"), Managed, 0, TEXT("managed train"));
 	Tile(TEXT("on their service"), OnService, 0);
 	Tile(TEXT("switching patterns"), Switching, 0);
 	Tile(TEXT("without a service"), Idle, Idle > 0 ? 1 : 0);
@@ -495,8 +496,8 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 		AtDepots += State.bManaged && State.bDepot ? 1 : 0;
 	}
 	Tile(TEXT("at depot signals"), AtDepots, 0);
-	Tile(TEXT("consumers"), mServices.Num(), 0);
-	Tile(TEXT("unserved consumers"), Unserved, Unserved > 0 ? 2 : 0);
+	Tile(TEXT("consumers"), mServices.Num(), 0, TEXT("consumer"));
+	Tile(TEXT("unserved consumers"), Unserved, Unserved > 0 ? 2 : 0, TEXT("unserved consumer"));
 
 	// Health cards for the overview.
 	auto Card = [&View](const FString& Label, const FString& Value, const FString& Meaning, uint8 Severity)
@@ -511,14 +512,14 @@ FSTMonitorView ASTSubsystem::MakeMonitorView() const
 	Card(TEXT("of what consumers use can be supplied"), FString::Printf(TEXT("%.0f %%"), 100.0 * Fed),
 		AllUsed > 0.0 ? FString::Printf(TEXT("suppliers make enough for %.0f %% of the machines at Demand stations"), 100.0 * Fed) : FString(TEXT("no consumer uses anything yet")),
 		Fed < ItemStarvedShare ? 2 : Fed < ItemShortShare ? 1 : 0);
-	Card(TEXT("items short"), FString::FromInt(ItemsShort),
+	Card(ItemsShort == 1 ? TEXT("item short") : TEXT("items short"), FString::FromInt(ItemsShort),
 		ItemsShort > 0 ? FString::Printf(TEXT("biggest: %s"), *View.Items[0].Title) : FString(TEXT("every used item is made enough")), ItemsShort > 0 ? 1 : 0);
 	const int32 Needed = FMath::RoundToInt(TrainsNeeded);
-	Card(TEXT("trains to run everything at full rate"), FString::FromInt(Needed),
+	Card(Needed == 1 ? TEXT("train runs everything at full rate") : TEXT("trains to run everything at full rate"), FString::FromInt(Needed),
 		Managed + 1 < Needed ? FString::Printf(TEXT("%d managed: about %d more would carry it all"), Managed, Needed - Managed)
 			: FString::Printf(TEXT("%d managed: enough"), Managed), Managed + 1 < Needed ? 1 : 0);
-	Card(TEXT("items with unused output"), FString::FromInt(ItemsUnused), ItemsUnused > 0 ? FString(TEXT("could feed new factories")) : FString(TEXT("everything made is used")), 0);
-	Card(TEXT("rates not known"), FString::FromInt(RatesUnknown),
+	Card(ItemsUnused == 1 ? TEXT("item with unused output") : TEXT("items with unused output"), FString::FromInt(ItemsUnused), ItemsUnused > 0 ? FString(TEXT("could feed new factories")) : FString(TEXT("everything made is used")), 0);
+	Card(RatesUnknown == 1 ? TEXT("rate not known") : TEXT("rates not known"), FString::FromInt(RatesUnknown),
 		RatesUnknown > 0 ? FString(TEXT("being scanned, or set those stations up from their factories")) : FString(TEXT("every station's rate is known")), RatesUnknown > 0 ? 1 : 0);
 
 	View.Summary.Add(FString::Printf(TEXT("%d managed trains: %d on their service, %d switching patterns, %d without a service"), Managed, OnService, Switching, Idle));

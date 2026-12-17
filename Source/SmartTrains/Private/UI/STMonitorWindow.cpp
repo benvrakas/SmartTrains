@@ -563,7 +563,7 @@ USTMonitorWindow::FRow USTMonitorWindow::MakeIconRow(UVerticalBox* List, float V
 	Row.Title = MakeTinted(Name, FText::GetEmpty(), 12, STStyle::Text, true, true);
 	Row.Sub = MakeTinted(Name, FText::GetEmpty(), 10, STStyle::Muted, false, true);
 	AddCell(Row.Line, Name, 0.f);
-	Row.Cells.Add(MakeCell(11, STStyle::Muted));
+	Row.Cells.Add(MakeCell(11, STStyle::Muted, true));
 	AddCell(Row.Line, Row.Cells.Last(), VerdictWidth);
 	for (const float Width : Widths)
 	{
@@ -672,7 +672,7 @@ USTMonitorWindow::FRow USTMonitorWindow::MakeTrainRow(UVerticalBox* List)
 	FRow Row = MakeRowFrame(List);
 	Row.Title = MakeTinted(nullptr, FText::GetEmpty(), 12, STStyle::Text, true, true);
 	AddCell(Row.Line, Row.Title, 0.f);
-	Row.Cells.Add(MakeCell(11, STStyle::Good));
+	Row.Cells.Add(MakeCell(11, STStyle::Good, true));
 	AddCell(Row.Line, Row.Cells.Last(), 150.f);
 	Row.Cells.Add(MakeCell(11, STStyle::Text, true));
 	AddCell(Row.Line, Row.Cells.Last(), 260.f);
@@ -693,9 +693,10 @@ USTMonitorWindow::FRow USTMonitorWindow::MakeLookRow(UVerticalBox* List)
 {
 	FRow Row = MakeRowFrame(List);
 	Row.Title = MakeTinted(nullptr, FText::GetEmpty(), 12, STStyle::Text, true, true);
-	AddCell(Row.Line, Row.Title, 300.f);
-	Row.Cells.Add(MakeCell(11, STStyle::Muted));
-	AddCell(Row.Line, Row.Cells.Last(), 120.f);
+	AddCell(Row.Line, Row.Title, 240.f);
+	// The verdict wraps: a consumer's names its priority and cause too ("Unserved · High priority · ...").
+	Row.Cells.Add(MakeCell(11, STStyle::Muted, true));
+	AddCell(Row.Line, Row.Cells.Last(), 200.f);
 	Row.Cells.Add(MakeCell(10, STStyle::Muted, true));
 	AddCell(Row.Line, Row.Cells.Last(), 0.f);
 	return Row;
