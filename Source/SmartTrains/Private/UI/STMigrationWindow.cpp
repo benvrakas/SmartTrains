@@ -336,7 +336,7 @@ void USTMigrationWindow::BuildContent(UVerticalBox* Root)
 	Root->AddChildToVerticalBox(Filters)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 	USizeBox* SearchBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 	SearchBox->SetWidthOverride(SearchWidth);
-	mSearch = MakeInput(nullptr, LOCTEXT("SearchHint", "Search: station, area, item"), FMargin(0.f));
+	mSearch = MakeInput(nullptr, LOCTEXT("MigrationSearchHint", "Search: station, area, item"), FMargin(0.f));
 	mSearch->SetTextIfIdle(sSearch);
 	mSearch->OnChanged = [this](const FString& Text)
 	{
@@ -875,7 +875,7 @@ void USTMigrationWindow::ShowFilters(const FSTMigrationView& View)
 	{
 		AddChips(mFilterChips, LOCTEXT("ShowLabel", "SHOW"), {LOCTEXT("ShowChanges", "Changes something"), LOCTEXT("ShowCheck", "To check"),
 			LOCTEXT("ShowNoChange", "No change"), LOCTEXT("ShowAll", "All")}, static_cast<int32>(sShow), [](int32 Pick) { sShow = static_cast<EShow>(Pick); });
-		AddChips(mFilterChips, LOCTEXT("RoleLabel", "ROLE"), {LOCTEXT("RoleAny", "Any"), LOCTEXT("RoleSupply", "Supply"), LOCTEXT("RoleDemand", "Demand")},
+		AddChips(mFilterChips, LOCTEXT("MigrationRoleLabel", "ROLE"), {LOCTEXT("RoleAny", "Any"), LOCTEXT("RoleSupply", "Supply"), LOCTEXT("RoleDemand", "Demand")},
 			static_cast<int32>(sRole), [](int32 Pick) { sRole = static_cast<ERoleFilter>(Pick); });
 	}
 	ETickFilter& Ticks = bStations ? sStationTicks : sTrainTicks;

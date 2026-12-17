@@ -378,7 +378,7 @@ void USTMonitorWindow::BuildTab()
 		AddNote(LOCTEXT("SeeNetwork", "The Network tab lists every item made and used on the rail network."), STStyle::Muted);
 		break;
 	case ETab::Network:
-		mParts.Empty[0] = AddNote(LOCTEXT("NoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
+		mParts.Empty[0] = AddNote(LOCTEXT("MonitorNoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
 		mParts.Intro = AddNote(LOCTEXT("NetworkHow", "Every item train stations supply or demand. Made: what Supply stations' factories make. Used: what Demand stations' machines use at their run level. Only what travels by train counts."), STStyle::Muted);
 		AddSortBar(ETab::Network);
 		mParts.Header = AddHeader({{FText::GetEmpty(), MonitorIconSize}, {LOCTEXT("ColItem", "Item"), 0.f}, {LOCTEXT("ColStatus", "Status"), 110.f}, {LOCTEXT("ColMade", "Made"), 100.f},
@@ -897,7 +897,7 @@ void USTMonitorWindow::FillOverview(const FSTMonitorView& View)
 void USTMonitorWindow::FillNetwork(const FSTMonitorView& View)
 {
 	const bool bAny = View.Items.Num() > 0;
-	SetEmpty(0, !bAny, LOCTEXT("NoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
+	SetEmpty(0, !bAny, LOCTEXT("MonitorNoItems", "No items on the rail network yet: give stations Supply and Demand platforms."), STStyle::Muted);
 	for (UWidget* Part : {static_cast<UWidget*>(mParts.Intro), mParts.SortBar, mParts.Header})
 	{
 		Part->SetVisibility(bAny ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
