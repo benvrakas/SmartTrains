@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.8 (beta)
+
+- The locomotive menu's stop list keeps room for about four stops: the SmartTrains card gets shorter (and scrolls)
+  when the column is full, with Auto Trains' card in it too. Before, the stop list could shrink to one cut-off row.
+
 ## 0.92.7 (beta)
 
 - The station menu's service card draws its train ring again (only a dot showed).

@@ -8,6 +8,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
 #include "FGLocomotive.h"
 #include "FGTrain.h"
@@ -23,6 +24,10 @@ namespace
 {
 	// Tallest the section gets before it scrolls; the stop list above keeps the rest of the column.
 	constexpr float TrainPanelMaxHeight = 360.f;
+	// Below this the panel scrolls too much to read; the stop list then gets less.
+	constexpr float TrainPanelMinHeight = 150.f;
+	// The stop list keeps up to this much height (about four stops) when the column is full.
+	constexpr float StopListKeep = 160.f;
 	// Width of a car's tile and of a locomotive's. [px]
 	constexpr float CarTileWidth = 112.f;
 	constexpr float LocomotiveTileWidth = 84.f;
@@ -234,11 +239,47 @@ UWidget* USTTrainPanel::WrapRoot(UVerticalBox* Root)
 	USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 	Size->SetMaxDesiredHeight(TrainPanelMaxHeight);
 	Size->AddChild(Scroll);
+	mHeight = Size;
 	UBorder* Border = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	Border->SetBrush(STStyle::Rounded(STStyle::Panel));
 	Border->SetPadding(FMargin(8.f, 6.f, 8.f, 8.f));
 	Border->SetContent(Size);
 	return Border;
+}
+
+void USTTrainPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	FitHeight();
+}
+
+void USTTrainPanel::FitHeight()
+{
+	UVerticalBox* Column = Cast<UVerticalBox>(GetParent());
+	const float ColumnHeight = Column ? Column->GetCachedGeometry().GetLocalSize().Y : 0.f;
+	if (!mHeight || ColumnHeight <= 0.f)
+	{
+		return;
+	}
+	float Others = 0.f;
+	float StopList = 0.f;
+	for (UWidget* Child : Column->GetAllChildren())
+	{
+		if (!Child || Child == this || Child->GetVisibility() == ESlateVisibility::Collapsed)
+		{
+			continue;
+		}
+		const UVerticalBoxSlot* ChildSlot = Cast<UVerticalBoxSlot>(Child->Slot);
+		const float Height = Child->GetDesiredSize().Y + (ChildSlot ? ChildSlot->GetPadding().GetTotalSpaceAlong<Orient_Vertical>() : 0.f);
+		(Child->IsA<UScrollBox>() ? StopList : Others) += Height;
+	}
+	// The panel's own border padding sits outside the size box.
+	const float Room = ColumnHeight - Others - FMath::Min(StopList, StopListKeep) - 14.f;
+	const float Max = FMath::Clamp(Room, TrainPanelMinHeight, TrainPanelMaxHeight);
+	if (!FMath::IsNearlyEqual(mHeight->GetMaxDesiredHeight(), Max, 1.f))
+	{
+		mHeight->SetMaxDesiredHeight(Max);
+	}
 }
 
 void USTTrainPanel::BuildContent(UVerticalBox* Root)

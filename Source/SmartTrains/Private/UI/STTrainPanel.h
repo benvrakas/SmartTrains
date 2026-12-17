@@ -98,8 +98,12 @@ protected:
 	virtual void Refresh(USTRemoteCallObject* RCO) override;
 	virtual FName GetStyleSource() const override { return TEXT("TextBlock_185"); }
 	virtual AFGTrain* GetTrain() const override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+	// Caps the panel's height so the column's stop list above keeps room for its stops (the column's height is fixed).
+	void FitHeight();
+
 	// Switches the vanilla timetable edit button off (locked) or back on.
 	void SetEditLocked(bool bLocked);
 
@@ -113,6 +117,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> mFooter;
+
+	UPROPERTY()
+	TObjectPtr<class USizeBox> mHeight;
 
 	TWeakObjectPtr<UWidget> mEditButton;
 	bool bEditLocked = false;
