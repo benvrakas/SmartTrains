@@ -753,12 +753,12 @@ void ASTSubsystem::FormServices()
 		}
 		Service.Supply = Wanted > 0.0 ? FMath::Clamp(Given / Wanted, 0.0, 1.0) : 1.0;
 		const FString Missing = FString::Join(Service.Missing, TEXT(", "));
-		Service.ModelProblem = !Service.bRateKnown ? FString(TEXT("no rate known: set the station up from its factory (station menu) so its machines are traced"))
-			: Service.Sources.Num() == 0 ? FString::Printf(TEXT("no supplier of %s on its rail network"), *Missing)
-			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no supplier of %s on its rail network; its service brings the rest"), *Missing)
-			: Service.RunLevel <= 0.0 ? FString::Printf(TEXT("idle: %s"), *Service.RunWhy)
+		Service.ModelProblem = !Service.bRateKnown ? FString(TEXT("No rate known: set the station up from its factory (station menu) so its machines are traced."))
+			: Service.Sources.Num() == 0 ? FString::Printf(TEXT("No supplier of %s on its rail network."), *Missing)
+			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("No supplier of %s on its rail network; its service brings the rest."), *Missing)
+			: Service.RunLevel <= 0.0 ? FString::Printf(TEXT("Idle: %s."), *Service.RunWhy)
 			: Service.Supply < SupplyShortShare
-				? FString::Printf(TEXT("its suppliers can give %.0f %% of what it uses at most (they make less, or serve other services too), so it gets trains for that"), 100.0 * Service.Supply)
+				? FString::Printf(TEXT("Its suppliers can give %.0f %% of what it uses at most (they make less, or serve other services too), so it gets trains for that."), 100.0 * Service.Supply)
 			: FString();
 		Service.ModelCause = !Service.bRateKnown ? FString(TEXT("rate not known"))
 			: Service.Missing.Num() > 0 ? FString::Printf(TEXT("no %s supplier"), *Missing)
@@ -1413,7 +1413,7 @@ void ASTSubsystem::AssignTrains()
 		Tiers.Add(static_cast<uint8>(Service.Priority));
 		if (Fitting[Index] == 0 && Service.Problem.IsEmpty() && !Service.FitWhy.IsEmpty())
 		{
-			Service.Problem = FString::Printf(TEXT("no managed train fits all its stops (%s)"), *Service.FitWhy);
+			Service.Problem = FString::Printf(TEXT("No managed train fits all its stops (%s)."), *Service.FitWhy);
 			Service.Cause = TEXT("no train fits all its stops");
 		}
 		if (Fitting[Index] == 0 && Service.Problem.IsEmpty())
@@ -1424,7 +1424,7 @@ void ASTSubsystem::AssignTrains()
 			{
 				Platforms.Add(FString::FromInt(Slot.Index + 1));
 			}
-			Service.Problem = FString::Printf(TEXT("no managed train on its rail network has a freight car beside platform%s %s"), Platforms.Num() > 1 ? TEXT("s") : TEXT(""),
+			Service.Problem = FString::Printf(TEXT("No managed train on its rail network has a freight car beside platform%s %s."), Platforms.Num() > 1 ? TEXT("s") : TEXT(""),
 				*FString::Join(Platforms, TEXT(", ")));
 			Service.Cause = TEXT("no train has cars beside its platforms");
 		}
@@ -1630,8 +1630,8 @@ void ASTSubsystem::AssignTrains()
 		if (Service.Trains.Num() == 0 && Service.Problem.IsEmpty())
 		{
 			const bool bOutranked = mServices.ContainsByPredicate([&Service](const FSTService& Each) { return Each.Priority > Service.Priority && Each.Trains.Num() > 0; });
-			Service.Problem = bOutranked ? TEXT("unserved: higher-priority services take the trains it fits until they have their full need")
-				: TEXT("unserved: fewer trains than consumers, and its share is among the smallest");
+			Service.Problem = bOutranked ? TEXT("Unserved: higher-priority services take the trains it fits until they have their full need.")
+				: TEXT("Unserved: fewer trains than consumers, and its share is among the smallest.");
 			Service.Cause = bOutranked ? TEXT("higher priority services come first") : TEXT("fewer trains than consumers");
 		}
 	}

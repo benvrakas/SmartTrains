@@ -71,7 +71,12 @@ void USTStationPanel::BuildContent(UVerticalBox* Root)
 	UOverlay* RingStack = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 	RingSize->AddChild(RingStack);
 	mRing = WidgetTree->ConstructWidget<USTRing>(USTRing::StaticClass());
-	RingStack->AddChildToOverlay(mRing);
+	if (UOverlaySlot* RingSlot = RingStack->AddChildToOverlay(mRing))
+	{
+		// Overlay slots start at left/top, which gives the painted ring its own desired size: none.
+		RingSlot->SetHorizontalAlignment(HAlign_Fill);
+		RingSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 	mRingText = MakeTinted(nullptr, FText::FromString(TEXT("-")), 16, STStyle::Text, true, false);
 	if (UOverlaySlot* TextSlot = RingStack->AddChildToOverlay(mRingText))
 	{

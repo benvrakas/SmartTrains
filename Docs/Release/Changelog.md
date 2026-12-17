@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.7 (beta)
+
+- The station menu's service card draws its train ring again (only a dot showed).
+- Service notes ("Its suppliers can give 53 % ...", "Unserved: ...") start with a capital and end with a full stop.
+
 ## 0.92.6 (beta)
 
 - Menus show one item's rates in items per minute ("makes at most 20/min, services take 40/min"; m3/min for fluids)
