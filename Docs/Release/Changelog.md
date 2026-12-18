@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.92.10 (beta)
+
+- **Fixed: a train could stand at its service's first stop for good, docking again every few seconds.** A car's
+  room was worked out from how full it is, but platforms load whole stacks, each into an empty slot. A car with every
+  slot in use and one stack part full (6,380 of 6,400 Quartz Crystal) looked like it had room for 20 more, so the
+  train kept docking again to load them, and none ever went in. A car's room now counts its empty slots.
+- **Fixed: a consumer on a train's round could run out without the train setting off.** A train waiting at its first
+  stop goes early when a consumer on its round would run out before it got there, but this only counted what its cars
+  held already. An item it picks up during the round now counts too: from a stop before the consumer it arrives this
+  round, and from a stop after it, the round after. Seen on a Radio Control Unit factory that had no High-Speed
+  Connectors: the train picks them up after the factory, so it never counted as due.
 ## 0.92.9 (beta)
 
 - Monitor: a long status ("Served · supply 53 %", "Waiting for a free station") wraps in its column instead of running

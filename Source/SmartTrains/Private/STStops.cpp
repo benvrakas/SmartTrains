@@ -201,9 +201,10 @@ double ASTSubsystem::GetRoundShare(const FSTTrainState& State, const TSet<UClass
 			{
 				Held.Add(CarKey, CountInCar(Work.Car, Work.Item));
 			}
+			// How full it is for loading: the share of it no stack can go into (STLayout::GetCarRoom).
 			if (!Filled.Contains(Car))
 			{
-				Filled.Add(Car, STLayout::GetCarFill(Car));
+				Filled.Add(Car, FMath::Clamp(1.0 - STLayout::GetCarRoom(Car, Work.Item) / Full, 0.0, 1.0));
 			}
 			int64& InCar = Held[CarKey];
 			double& Fill = Filled[Car];
@@ -283,21 +284,52 @@ TSet<UClass*> ASTSubsystem::FindDueItems(const FSTTrainState& State, FString& Ou
 	const TArray<double> Arrive = GetArrivals(State);
 	const int32 Anchor = State.Job.Legs.Num() - 1;
 	TArray<FString> Short;
+	// Its next round ends at the anchor; the round after reaches each stop that much later. [s]
+	const double RoundSeconds = Arrive[Anchor] >= 0.0 ? Arrive[Anchor] + EstimateStaySeconds(State.Job.Legs[Anchor].Station.Get()) : Pattern ? Pattern->RoundTrip : 0.0;
+	// The first leg where Car loads Item, INDEX_NONE if none.
+	auto FirstLoad = [&State](const AFGRailroadVehicle* Car, UClass* Item)
+	{
+		for (int32 LegIndex = 0; LegIndex < State.Job.Legs.Num(); ++LegIndex)
+		{
+			for (const FSTCarWork& Each : State.Job.Legs[LegIndex].Work)
+			{
+				if (Each.bLoad && Each.Car.Get() == Car && Each.Item.Get() == Item)
+				{
+					return LegIndex;
+				}
+			}
+		}
+		return static_cast<int32>(INDEX_NONE);
+	};
 	for (int32 LegIndex = 0; LegIndex <= Anchor; ++LegIndex)
 	{
 		for (const FSTCarWork& Work : State.Job.Legs[LegIndex].Work)
 		{
-			// What its coming round brings: at its anchor what it loads again (its car holds none left), at another stop
-			// what its car holds.
 			const AFGBuildableTrainPlatformCargo* Platform = Work.Platform;
-			const bool bHolds = CountInCar(Work.Car, Work.Item) > 0;
-			if (Work.bLoad || !Platform || !Platform->GetInventory() || !Work.Item || Items.Contains(Work.Item.Get()) || bHolds == (LegIndex == Anchor))
+			if (Work.bLoad || !Platform || !Platform->GetInventory() || !Work.Item || Items.Contains(Work.Item.Get()))
+			{
+				continue;
+			}
+			// When leaving now gets the item there: this round if its car holds some (not at the anchor, where it unloads
+			// already) or loads it on the way first, the round after if it loads it only later in the round.
+			const int32 Loads = FirstLoad(Work.Car.Get(), Work.Item.Get());
+			const bool bHolds = LegIndex != Anchor && CountInCar(Work.Car, Work.Item) > 0;
+			const double ThisRound = Arrive[LegIndex] >= 0.0 ? Arrive[LegIndex] : Pattern ? Pattern->RoundTrip : 0.0;
+			double Seconds = -1.0;
+			if (bHolds || (Loads != INDEX_NONE && Loads < LegIndex))
+			{
+				Seconds = ThisRound;
+			}
+			else if (Loads != INDEX_NONE)
+			{
+				Seconds = ThisRound + RoundSeconds;
+			}
+			if (Seconds < 0.0)
 			{
 				continue;
 			}
 			const double OnPlatform = CountOnPlatform(Platform, Work.Item);
 			const double PerSecond = GetConsumerRate(Platform, Work.Item.Get());
-			const double Seconds = Arrive[LegIndex] >= 0.0 ? Arrive[LegIndex] : Pattern ? Pattern->RoundTrip : 0.0;
 			const double Spare = STServiceMath::SecondsToSpare(OnPlatform, PerSecond, Seconds);
 			if (Spare < Soonest && Spare < TNumericLimits<double>::Max())
 			{
@@ -569,7 +601,7 @@ bool ASTSubsystem::HasAnchorWork(const FSTTrainState& State, FString& OutWhy) co
 		const double Left = Work.bLoad ? STLayout::GetCarRoom(Car, Work.Item) : Held;
 		const double Moves = FMath::Max(0.0, FMath::Min(Left, Work.bLoad ? OnPlatform : STLayout::GetCapacity(Inventory, Work.Item) - OnPlatform));
 		const TPair<const AFGFreightWagon*, bool> Key(Car, Work.bLoad);
-		TPair<double, double>& Each = Can.FindOrAdd(Key, TPair<double, double>(0.0, Work.bLoad ? FMath::Max(0.0, 1.0 - STLayout::GetCarFill(Car)) : 0.0));
+		TPair<double, double>& Each = Can.FindOrAdd(Key, TPair<double, double>(0.0, Work.bLoad ? STLayout::GetCarRoom(Car, Work.Item) / Full : 0.0));
 		Each.Key += Moves / Full;
 		Each.Value += Work.bLoad ? 0.0 : Held / Full;
 		Texts.FindOrAdd(Key).Add(Work.bLoad ? FString::Printf(TEXT("%s holds %.0f %s for the %.0f its car has room for"), *GetNameSafe(Platform), OnPlatform, *STNames::Item(Work.Item), Left)

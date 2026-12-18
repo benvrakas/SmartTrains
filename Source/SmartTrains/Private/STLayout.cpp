@@ -611,7 +611,18 @@ double STLayout::GetCarFill(const AFGFreightWagon* Car)
 
 double STLayout::GetCarRoom(const AFGFreightWagon* Car, TSubclassOf<UFGItemDescriptor> Item)
 {
-	return FMath::Max(0.0, 1.0 - GetCarFill(Car)) * GetCarCapacity(Car, Item);
+	const UFGInventoryComponent* Inventory = Car ? Car->GetFreightInventory() : nullptr;
+	if (!Item || !Inventory || STNames::IsFluid(Item))
+	{
+		return FMath::Max(0.0, 1.0 - GetCarFill(Car)) * GetCarCapacity(Car, Item);
+	}
+	// Platforms load whole stacks, each into an empty slot: a part-filled slot takes no more.
+	int32 Empty = 0;
+	for (int32 Index = 0; Index < Inventory->GetSizeLinear(); ++Index)
+	{
+		Empty += Inventory->IsIndexEmpty(Index) ? 1 : 0;
+	}
+	return static_cast<double>(Empty) * GetCarSlotAmount(Car, Item);
 }
 
 TArray<AFGRailroadVehicle*> STLayout::GetVehiclesBehind(const AFGLocomotive* Locomotive)

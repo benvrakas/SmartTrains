@@ -127,6 +127,23 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
 - **Tools:** the call stack's offset into `FactoryGameSteam-FactoryGame-Win64-Shipping.dll` matches a symbol's RVA
   from the shipped `.pdb` (public symbols stream); disassemble from there (pefile + capstone).
 
+## Anchor stand loops (0.92.10)
+
+- **Symptom:** `STAND <train> docks again at <anchor>: <platform> holds 9600 Quartz Crystal for the 20 its car has
+  room for` every few seconds for hours; the job's age in the `MONITOR Train` line keeps growing (549,755 s on IB,
+  2026-12-18); the consumers on its round starve.
+- **Cause:** `STLayout::GetCarRoom` was `(1 - fill share) x capacity`. The IB save (autosave 05:30 UTC) showed both
+  Quartz cars with all 32 slots used: 31 stacks of 200 and one of 180 (and 165). Platforms move whole stacks into empty
+  slots, so the 20 never move and `HasAnchorWork` saw work after every dock. Room for solids is now empty slots x
+  stack size; `GetRoundShare` starts each car's load room from it too.
+- **Second cause:** `FindDueItems` counted only what a car held already, so an item loaded on the round (High-Speed
+  Connector, loaded after the Radio Control Unit consumer) never made the train due, and the round stayed at 95 %
+  because that consumer, short of it, made no room for Quartz. An unload is now timed from when leaving now brings the
+  item: this round if the car holds it or loads it at an earlier stop, the next round if it loads it later.
+- **Reading a car's contents from a save:** decompress the body (`zlib` chunks), parse the object headers (1.0
+  format: an int32 of object flags after the path name), and walk the object data list (int32 version, int32 flag,
+  int32 size, payload; 4 padding bytes sometimes follow) to the same index as the header.
+
 ## Known gaps
 
 - A station that both supplies and takes the same item isn't supported.

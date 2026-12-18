@@ -97,7 +97,7 @@ namespace STLayout
 	// Share of Car's room its cargo fills, 0..1: each item it holds over a car full of that item, so a sushi car's items
 	// share its slots.
 	double GetCarFill(const AFGFreightWagon* Car);
-	// How much more of Item Car takes on top of what it holds: its free share in Item's units.
+	// How much more of Item Car takes on top of what it holds: solids, a stack per empty slot; fluids, its free share.
 	double GetCarRoom(const AFGFreightWagon* Car, TSubclassOf<UFGItemDescriptor> Item);
 	// Length of Train's vehicles together. [cm]
 	float GetTrainLength(const AFGTrain* Train);
