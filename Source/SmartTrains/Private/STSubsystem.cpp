@@ -137,6 +137,7 @@ void ASTSubsystem::PreSaveGame_Implementation(int32 SaveVersion, int32 GameVersi
 	}
 	mTrains.RemoveAll([](const FSTTrainState& State) { return !IsValid(State.Train) || (!State.bManaged && !State.bKeepVanilla); });
 	mDockMaps.RemoveAll([](const FSTDockMap& Map) { return !IsValid(Map.Train) || !IsValid(Map.Station); });
+	++mDockMapsVersion;
 	mTrips.RemoveAll([](const FSTTripTime& Trip) { return !IsValid(Trip.From) || !IsValid(Trip.To); });
 	mStays.RemoveAll([](const FSTDwellTime& Stay) { return !IsValid(Stay.Station); });
 }
@@ -1330,6 +1331,7 @@ void ASTSubsystem::LearnDockMap(AFGTrain* Train, AFGTrainStationIdentifier* Stat
 		return bSameWayRound || Map.Consist != Seen.Consist;
 	});
 	mDockMaps.Add(Seen);
+	++mDockMapsVersion;
 }
 
 void ASTSubsystem::LearnTrip(AFGTrainStationIdentifier* From, AFGTrainStationIdentifier* To, float Seconds)

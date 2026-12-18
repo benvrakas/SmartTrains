@@ -523,6 +523,13 @@ private:
 	UPROPERTY(SaveGame)
 	TArray<FSTDockMap> mDockMaps;
 
+	// mDockMaps' indexes by train and station, for GetDockMaps: rebuilt when mDockMapsVersion (raised at every change of
+	// mDockMaps) or its length moves on.
+	mutable TMap<TPair<const AFGTrain*, const AFGTrainStationIdentifier*>, TArray<int32>> mDockMapIndex;
+	mutable int32 mDockMapIndexVersion = -1;
+	mutable int32 mDockMapIndexCount = -1;
+	int32 mDockMapsVersion = 0;
+
 	UPROPERTY(SaveGame)
 	TArray<FSTTripTime> mTrips;
 

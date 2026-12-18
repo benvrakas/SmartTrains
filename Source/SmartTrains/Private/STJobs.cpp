@@ -1140,12 +1140,21 @@ TArray<TArray<AFGRailroadVehicle*>> ASTSubsystem::GetDockMaps(const AFGTrain* Tr
 	TArray<TArray<AFGRailroadVehicle*>> Learned;
 	TArray<const AFGLocomotive*> LearnedBy;
 	const TArray<AFGRailroadVehicle*> Vehicles = STLayout::GetVehicles(Train);
-	for (const FSTDockMap& Seen : mDockMaps)
+	if (mDockMapIndexVersion != mDockMapsVersion || mDockMapIndexCount != mDockMaps.Num())
 	{
-		if (Seen.Train != Train || Seen.Station != Station)
+		mDockMapIndex.Reset();
+		for (int32 Index = 0; Index < mDockMaps.Num(); ++Index)
 		{
-			continue;
+			mDockMapIndex.FindOrAdd(TPair<const AFGTrain*, const AFGTrainStationIdentifier*>(mDockMaps[Index].Train.Get(), mDockMaps[Index].Station.Get())).Add(Index);
 		}
+		mDockMapIndexVersion = mDockMapsVersion;
+		mDockMapIndexCount = mDockMaps.Num();
+	}
+	static const TArray<int32> None;
+	const TArray<int32>* Entries = mDockMapIndex.Find(TPair<const AFGTrain*, const AFGTrainStationIdentifier*>(Train, Station));
+	for (const int32 Entry : Entries ? *Entries : None)
+	{
+		const FSTDockMap& Seen = mDockMaps[Entry];
 		// A seen map is only used while the train is made of the same vehicles in the same order.
 		bool bValid = true;
 		if (Seen.Consist.Num() > 0)

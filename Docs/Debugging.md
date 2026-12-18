@@ -144,6 +144,17 @@ The `DOCKLOCK` lines watch every train and station from the first tick (`CheckDo
   format: an int32 of object flags after the path name), and walk the object data list (int32 version, int32 flag,
   int32 size, payload; 4 padding bytes sometimes follow) to the same index as the header.
 
+## Services check cost (0.92.11, 0.92.12)
+
+- **Symptom:** TickProfiler `HITCH` lines every 5 s with `Timers` at 170 to 240 ms (D: replica of the IB save); `PERF`
+  `Services` 31 to 39 ms/s, worst 230 to 260 ms (IB: 14 to 19 ms/s, worst 100 to 290 ms).
+- **Split (0.92.11):** `AssignTrains` 23 to 27 ms/s (worst 145 to 156 ms); `TrainJobs` about 6, `ServiceModel` about 2,
+  `UpdateUse` about 1, `RateScan` 0.2.
+- **Cause:** `AssignTrains` calls `FitsService` for every train and service (88 x 59 on IB), which calls `GetDockMaps`
+  per slot station; `GetDockMaps` scanned all of `mDockMaps` (9,952 entries) each time.
+- **Fix (0.92.12):** `mDockMapIndex`, the entries' indexes by train and station, rebuilt when `mDockMapsVersion` (raised
+  where `mDockMaps` changes) or its length moves on. Entries keep their order, so the maps returned are the same.
+
 ## Known gaps
 
 - A station that both supplies and takes the same item isn't supported.

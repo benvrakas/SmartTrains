@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.92.12 (beta)
+
+- **Less server stutter: the services check every 5 s is much cheaper.** Deciding which trains fit which services
+  looked through every dock map learned (about 10,000 on the IB save) for every train, service and station, about
+  125 ms of the server's frame each time, so the server stuttered every 5 s. The maps are now looked up by train and
+  station.
 ## 0.92.11 (beta)
 
 - The log's PERF line splits the services check (every 5 s) into its parts: rate scan, service model, train
