@@ -11,6 +11,7 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "SmartTrains.h"
 #include "Styling/CoreStyle.h"
 #include "UI/STStyle.h"
@@ -442,6 +443,70 @@ void USTIconTile::SetItem(UTexture2D* Icon, const FText& Name)
 }
 
 void USTIconTile::HandleClicked()
+{
+	if (OnClick)
+	{
+		OnClick();
+	}
+}
+
+//~ USTClickCard
+
+UVerticalBox* USTClickCard::GetContent()
+{
+	BuildTree();
+	return mContent;
+}
+
+void USTClickCard::SetInnerPadding(const FMargin& Padding)
+{
+	mPadding = Padding;
+	if (mButton)
+	{
+		FButtonStyle Style = mButton->GetStyle();
+		Style.SetNormalPadding(Padding);
+		Style.SetPressedPadding(Padding);
+		mButton->SetStyle(Style);
+	}
+}
+
+TSharedRef<SWidget> USTClickCard::RebuildWidget()
+{
+	BuildTree();
+	return Super::RebuildWidget();
+}
+
+void USTClickCard::BuildTree()
+{
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	if (WidgetTree->RootWidget)
+	{
+		return;
+	}
+	mButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+	FButtonStyle Style;
+	Style.SetNormal(STStyle::Rounded(STStyle::Inset));
+	Style.SetHovered(STStyle::Outlined(STStyle::Inset, STStyle::Orange, 1.5f));
+	Style.SetPressed(STStyle::Rounded(STStyle::Line));
+	Style.SetDisabled(STStyle::Rounded(STStyle::Inset));
+	Style.SetNormalPadding(mPadding);
+	Style.SetPressedPadding(mPadding);
+	mButton->SetStyle(Style);
+	mButton->OnClicked.AddUniqueDynamic(this, &USTClickCard::HandleClicked);
+	WidgetTree->RootWidget = mButton;
+	mContent = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	// A button centres its content by default; cards fill it.
+	if (UButtonSlot* ContentSlot = Cast<UButtonSlot>(mButton->AddChild(mContent)))
+	{
+		ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+		ContentSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+}
+
+void USTClickCard::HandleClicked()
 {
 	if (OnClick)
 	{

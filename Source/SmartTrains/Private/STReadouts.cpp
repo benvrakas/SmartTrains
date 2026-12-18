@@ -401,7 +401,7 @@ float ASTSubsystem::SecondsToStop(const FSTTrainState& State) const
 	return Travel < 0.f ? -1.f : FMath::Max(0.f, Travel - static_cast<float>(Now() - State.LastDepartureAt));
 }
 
-float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString& OutAfter) const
+float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString& OutAfter, TArray<FSTStopView>* OutStops) const
 {
 	OutAfter.Reset();
 	const FSTJob& Job = State.Job;
@@ -409,23 +409,51 @@ float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString&
 	{
 		return -1.f;
 	}
+	const int32 Count = Job.Legs.Num();
+	// Its stops in order, the current one first; Arrive fills in the time to the stop Step steps on.
+	if (OutStops)
+	{
+		for (int32 Step = 0; Step < Count; ++Step)
+		{
+			const AFGTrainStationIdentifier* Station = Job.Legs[(Job.Leg + Step) % Count].Station.Get();
+			const AFGBuildableRailroadStation* Building = Station ? Station->GetStation() : nullptr;
+			FSTStopView& Stop = OutStops->AddDefaulted_GetRef();
+			Stop.Station = STLayout::Name(Station);
+			Stop.Where = Building ? Building->GetActorLocation() : FVector::ZeroVector;
+			if ((Job.Leg + Step) % Count == Leg)
+			{
+				break;
+			}
+		}
+	}
+	auto Arrive = [OutStops](int32 Step, float Seconds)
+	{
+		if (OutStops && OutStops->IsValidIndex(Step))
+		{
+			(*OutStops)[Step].Seconds = Seconds;
+		}
+	};
 	if (Leg == Job.Leg)
 	{
-		return SecondsToStop(State);
+		const float Seconds = SecondsToStop(State);
+		Arrive(0, Seconds);
+		return Seconds;
 	}
-	const int32 Count = Job.Legs.Num();
 	const AFGTrainStationIdentifier* First = Job.Legs[Job.Leg].Station.Get();
 	OutAfter = STLayout::Name(First);
+	const bool bDockedAtFirst = State.Train->IsDocked() && State.DockedStation.Get() == First;
 	// At a depot, held, or at its service's consumer, where it may wait for its suppliers' stock: no known time.
 	if (State.bDepot || State.bHeld || (Job.Kind == ESTJobKind::Loop && Job.Leg == Count - 1))
 	{
+		Arrive(0, bDockedAtFirst ? 0.f : (State.bDepot || State.bHeld ? -1.f : SecondsToStop(State)));
 		return -1.f;
 	}
 	const bool bPushPull = IsPushPull(State.Train);
 	// Out of its current stop: what is left of its stay there, or its way there and the whole stay.
 	float Seconds = 0.f;
-	if (State.Train->IsDocked() && State.DockedStation.Get() == First)
+	if (bDockedAtFirst)
 	{
+		Arrive(0, 0.f);
 		Seconds = FMath::Max(0.f, EstimateStaySeconds(First) - static_cast<float>(Now() - State.DockedAt));
 	}
 	else
@@ -435,6 +463,7 @@ float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString&
 		{
 			return -1.f;
 		}
+		Arrive(0, ToFirst);
 		Seconds = ToFirst + EstimateStaySeconds(First);
 	}
 	for (int32 Step = 1; Step < Count; ++Step)
@@ -447,6 +476,7 @@ float ASTSubsystem::SecondsToLeg(const FSTTrainState& State, int32 Leg, FString&
 			return -1.f;
 		}
 		Seconds += Travel;
+		Arrive(Step, Seconds);
 		if (To == Leg)
 		{
 			return Seconds;
@@ -471,6 +501,13 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 	{
 		return Arrivals;
 	}
+	// Where the train is and how fast it goes, for the map.
+	auto Locate = [](FSTArrivalView& Arrival, const AFGTrain* Train)
+	{
+		const AFGRailroadVehicle* Front = Train->GetFirstVehicle();
+		Arrival.Where = Front ? Front->GetActorLocation() : Train->GetActorLocation();
+		Arrival.Speed = STLayout::GetTrainSpeed(Train) * 0.036f;
+	};
 	for (const FSTTrainState& State : mTrains)
 	{
 		const FSTJob& Job = State.Job;
@@ -480,6 +517,7 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 		{
 			FSTArrivalView& Arrival = Arrivals.AddDefaulted_GetRef();
 			Arrival.Train = STLayout::Name(State.Train);
+			Locate(Arrival, State.Train);
 			Arrival.Seconds = -1.f;
 			Arrival.After = State.bHasJob && Job.Legs.Num() > 0 ? STLayout::Name(Job.Legs.Last().Station.Get()) : FString();
 			Arrival.Doing = State.bHasJob ? TEXT("switching to this station's service: delivers its leftover cargo first") : TEXT("starts this station's service");
@@ -525,12 +563,19 @@ TArray<FSTArrivalView> ASTSubsystem::FindArrivals(const AFGTrainStationIdentifie
 			};
 			FSTArrivalView& Arrival = Arrivals.AddDefaulted_GetRef();
 			Arrival.Train = STLayout::Name(State.Train);
-			Arrival.Seconds = SecondsToLeg(State, Index, Arrival.After);
+			Locate(Arrival, State.Train);
+			Arrival.Seconds = SecondsToLeg(State, Index, Arrival.After, &Arrival.Stops);
 			Arrival.Doing = Unloads.Num() > 0 && Loads.Num() > 0 ? FString::Printf(TEXT("unloads %s, loads %s"), *Names(Unloads), *Names(Loads))
 				: Unloads.Num() > 0 ? TEXT("unloads ") + Names(Unloads) : TEXT("loads ") + Names(Loads);
 			StepsAway.Add(Step);
 			break;
 		}
+	}
+	// Where this station is, for the map.
+	const AFGBuildableRailroadStation* Building = Station->GetStation();
+	for (FSTArrivalView& Arrival : Arrivals)
+	{
+		Arrival.Here = Building ? Building->GetActorLocation() : FVector::ZeroVector;
 	}
 	// Docked, then by time, then those with no time by how many stops away.
 	TArray<int32> Order;

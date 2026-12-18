@@ -14,6 +14,7 @@ class UImage;
 class USizeBox;
 class UTextBlock;
 class UTexture2D;
+class UVerticalBox;
 
 // A rounded text button in the SmartTrains style (STStyle) that reports left and right clicks.
 UCLASS()
@@ -198,4 +199,36 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UImage> mIcon;
+};
+
+// A card (rounded, Inset) that is one big button: outlined orange on hover, reports clicks. Holds a vertical box.
+UCLASS()
+class USTClickCard : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	// The box the card's content goes in.
+	UVerticalBox* GetContent();
+
+	void SetInnerPadding(const FMargin& Padding);
+
+	TFunction<void()> OnClick;
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+	void BuildTree();
+
+	UFUNCTION()
+	void HandleClicked();
+
+	UPROPERTY()
+	TObjectPtr<UButton> mButton;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> mContent;
+
+	FMargin mPadding = FMargin(7.f, 4.f);
 };

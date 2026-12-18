@@ -138,6 +138,24 @@ struct SMARTTRAINS_API FSTSourceView
 	int32 AtDepot = 0;
 };
 
+// One stop of a due train on its way to the station: where it is and when the train docks there.
+USTRUCT()
+struct SMARTTRAINS_API FSTStopView
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Station;
+
+	// The station building's location. [cm]
+	UPROPERTY()
+	FVector Where = FVector::ZeroVector;
+
+	// Until it docks there: 0 docked now, -1 not known. [s]
+	UPROPERTY()
+	float Seconds = -1.f;
+};
+
 // A train due at a station or platform: docked there now, on its way, or due after other stops of its job.
 USTRUCT()
 struct SMARTTRAINS_API FSTArrivalView
@@ -158,6 +176,21 @@ struct SMARTTRAINS_API FSTArrivalView
 	// What it does here: "loads Silica", "unloads Coal, Iron Ore".
 	UPROPERTY()
 	FString Doing;
+
+	// Its front vehicle's location [cm] and speed [km/h].
+	UPROPERTY()
+	FVector Where = FVector::ZeroVector;
+
+	UPROPERTY()
+	float Speed = 0.f;
+
+	// This station's location. [cm]
+	UPROPERTY()
+	FVector Here = FVector::ZeroVector;
+
+	// Its stops from the current one up to this station (the last), empty when its stops aren't known yet.
+	UPROPERTY()
+	TArray<FSTStopView> Stops;
 };
 
 // What the server sends a player's menu about one platform (Docs/Architecture.md, "UI").
