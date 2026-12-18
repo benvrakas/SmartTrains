@@ -55,24 +55,37 @@ void ASTSubsystem::CheckServices()
 	}
 	ReadSettings();
 	mAtTravelCallsLeft = AtTravelCallsPerCheck;
-	StepRateScan(RateScanStepMs);
+	{
+		ST_PERF_SCOPE(RateScan);
+		StepRateScan(RateScanStepMs);
+	}
 	const double Time = Now();
 	if (bCheckSoon || Time - mModelAt >= ModelSeconds || mServices.Num() == 0)
 	{
+		ST_PERF_SCOPE(ServiceModel);
 		mModelAt = Time;
 		BuildServiceModel();
 	}
 	bCheckSoon = false;
-	AssignTrains();
-	UpdateUse();
-	for (FSTTrainState& State : mTrains)
 	{
-		// A service written to start at the station the train just left is written again.
-		if (State.bHasJob && State.Job.Kind == ESTJobKind::Loop && State.Job.Legs.IsValidIndex(State.Job.Leg) && State.HasJustLeft(State.Job.Legs[State.Job.Leg].Station))
+		ST_PERF_SCOPE(AssignTrains);
+		AssignTrains();
+	}
+	{
+		ST_PERF_SCOPE(UpdateUse);
+		UpdateUse();
+	}
+	{
+		ST_PERF_SCOPE(TrainJobs);
+		for (FSTTrainState& State : mTrains)
 		{
-			WriteJob(State, TEXT("its next stop is the station it just left"));
+			// A service written to start at the station the train just left is written again.
+			if (State.bHasJob && State.Job.Kind == ESTJobKind::Loop && State.Job.Legs.IsValidIndex(State.Job.Leg) && State.HasJustLeft(State.Job.Legs[State.Job.Leg].Station))
+			{
+				WriteJob(State, TEXT("its next stop is the station it just left"));
+			}
+			UpdateTrainJob(State);
 		}
-		UpdateTrainJob(State);
 	}
 	if (Time - mLastMonitorLog >= 300.0 && mTrains.ContainsByPredicate([](const FSTTrainState& State) { return State.bManaged; }))
 	{

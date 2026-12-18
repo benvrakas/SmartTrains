@@ -13,6 +13,12 @@ namespace STPerf
 		NewTrains,
 		Travel,
 		Services,
+		// Parts of Services.
+		RateScan,
+		ServiceModel,
+		AssignTrains,
+		UpdateUse,
+		TrainJobs,
 		FirstScan,
 		KeepUnlocked,
 		StationSetup,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.11 (beta)
+
+- The log's PERF line splits the services check (every 5 s) into its parts: rate scan, service model, train
+  assignment, use and train jobs. On the IB save the whole check takes about 80 to 290 ms of the server's frame, a
+  hitch every 5 s; this shows which part to make cheaper.
 ## 0.92.10 (beta)
 
 - **Fixed: a train could stand at its service's first stop for good, docking again every few seconds.** A car's

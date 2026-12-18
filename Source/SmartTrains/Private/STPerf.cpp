@@ -18,7 +18,7 @@ namespace
 
 	const TCHAR* SlotName(int32 Slot)
 	{
-		static const TCHAR* Names[] = {TEXT("MonitorTrains"), TEXT("DockLocks"), TEXT("NewTrains"), TEXT("Travel"), TEXT("Services"), TEXT("FirstScan"),
+		static const TCHAR* Names[] = {TEXT("MonitorTrains"), TEXT("DockLocks"), TEXT("NewTrains"), TEXT("Travel"), TEXT("Services"), TEXT("RateScan"), TEXT("ServiceModel"), TEXT("AssignTrains"), TEXT("UpdateUse"), TEXT("TrainJobs"), TEXT("FirstScan"),
 			TEXT("KeepUnlocked"), TEXT("StationSetup"), TEXT("SignalHook"), TEXT("TransferHook"), TEXT("DockHook")};
 		static_assert(UE_ARRAY_COUNT(Names) == static_cast<int32>(STPerf::ESlot::Count), "a name per slot");
 		return Names[Slot];
