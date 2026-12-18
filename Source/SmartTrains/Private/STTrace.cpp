@@ -3,6 +3,7 @@
 #include "Buildables/FGBuildableConveyorBase.h"
 #include "Buildables/FGBuildableConveyorAttachment.h"
 #include "Buildables/FGBuildableConveyorLift.h"
+#include "Buildables/FGBuildableDockingStation.h"
 #include "Buildables/FGBuildableGenerator.h"
 #include "Buildables/FGBuildableManufacturer.h"
 #include "Buildables/FGBuildablePassthrough.h"
@@ -27,6 +28,10 @@
 #include "SmartTrains.h"
 #include "STTypes.h"
 #include "UObject/UnrealType.h"
+#include "WheeledVehicles/FGDockingStationIdentifier.h"
+#include "WheeledVehicles/FGVehiclePathNode.h"
+#include "WheeledVehicles/FGVehicleSubsystem.h"
+#include "WheeledVehicles/FGWheeledVehicleIdentifier.h"
 
 namespace
 {
@@ -215,6 +220,75 @@ namespace
 		return Items;
 	}
 
+	// Truck stations linked by truck routes (Docs/Architecture.md, "Truck routes"): trucks carry items between the stations
+	// of their route like a belt without a limit. Read once per walk, on first use.
+	class FTruckRoutes
+	{
+	public:
+		// The stations Station's trucks also dock at that load (bLoading) or unload.
+		TArray<const AFGBuildableDockingStation*> Partners(const AFGBuildableDockingStation* Station, bool bLoading)
+		{
+			if (!bRead)
+			{
+				Read(Station->GetWorld());
+			}
+			TArray<const AFGBuildableDockingStation*> Out;
+			for (const AFGBuildableDockingStation* Other : Linked.FindRef(Station))
+			{
+				if (Other->GetIsInLoadMode() == bLoading)
+				{
+					Out.Add(Other);
+				}
+			}
+			return Out;
+		}
+
+	private:
+		void Read(const UWorld* World)
+		{
+			bRead = true;
+			AFGVehicleSubsystem* Vehicles = World ? AFGVehicleSubsystem::Get(World) : nullptr;
+			if (!Vehicles)
+			{
+				return;
+			}
+			TMap<FGuid, const AFGBuildableDockingStation*> ByNode;
+			for (const AFGDockingStationIdentifier* Identifier : Vehicles->GetDockingStations())
+			{
+				const AFGBuildableDockingStation* Station = Identifier ? Identifier->GetStation() : nullptr;
+				const AFGVehiclePathNode* Node = Station ? Station->GetDockingPathNode() : nullptr;
+				if (Node)
+				{
+					ByNode.Add(Node->GetPathNodeGUID(), Station);
+				}
+			}
+			for (const AFGWheeledVehicleIdentifier* Vehicle : Vehicles->GetAllVehicles())
+			{
+				TArray<const AFGBuildableDockingStation*> Stops;
+				for (const FGuid& Waypoint : Vehicle ? Vehicle->GetVehicleRoute() : TArray<FGuid>())
+				{
+					if (const AFGBuildableDockingStation* const* Station = ByNode.Find(Waypoint))
+					{
+						Stops.AddUnique(*Station);
+					}
+				}
+				for (const AFGBuildableDockingStation* Stop : Stops)
+				{
+					for (const AFGBuildableDockingStation* Other : Stops)
+					{
+						if (Other != Stop)
+						{
+							Linked.FindOrAdd(Stop).AddUnique(Other);
+						}
+					}
+				}
+			}
+		}
+
+		bool bRead = false;
+		TMap<const AFGBuildableDockingStation*, TArray<const AFGBuildableDockingStation*>> Linked;
+	};
+
 	class FTracer
 	{
 	public:
@@ -282,6 +356,7 @@ namespace
 		STTrace::FResult& Result;
 		TArray<FStep> Stack;
 		TSet<const AActor*> Visited;
+		FTruckRoutes Trucks;
 
 		void AddFlow(TSubclassOf<UFGItemDescriptor> Item, float PerMinute, const FStep& Step, const AActor* Machine)
 		{
@@ -462,6 +537,49 @@ namespace
 			Stack.Add(MoveTemp(Next));
 		}
 
+		// A truck station: on at the stations of its trucks' routes that load (upstream) or unload, through their item
+		// connections; a fuel input reached downstream ends the walk there.
+		void StepTrucks(const AFGBuildableDockingStation* Dock, const FStep& Step, const UFGFactoryConnectionComponent* Arrived)
+		{
+			if (FSTPlatformAccess::IsDockFuel(Dock, Arrived))
+			{
+				AddUnique(Result.Notes, FString::Printf(TEXT("%s takes it as truck fuel"), *Label(Dock)));
+				return;
+			}
+			const TArray<const AFGBuildableDockingStation*> Partners = Trucks.Partners(Dock, bUpstream);
+			if (Partners.Num() == 0)
+			{
+				AddUnique(Result.Notes, FString::Printf(TEXT("no truck route links %s to a station that %s"), *Label(Dock), bUpstream ? TEXT("loads") : TEXT("unloads")));
+				return;
+			}
+			Result.bBranched |= Partners.Num() > 1;
+			for (const AFGBuildableDockingStation* Partner : Partners)
+			{
+				if (Visited.Contains(Partner))
+				{
+					continue;
+				}
+				Visited.Add(Partner);
+				TArray<UFGFactoryConnectionComponent*> Belts;
+				TArray<UFGPipeConnectionComponent*> Pipes;
+				FSTPlatformAccess::GetDockConnections(Partner, bUpstream, Belts, Pipes);
+				for (UFGFactoryConnectionComponent* Belt : Belts)
+				{
+					Push(Step, Belt, nullptr, TEXT("Truck"), Step.Filter, false);
+				}
+				for (UFGPipeConnectionComponent* Pipe : Pipes)
+				{
+					FStep Next;
+					Next.Pipe = Pipe;
+					Next.bShared = Step.bShared;
+					Next.Filter = Step.Filter;
+					Next.Labels = Step.Labels;
+					Next.Labels.Add(TEXT("Truck"));
+					Stack.Add(MoveTemp(Next));
+				}
+			}
+		}
+
 		void StepBelt(const FStep& Step)
 		{
 			UFGFactoryConnectionComponent* Neighbour = Step.Arrive ? Step.Arrive : Step.Belt->GetConnection();
@@ -497,6 +615,11 @@ namespace
 			}
 			if (ReadMachine(Owner, Step, false))
 			{
+				return;
+			}
+			if (const AFGBuildableDockingStation* Dock = Cast<AFGBuildableDockingStation>(Owner))
+			{
+				StepTrucks(Dock, Step, Neighbour);
 				return;
 			}
 			const EFactoryConnectionDirection ExitDirection = bUpstream ? EFactoryConnectionDirection::FCD_INPUT : EFactoryConnectionDirection::FCD_OUTPUT;
@@ -660,6 +783,11 @@ namespace
 			{
 				return;
 			}
+			if (const AFGBuildableDockingStation* Dock = Cast<AFGBuildableDockingStation>(Owner))
+			{
+				StepTrucks(Dock, Step, nullptr);
+				return;
+			}
 			IFGFluidIntegrantInterface* Integrant = Cast<IFGFluidIntegrantInterface>(Owner);
 			if (!Integrant)
 			{
@@ -766,6 +894,7 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 	};
 	TArray<FItem> Stack;
 	TSet<const AActor*> Visited;
+	FTruckRoutes Trucks;
 	const EFactoryConnectionDirection Out = bUpstream ? EFactoryConnectionDirection::FCD_INPUT : EFactoryConnectionDirection::FCD_OUTPUT;
 	const EFactoryConnectionDirection Facing = bUpstream ? EFactoryConnectionDirection::FCD_OUTPUT : EFactoryConnectionDirection::FCD_INPUT;
 	const EPipeConnectionType MachinePipe = bUpstream ? EPipeConnectionType::PCT_CONSUMER : EPipeConnectionType::PCT_PRODUCER;
@@ -825,6 +954,35 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 		}
 		return false;
 	};
+	// A truck station: on at the stations of its trucks' routes that load (upstream) or unload; a fuel input reached
+	// downstream is a use.
+	auto HopTrucks = [&](const AFGBuildableDockingStation* Dock, const FItem& Item, const UFGFactoryConnectionComponent* Arrived)
+	{
+		if (FSTPlatformAccess::IsDockFuel(Dock, Arrived))
+		{
+			Result.Uses.AddUnique(TEXT("truck fuel"));
+			return;
+		}
+		for (const AFGBuildableDockingStation* Partner : Trucks.Partners(Dock, bUpstream))
+		{
+			if (Visited.Contains(Partner))
+			{
+				continue;
+			}
+			Visited.Add(Partner);
+			TArray<UFGFactoryConnectionComponent*> Belts;
+			TArray<UFGPipeConnectionComponent*> Pipes;
+			FSTPlatformAccess::GetDockConnections(Partner, bUpstream, Belts, Pipes);
+			for (UFGFactoryConnectionComponent* Belt : Belts)
+			{
+				Stack.Add({Belt, nullptr, nullptr, Item.Machine, Item.bOverflow});
+			}
+			for (UFGPipeConnectionComponent* Pipe : Pipes)
+			{
+				Stack.Add({nullptr, nullptr, Pipe, Item.Machine});
+			}
+		}
+	};
 	for (const AActor* Start : Starts)
 	{
 		if (Start && !Visited.Contains(Start))
@@ -853,6 +1011,11 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 			Visited.Add(Owner);
 			if (Reach(Owner, Item))
 			{
+				continue;
+			}
+			if (const AFGBuildableDockingStation* Dock = Cast<AFGBuildableDockingStation>(Owner))
+			{
+				HopTrucks(Dock, Item, Neighbour);
 				continue;
 			}
 			// Modular Load Balancers: every module of the group, out of all its connections on the walking side.
@@ -932,6 +1095,11 @@ STTrace::FFlood STTrace::Flood(const TArray<const AActor*>& Starts, bool bUpstre
 			{
 				continue;
 			}
+			if (const AFGBuildableDockingStation* Dock = Cast<AFGBuildableDockingStation>(Owner))
+			{
+				HopTrucks(Dock, Item, nullptr);
+				continue;
+			}
 			if (IFGFluidIntegrantInterface* Integrant = Cast<IFGFluidIntegrantInterface>(Owner))
 			{
 				for (UFGPipeConnectionComponent* Connection : Integrant->GetPipeConnections())
@@ -967,6 +1135,7 @@ STTrace::FBeltCapacity STTrace::BeltCapacity(const TArray<const AActor*>& Source
 	TArray<const AActor*> Open;
 	int32 NodeCount = 2;
 	int32 Steps = 0;
+	FTruckRoutes Trucks;
 	// Machines and platforms take what arrives; anything else passes it on through its outputs.
 	auto PassesOn = [](const AActor* Actor)
 	{
@@ -1020,7 +1189,11 @@ STTrace::FBeltCapacity STTrace::BeltCapacity(const TArray<const AActor*>& Source
 			AFGBuildableConveyorBase* Conveyor = Cast<AFGBuildableConveyorBase>(Owner);
 			if (!Conveyor)
 			{
-				Links.Add({From, NodeFor(Owner), Capacity});
+				// A truck station's fuel input burns what it gets.
+				if (!FSTPlatformAccess::IsDockFuel(Cast<AFGBuildableDockingStation>(Owner), Partner))
+				{
+					Links.Add({From, NodeFor(Owner), Capacity});
+				}
 				return;
 			}
 			Run.Add(Conveyor);
@@ -1051,6 +1224,21 @@ STTrace::FBeltCapacity STTrace::BeltCapacity(const TArray<const AActor*>& Source
 	// A building's outputs: a platform's output connections; for the rest also "any" ones (storage, mod buildings).
 	auto Expand = [&](const AActor* Actor, int32 Node)
 	{
+		// A truck station: its trucks carry on, without a limit, to the stations of their routes that unload.
+		if (const AFGBuildableDockingStation* Dock = Cast<AFGBuildableDockingStation>(Actor))
+		{
+			for (const AFGBuildableDockingStation* Partner : Trucks.Partners(Dock, false))
+			{
+				TArray<UFGFactoryConnectionComponent*> Belts;
+				TArray<UFGPipeConnectionComponent*> Pipes;
+				FSTPlatformAccess::GetDockConnections(Partner, false, Belts, Pipes);
+				for (const UFGFactoryConnectionComponent* Belt : Belts)
+				{
+					Follow(Node, Belt);
+				}
+			}
+			return;
+		}
 		TArray<AFGBuildable*> Modules;
 		if (IsBalancer(Actor))
 		{

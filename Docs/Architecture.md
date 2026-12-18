@@ -843,6 +843,25 @@ window's Station names switch); never automatic.
 - **Console:** `SmartTrains.Setup [apply] [keepname]` (an `FAutoConsoleCommandWithWorldAndArgs`) runs the
   all-stations set-up from a dedicated server's console, for headless tests.
 
+### Truck routes (0.92.13)
+
+A truck route is an edge of the factory graph like a belt, without a limit: a belt into a truck station that the
+trucks carry on to another station with a belt out counts as that one belt, as if the trucks weren't there.
+
+- **Which stations a route links:** every truck's route (`AFGWheeledVehicleIdentifier::GetVehicleRoute`, path-node
+  GUIDs) lists the docking path node of each station it stops at (`AFGBuildableDockingStation::GetDockingPathNode`).
+  Stations on one truck's route are linked. `FTruckRoutes` in `STTrace.cpp` reads this once per walk, on first use.
+- **The hop:** a walk that reaches a truck station goes on at the linked stations: upstream at those that load
+  (through their item inputs), downstream at those that unload (through their outputs). All three walks do this:
+  the platform trace (`Trace`), the factory flood (`Flood`), and the belt limit (`BeltCapacity`, an unlimited link).
+- **Fuel inputs aren't items:** a truck station's fuel inputs (`mFuelConnections`, read through `FSTPlatformAccess`)
+  are never walked through. Before, an upstream walk went into them and stopped at whatever fed the fuel (Truck
+  Stations Plus' Truck Charger), so a station fed by trucks had no rate. A fuel input reached downstream is a use
+  ("truck fuel").
+- **Why it matters:** a supplier whose rate isn't known counts as having enough, so every consumer that reached it
+  took all of its item from there and nearer suppliers with a known rate got nothing (IB, 2026-12-18: Lake Forest
+  Sulfur Out 1, fed by trucks, took all Sulfur; Crater Lakes Sulfur Out 1 had no train).
+
 ## Fit model
 
 The game docks as follows (`AFGBuildableRailroadStation::DockVehiclesToPlatforms`, disassembled):

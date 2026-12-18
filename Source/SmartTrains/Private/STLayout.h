@@ -69,6 +69,12 @@ public:
 
 	// Index of Connection among a splitter's or merger's outputs, as its sort rules count them, or INDEX_NONE.
 	static int32 GetAttachmentOutputIndex(const class AFGBuildableConveyorAttachment* Attachment, const class UFGFactoryConnectionComponent* Connection);
+
+	// A truck station's connected belt and pipe connections that fill it (bInputs) or empty it, without its fuel inputs.
+	static void GetDockConnections(const class AFGBuildableDockingStation* Station, bool bInputs, TArray<class UFGFactoryConnectionComponent*>& OutBelts,
+		TArray<class UFGPipeConnectionComponent*>& OutPipes);
+	// True if Connection is one of the truck station's fuel inputs.
+	static bool IsDockFuel(const class AFGBuildableDockingStation* Station, const class UFGFactoryConnectionComponent* Connection);
 };
 
 // Station layouts and consists, read the way the game docks a train (Docs/Architecture.md, "Fit model").

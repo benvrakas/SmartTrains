@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.92.13 (beta)
+
+- **Fixed: a station fed by trucks had no rate, so it took every service of its item.** The trace that finds a
+  station's machines stopped at a truck station (it walked into the truck station's fuel input instead). A station
+  with no known rate counts as having enough, so every consumer of its item took all of it from there, and other
+  suppliers of the item got no trains. A truck route now counts like a belt: the trace goes on from a truck station to
+  the stations its trucks load at (or unload at, downstream), as if the trucks weren't there, and never through fuel
+  inputs.
+
 ## 0.92.12 (beta)
 
 - **Less server stutter: the services check every 5 s is much cheaper.** Deciding which trains fit which services

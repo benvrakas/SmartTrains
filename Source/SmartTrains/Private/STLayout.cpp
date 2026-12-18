@@ -4,6 +4,7 @@
 #include "RailroadNavigation.h"
 #include "Algo/Reverse.h"
 #include "Buildables/FGBuildableConveyorAttachment.h"
+#include "Buildables/FGBuildableDockingStation.h"
 #include "Buildables/FGBuildableRailroadSignal.h"
 #include "Buildables/FGBuildableRailroadStation.h"
 #include "Buildables/FGBuildableTrainPlatform.h"
@@ -419,6 +420,39 @@ TArray<UFGPipeConnectionComponent*> FSTPlatformAccess::GetPipeConnections(const 
 int32 FSTPlatformAccess::GetAttachmentOutputIndex(const AFGBuildableConveyorAttachment* Attachment, const UFGFactoryConnectionComponent* Connection)
 {
 	return Attachment ? Attachment->mOutputs.IndexOfByKey(Connection) : INDEX_NONE;
+}
+
+void FSTPlatformAccess::GetDockConnections(const AFGBuildableDockingStation* Station, bool bInputs, TArray<UFGFactoryConnectionComponent*>& OutBelts,
+	TArray<UFGPipeConnectionComponent*>& OutPipes)
+{
+	if (!Station)
+	{
+		return;
+	}
+	// Inputs: its storage inputs when it lists them, else every input but the fuel ones.
+	TInlineComponentArray<UFGFactoryConnectionComponent*> Belts;
+	Station->GetComponents(Belts);
+	const EFactoryConnectionDirection Wanted = bInputs ? EFactoryConnectionDirection::FCD_INPUT : EFactoryConnectionDirection::FCD_OUTPUT;
+	for (UFGFactoryConnectionComponent* Belt : Belts)
+	{
+		const bool bStorage = !bInputs || Station->mStorageInputConnections.Num() == 0 || Station->mStorageInputConnections.Contains(Belt);
+		if (Belt && Belt->IsConnected() && Belt->GetDirection() == Wanted && bStorage && !IsDockFuel(Station, Belt))
+		{
+			OutBelts.AddUnique(Belt);
+		}
+	}
+	for (const FDockingStationTaggedFluidConnection& Tagged : bInputs ? Station->mFluidInputConnections : Station->mFluidOutputConnections)
+	{
+		if (Tagged.Connection && Tagged.Connection->IsConnected())
+		{
+			OutPipes.AddUnique(Tagged.Connection);
+		}
+	}
+}
+
+bool FSTPlatformAccess::IsDockFuel(const AFGBuildableDockingStation* Station, const UFGFactoryConnectionComponent* Connection)
+{
+	return Station && Connection && Station->mFuelConnections.Contains(Connection);
 }
 
 TArray<AFGBuildableTrainPlatform*> STLayout::GetPlatforms(const AFGBuildableRailroadStation* Station)
